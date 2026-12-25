@@ -1,0 +1,3053 @@
+(function () {
+  const Lab = window.Lab;
+  const MENOS = Lab.MENOS;
+
+  // ================= Scene setup (shared scaffold) =================
+  const container = document.getElementById('scene-container');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0a1c3a);
+  scene.fog = new THREE.Fog(0x0a1c3a, 30, 60);
+
+  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Lab.pixelRatio());
+  renderer.shadowMap.enabled = false;
+  renderer.domElement.style.touchAction = 'none';
+  renderer.domElement.setAttribute('tabindex', '0');
+  renderer.domElement.setAttribute('aria-label', 'Cena 3D. Na reta numérica, use as setas ← e → para mover a bolinha.');
+  container.appendChild(renderer.domElement);
+
+  const ambient = new THREE.AmbientLight(0x8fa8d6, 0.85);
+  scene.add(ambient);
+  const dirLight = new THREE.DirectionalLight(0xffffff, 0.6);
+  dirLight.position.set(8, 14, 6);
+  scene.add(dirLight);
+  const fillLight = new THREE.DirectionalLight(0x8fa8d6, 0.35);
+  fillLight.position.set(-6, 8, -5);
+  scene.add(fillLight);
+
+  let planeGroup = new THREE.Group();
+  scene.add(planeGroup);
+
+  // This tool's own pan (grab-drag) and zoom (wheel/pinch/buttons) directly control which slice of
+  // the number line is visible, so OrbitControls is disabled on the reta tab.
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enabled = false;
+
+  // ---------------- Desenho sob demanda ----------------
+  // Só desenha quando algo mudou (ou durante animação / câmera em movimento), para não gastar
+  // bateria e processador de aparelho modesto com 60 quadros por segundo de cena parada.
+  let precisaRender = true;
+  function pedirRender() { precisaRender = true; }
+  let rebuildPendente = false;
+  function rebuildNoQuadro() { rebuildPendente = true; } // no máximo 1 reconstrução por quadro
+
+  function atualizarNevoa() {
+    const d = camera.position.distanceTo(controls.target);
+    scene.fog.near = d + 18;
+    scene.fog.far = d + 48;
+  }
+  controls.addEventListener('change', () => { atualizarNevoa(); pedirRender(); });
+
+  // ---------------- Tamanho da cena e área livre ----------------
+  const telaEstreita = window.matchMedia('(max-width: 900px)');
+  const REF_ASPECTO = 1.2; // proporção da área livre para a qual os enquadramentos originais foram feitos
+  let fatorCamera = 1;
+
+  // Em tela larga a cena ocupa a janela toda e os painéis flutuam por cima; a figura é
+  // enquadrada na faixa livre entre eles. Em tela estreita a cena já fica só na área livre.
+  function regiaoLivre() {
+    const W = container.clientWidth || window.innerWidth;
+    const H = container.clientHeight || window.innerHeight;
+    if (telaEstreita.matches) return { W, H, x0: 0, x1: W };
+    const ctrlAberto = !document.getElementById('controls').classList.contains('panel-collapsed');
+    const statsAberto = !document.getElementById('stats').classList.contains('panel-collapsed');
+    let x0 = ctrlAberto ? 362 : 26;
+    let x1 = W - (statsAberto ? 348 : 26);
+    if (x1 - x0 < W * 0.3) { x0 = 0; x1 = W; }
+    return { W, H, x0, x1 };
+  }
+  function fatorDistancia(r) {
+    const asp = (r.x1 - r.x0) / Math.max(1, r.H);
+    return Math.max(1, REF_ASPECTO / asp);
+  }
+
+  // Coloca a câmera olhando para o alvo; o afastamento dado vale para a proporção de referência e
+  // é multiplicado pelo fator da tela atual (em retrato ou entre painéis, a câmera se afasta).
+  function posicionarCamera(px, py, pz, tx, ty, tz) {
+    const alvo = new THREE.Vector3(tx, ty, tz);
+    const off = new THREE.Vector3(px, py, pz).sub(alvo).multiplyScalar(fatorCamera);
+    camera.position.copy(alvo).add(off);
+    camera.lookAt(alvo);
+    controls.target.copy(alvo);
+    controls.update();
+    atualizarNevoa();
+    pedirRender();
+  }
+
+  // Em tela larga, a pílula do topo fica centrada na faixa livre entre os painéis e nunca mais
+  // larga que ela (assim não cobre botões do painel de controles nem dos resultados).
+  const faixaLivre = { cx: -1, max: -1 };
+  function posicionarPilula() {
+    const W = window.innerWidth;
+    const ctrlAberto = !document.getElementById('controls').classList.contains('panel-collapsed');
+    const statsAberto = !document.getElementById('stats').classList.contains('panel-collapsed');
+    const x0 = ctrlAberto ? 362 : 26, x1 = W - (statsAberto ? 348 : 26);
+    const cx = Math.round((x0 + x1) / 2), max = Math.max(160, Math.round(x1 - x0 - 24));
+    if (cx !== faixaLivre.cx) { faixaLivre.cx = cx; document.body.style.setProperty('--pilula-cx', cx + 'px'); }
+    if (max !== faixaLivre.max) { faixaLivre.max = max; document.body.style.setProperty('--pilula-max', max + 'px'); }
+  }
+
+  function aplicarProjecao() {
+    posicionarPilula();
+    const r = regiaoLivre();
+    renderer.setSize(r.W, r.H);
+    camera.aspect = r.W / r.H;
+    const cx = (r.x0 + r.x1) / 2;
+    if (Math.abs(cx - r.W / 2) > 1) camera.setViewOffset(r.W, r.H, r.W / 2 - cx, 0, r.W, r.H);
+    else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+    const novoFator = fatorDistancia(r);
+    if (Math.abs(novoFator - fatorCamera) > 1e-6) {
+      if (state.tab !== 'reta') {
+        // Mantém a órbita que o usuário escolheu; só reajusta o afastamento.
+        const alvo = controls.target;
+        const off = camera.position.clone().sub(alvo).multiplyScalar(novoFator / fatorCamera);
+        camera.position.copy(alvo).add(off);
+        controls.update();
+        atualizarNevoa();
+      }
+      fatorCamera = novoFator;
+    }
+    ajustarReta(r);
+    pedirRender();
+  }
+
+  function resetCameraView() {
+    // A reta usa sempre esta mesma câmera; o tamanho da régua se adapta à tela (ajustarReta).
+    camera.position.set(0, 6.5, 10.5);
+    camera.lookAt(0, 0, 0);
+    controls.target.set(0, 0, 0);
+    atualizarNevoa();
+    pedirRender();
+  }
+
+  // ---------------- Caches (rótulos, materiais, geometrias) ----------------
+  // Materiais e geometrias marcados como "compartilhado" não são liberados no rebuild.
+  const cacheRotulos = new Map();
+  const cacheMateriais = new Map();
+  const cacheGeometrias = new Map();
+  function compartilhar(obj) { obj.userData.compartilhado = true; return obj; }
+  function matCor(color, op) {
+    op = op || {};
+    const key = color + '|' + JSON.stringify(op);
+    let m = cacheMateriais.get(key);
+    if (!m) {
+      m = compartilhar(new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.55, metalness: 0.15 }, op)));
+      cacheMateriais.set(key, m);
+    }
+    return m;
+  }
+  function geoCaixa(sx, sy, sz) {
+    const key = 'box|' + sx + '|' + sy + '|' + sz;
+    let g = cacheGeometrias.get(key);
+    if (!g) { g = compartilhar(new THREE.BoxGeometry(sx, sy, sz)); cacheGeometrias.set(key, g); }
+    return g;
+  }
+  function geoCilindro(r, len) {
+    const key = 'cyl|' + r + '|' + Math.round(len * 1000);
+    let g = cacheGeometrias.get(key);
+    if (!g) { g = compartilhar(new THREE.CylinderGeometry(r, r, len, 8, 1)); cacheGeometrias.set(key, g); }
+    return g;
+  }
+  function liberar(raiz) {
+    raiz.traverse(obj => {
+      // (o Sprite do Three usa uma geometria única para todos os sprites: não liberar)
+      if (obj.geometry && !obj.isSprite && !obj.geometry.userData.compartilhado) obj.geometry.dispose();
+      if (obj.material && !obj.material.userData.compartilhado) {
+        if (obj.material.map) obj.material.map.dispose();
+        obj.material.dispose();
+      }
+      if (obj.isInstancedMesh && obj.dispose) obj.dispose();
+    });
+  }
+  function limparCacheRotulosSeGrande() {
+    if (cacheRotulos.size <= 600) return;
+    cacheRotulos.forEach(v => { v.mat.map.dispose(); v.mat.dispose(); });
+    cacheRotulos.clear();
+  }
+
+  // ---------------- Text sprite helper ----------------
+  function makeTextSprite(text, { color = '#fdf9f1', bg = 'rgba(10,28,58,0.85)', fontSize = 54, bold = true, scale = 1 } = {}) {
+    text = String(text);
+    const key = text + '|' + color + '|' + bg + '|' + fontSize + '|' + bold;
+    let entry = cacheRotulos.get(key);
+    if (!entry) {
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      const font = (bold ? 'bold ' : '') + fontSize + 'px Manrope, sans-serif';
+      ctx.font = font;
+      const padX = 22, padY = 14;
+      const textW = ctx.measureText(text).width;
+      canvas.width = Math.ceil(textW + padX * 2);
+      canvas.height = Math.ceil(fontSize + padY * 2);
+      ctx.font = font;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
+      const r = 14;
+      const w = canvas.width, h = canvas.height;
+      ctx.fillStyle = bg;
+      ctx.beginPath();
+      ctx.moveTo(r, 0);
+      ctx.arcTo(w, 0, w, h, r);
+      ctx.arcTo(w, h, 0, h, r);
+      ctx.arcTo(0, h, 0, 0, r);
+      ctx.arcTo(0, 0, w, 0, r);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = color;
+      ctx.fillText(text, w / 2, h / 2 + 1);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.minFilter = THREE.LinearFilter;
+      const mat = compartilhar(new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false }));
+      entry = { mat, aspect: canvas.width / canvas.height };
+      cacheRotulos.set(key, entry);
+    }
+    const sprite = new THREE.Sprite(entry.mat);
+    const baseScale = 0.012 * scale * 28;
+    sprite.scale.set(entry.aspect * baseScale, baseScale, 1);
+    sprite.renderOrder = 999;
+    return sprite;
+  }
+
+  function makeEdgeCylinder(p1, p2, radius, color) {
+    const start = new THREE.Vector3(p1.x, p1.y || 0, p1.z || 0);
+    const end = new THREE.Vector3(p2.x, p2.y || 0, p2.z || 0);
+    const dir = new THREE.Vector3().subVectors(end, start);
+    const len = dir.length();
+    if (len < 1e-6) return new THREE.Group();
+    const mesh = new THREE.Mesh(geoCilindro(radius, len), matCor(color, { roughness: 0.5, metalness: 0.1 }));
+    const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+    mesh.position.copy(mid);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    return mesh;
+  }
+
+  // Muitos cubos iguais = uma única malha instanciada (1 chamada de desenho em vez de centenas).
+  function cubosInstanciados(group, posicoes, tamanho, cor) {
+    if (!posicoes.length) return null;
+    const mesh = new THREE.InstancedMesh(geoCaixa(tamanho, tamanho, tamanho), matCor(cor), posicoes.length);
+    const m = new THREE.Matrix4();
+    posicoes.forEach((p, i) => { m.makeTranslation(p.x, p.y, p.z); mesh.setMatrixAt(i, m); });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false; // o volume de recorte do r128 não considera as instâncias
+    group.add(mesh);
+    return mesh;
+  }
+  // Arestas de todos os cubos numa só geometria de linhas.
+  function arestasCubos(group, posicoes, tamanho, cor, opacidade, sy, sz) {
+    if (!posicoes.length) return;
+    const baseGeo = new THREE.BoxGeometry(tamanho, sy || tamanho, sz || tamanho);
+    const edgesGeo = new THREE.EdgesGeometry(baseGeo);
+    const base = edgesGeo.attributes.position.array;
+    baseGeo.dispose(); edgesGeo.dispose();
+    const arr = new Float32Array(base.length * posicoes.length);
+    posicoes.forEach((p, i) => {
+      const o = i * base.length;
+      for (let k = 0; k < base.length; k += 3) {
+        arr[o + k] = base[k] + p.x; arr[o + k + 1] = base[k + 1] + p.y; arr[o + k + 2] = base[k + 2] + p.z;
+      }
+    });
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+    group.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: cor, transparent: true, opacity: opacidade })));
+  }
+
+  function updateShapeNameBanner(text) {
+    const el = document.getElementById('shapeNameBanner');
+    if (!text) { el.classList.add('hidden-banner'); return; }
+    el.classList.remove('hidden-banner');
+    el.textContent = text;
+  }
+  (function makeBannerDraggable() {
+    const banner = document.getElementById('shapeNameBanner');
+    let dragging = false;
+    let offset = { x: 0, y: 0 };
+    banner.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      const rect = banner.getBoundingClientRect();
+      offset.x = e.clientX - rect.left;
+      offset.y = e.clientY - rect.top;
+      banner.style.left = rect.left + 'px';
+      banner.style.top = rect.top + 'px';
+      banner.style.right = 'auto'; banner.style.margin = '0';
+      banner.style.transform = 'none';
+      banner.setPointerCapture(e.pointerId);
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    banner.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const maxLeft = window.innerWidth - banner.offsetWidth - 4;
+      const maxTop = window.innerHeight - banner.offsetHeight - 4;
+      banner.style.left = Math.max(4, Math.min(e.clientX - offset.x, maxLeft)) + 'px';
+      banner.style.top = Math.max(4, Math.min(e.clientY - offset.y, maxTop)) + 'px';
+    });
+    function endDrag(e) { dragging = false; try { banner.releasePointerCapture(e.pointerId); } catch (err) {} }
+    banner.addEventListener('pointerup', endDrag);
+    banner.addEventListener('pointercancel', endDrag);
+  })();
+
+  // ================= Reta Numérica — state =================
+  const MAX_RANGE = 100;
+  const PASSO_MINIMO = 0.0001; // menor distância entre marcas (4 casas decimais)
+  // Meia-largura da régua (unidades do mundo), quantas divisões cabem e o tamanho dos rótulos:
+  // recalculados pelo tamanho da tela em ajustarReta(), para a régua caber inteira e legível.
+  const R = { meia: 8.5, divisoes: 9, rotuloEscala: 0.86 };
+  const IRRACIONAIS = [
+    { label: '√2', value: Math.SQRT2, note: '√2 ≈ 1,41421… (uma dízima que nunca termina nem se repete)' },
+    { label: '√3', value: Math.sqrt(3), note: '√3 ≈ 1,73205… (também nunca termina nem se repete)' },
+    { label: '√5', value: Math.sqrt(5), note: '√5 ≈ 2,23607… (nunca termina nem se repete)' },
+    { label: 'π', value: Math.PI, note: 'π ≈ 3,14159… (a razão entre o comprimento da circunferência e o seu diâmetro)' },
+    { label: MENOS + '√2', value: -Math.SQRT2, note: MENOS + '√2 ≈ ' + MENOS + '1,41421… (o oposto de √2)' },
+    { label: MENOS + 'π', value: -Math.PI, note: MENOS + 'π ≈ ' + MENOS + '3,14159… (o oposto de π)' },
+  ];
+  const DENOMS = [2, 3, 4, 5, 6, 8, 10, 12];
+
+  const state = {
+    mode: 'inteiros',     // modo das perguntas sorteadas (nunca vira "custom")
+    alvoDoProfessor: false, // a pergunta atual veio do campo do professor ou da fila
+    target: null,
+    markerValue: 0,
+    lastResult: null, // 'correct' | 'wrong' | null
+    revealed: false,
+    travado: false,   // depois de "Verificar": só conta de novo quando a bolinha mudar de lugar
+    respondida: false, // acerto já contado; esperando a próxima pergunta
+    moveu: false,      // o aluno já moveu a bolinha nesta pergunta (sem isso, "Verificar" não conta)
+    score: { correct: 0, total: 0 },
+    genToken: 0,
+    view: { center: 0, halfWidth: 100 },
+    recentLabels: [], // anti-repetition memory
+    customQueue: [],  // teacher-loaded custom numbers, consumed before falling back to random
+  };
+
+  // ======== FUNÇÕES PURAS — início (testadas em node: revisao/testes-numeros) ========
+  function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) { [a, b] = [b, a % b]; } return a || 1; }
+  function lcm(a, b) { return Math.abs(a * b) / gcd(a, b); }
+  function lcmArray(arr) { return arr.reduce((acc, v) => lcm(acc, v), 1); }
+  function gcdArray(arr) { return arr.reduce((a, b) => gcd(a, b)); }
+  function divisoresDe(n) { const d = []; for (let k = 1; k <= n; k++) if (n % k === 0) d.push(k); return d; }
+
+  function fmtNum(v, decimals) { return Lab.fmt(v, decimals); }
+
+  // How many decimal places actually matter for this target — this becomes a hard floor on how
+  // far zoom is allowed to go, so you're never forced past the precision the question needs.
+  function decimalsNeededFor(target) {
+    if (target.kind === 'inteiro') return 0;
+    if (target.kind === 'decimal') return target.decimals;
+    if (target.kind === 'irracional') return 3;
+    if (target.kind === 'racional') {
+      for (let d = 0; d <= 4; d++) {
+        const scaled = target.value * Math.pow(10, d);
+        if (Math.abs(scaled - Math.round(scaled)) < 1e-6) return d;
+      }
+      return 4;
+    }
+    return 4;
+  }
+  // No zoom máximo, 2·meia-largura / divisões = 10^(−casas): o passo das marcas cai exatamente na
+  // última casa do alvo, e qualquer alvo com essas casas fica sobre uma marca.
+  function minHalfWidthFor(target, divisoes) {
+    return Math.pow(10, -decimalsNeededFor(target)) * divisoes / 2;
+  }
+  function niceTickStep(halfWidth, divisoes) {
+    const roughStep = (halfWidth * 2) / divisoes;
+    const mag = Math.pow(10, Math.floor(Math.log10(roughStep)));
+    const norm = roughStep / mag;
+    let step;
+    if (norm < 1.5) step = 1 * mag;
+    else if (norm < 3.5) step = 2 * mag;
+    else if (norm < 7.5) step = 5 * mag;
+    else step = 10 * mag;
+    return Math.max(step, PASSO_MINIMO);
+  }
+  function decimalsForStep(step) {
+    if (step >= 0.999) return 0;
+    return Math.min(4, Math.max(0, Math.ceil(-Math.log10(step) - 1e-9)));
+  }
+
+  function alvoInteiro(v) { return { kind: 'inteiro', value: v, label: Lab.fmtE(v, 0), tol: 0.4 }; }
+  function alvoDecimal(v, dp) { return { kind: 'decimal', value: v, decimals: dp, label: Lab.fmt(v, dp), tol: 0.5 * Math.pow(10, -dp) }; }
+  // Fração sempre irredutível e com o sinal na frente; se der inteiro, vira alvo inteiro.
+  function alvoRacional(num, den) {
+    if (den < 0) { num = -num; den = -den; }
+    const g = gcd(num, den);
+    const n = num / g, d = den / g;
+    if (d === 1) return alvoInteiro(n);
+    return { kind: 'racional', value: n / d, num: n, den: d, label: Lab.fracao(n, d), tol: Math.min(0.5 / d, 0.06) };
+  }
+
+  function generateRandomTarget(mode) {
+    if (mode === 'inteiros') {
+      let v, tries = 0;
+      do { v = Math.floor(Math.random() * (MAX_RANGE * 2 + 1)) - MAX_RANGE; tries++; }
+      while ((v === 0 || state.recentLabels.includes(Lab.fmtE(v, 0))) && tries < 60);
+      if (v === 0) v = 1; // o 0 não é sorteado: a bolinha já começa nele
+      return alvoInteiro(v);
+    }
+    if (mode === 'racionais') {
+      let t, tries = 0;
+      do {
+        const den = DENOMS[Math.floor(Math.random() * DENOMS.length)];
+        const num = Math.floor(Math.random() * (MAX_RANGE * 2 * den)) - MAX_RANGE * den;
+        t = alvoRacional(num, den);
+        tries++;
+      } while ((t.kind !== 'racional' || state.recentLabels.includes(t.label)) && tries < 60);
+      if (t.kind !== 'racional') t = alvoRacional(1, 2);
+      return t;
+    }
+    if (mode === 'decimais') {
+      let v, dp, label, tries = 0;
+      do {
+        dp = 1 + Math.floor(Math.random() * 4); // 1 to 4 decimal places
+        v = Math.round((Math.random() * 200 - 100) * Math.pow(10, dp)) / Math.pow(10, dp);
+        // zeros finais não contam como casa decimal (12,340 → 12,34)
+        while (dp > 1 && Math.abs(v * Math.pow(10, dp - 1) - Math.round(v * Math.pow(10, dp - 1))) < 1e-7) dp--;
+        label = Lab.fmt(v, dp);
+        tries++;
+      } while ((Number.isInteger(v) || state.recentLabels.includes(label)) && tries < 60);
+      return alvoDecimal(v, dp);
+    }
+    // irracionais
+    let pick, tries = 0;
+    do { pick = IRRACIONAIS[Math.floor(Math.random() * IRRACIONAIS.length)]; tries++; }
+    while (state.recentLabels.includes(pick.label) && tries < 20);
+    return { kind: 'irracional', value: pick.value, label: pick.label, note: pick.note, tol: 0.05 };
+  }
+
+  // Lê o que o professor digita: "5", "−12", "3,75", "3.75", "7/4", "−7/4", "7/−4".
+  // Devolve o alvo ou { erro: mensagem }.
+  function parseCustomNumber(raw) {
+    const original = String(raw == null ? '' : raw).trim();
+    const s = original.replace(/\s+/g, '').replace(/[−–]/g, '-');
+    if (!s) return { erro: 'Digite um número.' };
+    let m, t;
+    if ((m = s.match(/^([+-]?)(\d+)\/([+-]?)(\d+)$/))) {
+      const num = parseInt(m[2], 10), den = parseInt(m[4], 10);
+      if (den === 0) return { erro: 'O denominador não pode ser 0: não existe divisão por zero.' };
+      const neg = (m[1] === '-') !== (m[3] === '-');
+      t = alvoRacional(neg ? -num : num, den);
+    } else if ((m = s.match(/^([+-]?)(\d*)[.,](\d+)$/))) {
+      if (m[3].length > 4) return { erro: 'Use no máximo 4 casas decimais.' };
+      const v = parseFloat(m[1] + (m[2] || '0') + '.' + m[3]);
+      const casas = m[3].replace(/0+$/, '').length;
+      t = casas === 0 ? alvoInteiro(Math.round(v)) : alvoDecimal(v, casas);
+    } else if ((m = s.match(/^([+-]?)(\d+)$/))) {
+      t = alvoInteiro(parseInt(m[1] + m[2], 10));
+    } else {
+      return { erro: `"${original}" não é um número válido. Use inteiro (${MENOS}12), decimal (3,75) ou fração (7/4).` };
+    }
+    if (Math.abs(t.value) > MAX_RANGE) return { erro: `Escolha um número entre ${MENOS}100 e 100 (é o tamanho da reta).` };
+    if (Object.is(t.value, -0)) t = alvoInteiro(0);
+    return t;
+  }
+
+  // Divisão longa: "0,5", "0,333…", "0,1666…", "−1,75". periodo = '' quando a decimal é exata.
+  function decimalDaFracao(num, den) {
+    const neg = num !== 0 && ((num < 0) !== (den < 0));
+    num = Math.abs(num); den = Math.abs(den);
+    const inteiro = Math.floor(num / den);
+    let resto = num % den;
+    const digitos = [];
+    const visto = new Map();
+    let inicio = -1;
+    while (resto !== 0) {
+      if (visto.has(resto)) { inicio = visto.get(resto); break; }
+      visto.set(resto, digitos.length);
+      resto *= 10;
+      digitos.push(Math.floor(resto / den));
+      resto %= den;
+    }
+    const sinal = neg ? MENOS : '';
+    if (digitos.length === 0) return { texto: sinal + inteiro, periodo: '' };
+    if (inicio < 0) return { texto: sinal + inteiro + ',' + digitos.join(''), periodo: '' };
+    const ante = digitos.slice(0, inicio).join(''), per = digitos.slice(inicio).join('');
+    let mostra;
+    if (per.length > 6) mostra = (ante + per).slice(0, 8);
+    else { mostra = ante + per; while (mostra.length - ante.length < 3) mostra += per; }
+    return { texto: sinal + inteiro + ',' + mostra + '…', periodo: per };
+  }
+
+  function explanationFor(target) {
+    const f = (v) => Lab.fmtE(v, 0);
+    if (target.kind === 'inteiro') {
+      return `O número ${target.label} fica exatamente sobre a marca ${target.label} da reta.`;
+    }
+    if (target.kind === 'racional') {
+      const v = target.value;
+      const piso = Math.floor(v);
+      const parte = Math.round((v - piso) * target.den);
+      const dec = decimalDaFracao(target.num, target.den);
+      const igual = dec.periodo
+        ? `${target.label} = ${dec.texto} (dízima periódica: o período ${dec.periodo} se repete sem fim)`
+        : `${target.label} = ${dec.texto}`;
+      return `${igual} → fica entre ${f(piso)} e ${f(piso + 1)}. ` +
+        `Dividindo esse espaço em ${target.den} partes iguais, o número fica na ${parte}ª marca depois do ${f(piso)} (contando para a direita).`;
+    }
+    if (target.kind === 'decimal') {
+      const piso = Math.floor(target.value);
+      return `${target.label} fica entre ${f(piso)} e ${f(piso + 1)} — dê zoom na reta para revelar as casas decimais e contar as marcas certinho.`;
+    }
+    const proxima = Math.round(target.value);
+    return `${target.note} — por isso ${target.label} fica um pouco ${target.value < proxima ? 'antes' : 'depois'} da marca ${f(proxima)} e nunca cai exatamente sobre uma marca: sua representação decimal não termina.`;
+  }
+
+  // Engrenagens: múltiplos já "passados" por uma engrenagem que girou `angulo` radianos
+  // (no máximo os 5 últimos).
+  function listaMultiplos(angulo, dentes) {
+    const lap = Math.floor(Math.abs(angulo) / (Math.PI * 2) + 1e-9);
+    const lista = [];
+    for (let k = Math.max(0, lap - 4); k <= lap; k++) lista.push(k * dentes);
+    return lista;
+  }
+  // Arraste manual: conta como alinhado só no PRIMEIRO múltiplo comum, que é o MMC.
+  // `dentesAntes`/`dentesDepois`: quantos dentes já passaram pelo ponto de encontro (é o mesmo número
+  // para todas as engrenagens engrenadas) antes e depois do último movimento do dedo — assim um
+  // arraste rápido que "pula" o MMC num só movimento também conta.
+  function alinhamentoManual(teeth, lists, dentesAntes, dentesDepois) {
+    const ultimos = lists.map(l => l[l.length - 1]);
+    const m = lcmArray(teeth);
+    if (ultimos.every(v => v === m)) return m;
+    if (dentesAntes !== undefined && Math.min(dentesAntes, dentesDepois) <= m + 1e-6 && Math.max(dentesAntes, dentesDepois) >= m - 1e-6) return m;
+    return null;
+  }
+
+  function saoEquivalentes(f1, f2) { return f1.num * f2.den === f2.num * f1.den; }
+  // a ÷ b = a × (inverso de b). Se b vale 0, não existe divisão (erro).
+  function resultadoDivisao(a, b) {
+    if (b.num === 0) return { erro: 'divisao-por-zero' };
+    const num = a.num * b.den, den = a.den * b.num;
+    return { num, den, texto: Lab.fracao(num, den) };
+  }
+  // Balança: só números naturais, a de 1 a 10, b e c de 0 a 30 e c ≥ b (prato nunca negativo).
+  function normalizarBalanca(a, b, c, campoAlterado) {
+    const avisos = [];
+    const lim = (v, mn, mx, padrao) => { v = parseInt(v, 10); if (isNaN(v)) v = padrao; return Math.max(mn, Math.min(mx, v)); };
+    const a2 = lim(a, 1, 10, 1), b2 = lim(b, 0, 30, 0);
+    let c2 = lim(c, 0, 30, 0), b3 = b2;
+    if (a2 !== parseInt(a, 10) || b2 !== parseInt(b, 10) || c2 !== parseInt(c, 10)) avisos.push('Use a de 1 a 10 e b, c de 0 a 30.');
+    if (c2 < b3) {
+      if (campoAlterado === 'balB') { b3 = c2; avisos.push(`b não pode ser maior que c (o prato da direita ficaria negativo); b foi ajustado para ${b3}.`); }
+      else { c2 = b3; avisos.push(`c precisa ser maior ou igual a b (senão o prato da direita ficaria negativo); c foi ajustado para ${c2}.`); }
+    }
+    return { a: a2, b: b3, c: c2, avisos };
+  }
+
+  function computeBalancaSteps(a, b, c) {
+    const steps = [{ leftX: a, leftConst: b, rightConst: c, opLabel: 'Equação original', isFinal: false }];
+    let curRight = c;
+    if (b !== 0) {
+      curRight = c - b;
+      steps.push({ leftX: a, leftConst: 0, rightConst: curRight, opLabel: `Subtraia ${b} dos dois lados`, isFinal: false });
+    }
+    if (a !== 1) {
+      const finalRight = curRight / a;
+      steps.push({ leftX: 1, leftConst: 0, rightConst: finalRight, opLabel: `Divida os dois lados por ${a}`, isFinal: true });
+    } else {
+      steps[steps.length - 1].isFinal = true;
+    }
+    return steps;
+  }
+  // Lado direito do passo como fração exata (num/den), para nunca mostrar 2.6666666666666665.
+  function fracaoDoPasso(step, a, b, c) {
+    if (step.isFinal && a !== 1) return { num: c - b, den: a };
+    return { num: step.rightConst, den: 1 };
+  }
+  function textoValor(num, den) {
+    if (num % den === 0) return Lab.fmtE(num / den, 0);
+    return `${Lab.fracao(num, den)} ≈ ${Lab.fmt(num / den, 2)}`;
+  }
+  function textoLadoEsquerdo(leftX, leftConst) {
+    if (leftX === 0) return Lab.fmtE(leftConst, 0);
+    return (leftX === 1 ? 'x' : leftX + 'x') + (leftConst > 0 ? ' + ' + leftConst : '');
+  }
+  // ======== FUNÇÕES PURAS — fim ========
+
+  // ---------------- Ajuste da régua ao tamanho da tela ----------------
+  const ctxMedida = document.createElement('canvas').getContext('2d');
+  function ajustarReta(r) {
+    const d = 12.35; // distância da câmera fixa da reta até a origem
+    const tanMeio = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const meiaVisivel = tanMeio * d * (r.W / r.H) * ((r.x1 - r.x0) / r.W);
+    const pxPorUnidade = r.H / (2 * tanMeio * d);
+    // rótulo com pelo menos ~20 px de altura na tela (celular), sem ficar maior que o dobro do original
+    const escala = Math.min(1.9, Math.max(0.86, 20 / (pxPorUnidade * 0.336)));
+    ctxMedida.font = 'bold 40px Manrope, sans-serif';
+    const proporcao = (ctxMedida.measureText(MENOS + '00,0000').width + 44) / 68;
+    const larguraRotulo = proporcao * 0.336 * escala;
+    const meia = Math.max(2.5, Math.min(8.5, meiaVisivel * 0.92 - larguraRotulo / 2));
+    const divisoes = Math.max(4, Math.min(9, Math.floor((2 * meia) / (larguraRotulo * 1.1))));
+    if (meia !== R.meia || divisoes !== R.divisoes || escala !== R.rotuloEscala) {
+      R.meia = meia; R.divisoes = divisoes; R.rotuloEscala = escala;
+      if (state.target) {
+        const minHW = minHalfWidthFor(state.target, R.divisoes);
+        if (state.view.halfWidth < minHW) state.view.halfWidth = minHW;
+      }
+      if (state.tab === 'reta') rebuildNoQuadro();
+    }
+  }
+
+  function rememberLabel(label) {
+    state.recentLabels.push(label);
+    if (state.recentLabels.length > 15) state.recentLabels.shift();
+  }
+
+  function resetView() { state.view.center = 0; state.view.halfWidth = MAX_RANGE; }
+
+  function marcarBotoesModo() {
+    document.querySelectorAll('.reta-mode-btn').forEach(b => {
+      const ativo = !state.alvoDoProfessor && b.dataset.mode === state.mode;
+      b.classList.toggle('active', ativo);
+      b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+    });
+  }
+
+  function prepararPergunta(target, doProfessor) {
+    state.target = target;
+    state.alvoDoProfessor = doProfessor;
+    rememberLabel(target.label);
+    state.markerValue = 0;
+    state.lastResult = null;
+    state.revealed = false;
+    state.travado = false;
+    state.respondida = false;
+    state.moveu = false;
+    state.genToken++;
+    document.getElementById('retaVerificarBtn').disabled = false;
+    resetView();
+    document.getElementById('retaFeedbackMsg').classList.add('hidden');
+    document.getElementById('retaFormulaBox').innerHTML = 'Arraste a bolinha amarela pela reta (ou use as setas ← →) até a posição pedida, depois toque em <b>Verificar</b>.';
+    document.getElementById('retaQueueInfo').textContent = state.customQueue.length > 0 ? `${state.customQueue.length} número(s) na fila` : '';
+    marcarBotoesModo();
+    rebuild();
+  }
+
+  // `mode` é sempre um modo de sorteio; números do professor na fila têm prioridade e, quando a
+  // fila acaba, as perguntas voltam a ser sorteadas no modo que estava escolhido.
+  function newQuestion(mode) {
+    if (mode) state.mode = mode;
+    if (state.customQueue.length > 0) prepararPergunta(state.customQueue.shift(), true);
+    else prepararPergunta(generateRandomTarget(state.mode), false);
+  }
+
+  // ================= Coordinate mapping (the "semantic zoom") =================
+  function valueToWorld(v) { return (v - state.view.center) / state.view.halfWidth * R.meia; }
+  function worldToValue(x) { return state.view.center + (x / R.meia) * state.view.halfWidth; }
+  function passoAtual() { return niceTickStep(state.view.halfWidth, R.divisoes); }
+
+  // ================= Building the scene =================
+  let vertexMeshes = [];
+  let retaRefs = null; // bolinha e área de toque: movidas direto, sem reconstruir a régua
+
+  function corMarcador() {
+    return state.lastResult === 'correct' ? 0x3ecf8e : (state.lastResult === 'wrong' ? 0xe0483e : 0xffd93d);
+  }
+
+  function buildRetaGroup() {
+    const group = new THREE.Group();
+    const st = state;
+    const view = st.view;
+    const step = passoAtual();
+    const decimals = decimalsForStep(step);
+    const lo = view.center - view.halfWidth, hi = view.center + view.halfWidth;
+
+    // Main line, spanning a little past the visible edges
+    group.add(makeEdgeCylinder({ x: -R.meia - 0.4, y: 0.02, z: 0 }, { x: R.meia + 0.4, y: 0.02, z: 0 }, 0.025, 0xd8dee9));
+
+    // Ticks + labels at whatever "nice" step matches the current zoom: the step (and therefore how
+    // many decimal places show) shrinks as halfWidth shrinks, so zooming in reveals more precision.
+    let startI = Math.ceil(lo / step - 1e-9);
+    let endI = Math.floor(hi / step + 1e-9);
+    if (endI - startI > 60) endI = startI + 60; // safety guard, shouldn't normally trigger
+    for (let i = startI; i <= endI; i++) {
+      const v = Math.round(i * step * 1e8) / 1e8; // stamp out float noise
+      const x = valueToWorld(v);
+      const isMajor = decimals === 0 || i % 5 === 0;
+      group.add(makeEdgeCylinder({ x, y: 0.02, z: -0.22 }, { x, y: 0.02, z: 0.22 }, isMajor ? 0.022 : 0.014, isMajor ? 0xd8dee9 : 0x8095c0));
+      const lbl = makeTextSprite(fmtNum(v, decimals), { color: '#0a1c3a', bg: 'rgba(216,222,233,0.95)', fontSize: 40, bold: true, scale: R.rotuloEscala });
+      lbl.position.set(x, 0.02, 0.38 + 0.28 * R.rotuloEscala);
+      group.add(lbl);
+    }
+
+    // Draggable marker
+    const markerX = valueToWorld(st.markerValue);
+    const markerColor = corMarcador();
+    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.26, 20, 20), new THREE.MeshStandardMaterial({ color: markerColor, emissive: markerColor, emissiveIntensity: 0.25 }));
+    marker.position.set(markerX, 0.3, 0);
+    group.add(marker);
+    // Área de toque invisível bem maior que a bolinha (≥ 44 px no celular).
+    const hit = new THREE.Mesh(new THREE.SphereGeometry(Lab.toque ? 0.95 : 0.6, 12, 12), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.copy(marker.position);
+    hit.userData.isNumberMarker = true;
+    group.add(hit);
+    vertexMeshes.push(hit);
+    retaRefs = { marker, hit };
+
+    // Ghost marker at the true position, shown once revealed or answered correctly
+    if (st.revealed || st.lastResult === 'correct') {
+      const tx = valueToWorld(st.target.value);
+      const ghost = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), new THREE.MeshStandardMaterial({ color: 0x4fc3f7, transparent: true, opacity: 0.85 }));
+      ghost.position.set(tx, 0.3, -0.6);
+      group.add(ghost);
+      group.add(makeEdgeCylinder({ x: tx, y: 0.02, z: 0 }, { x: tx, y: 0.3, z: -0.6 }, 0.012, 0x4fc3f7));
+      const tlbl = makeTextSprite(st.target.label, { color: '#0a2540', bg: 'rgba(79,195,247,0.92)', fontSize: 24, bold: true, scale: 0.3 * R.rotuloEscala / 0.86 });
+      tlbl.position.set(tx, 0.85, -0.6);
+      group.add(tlbl);
+    }
+
+    document.getElementById('retaTargetDisplay').textContent = st.target.label;
+    document.getElementById('retaScoreDisplay').textContent = `${st.score.correct} / ${st.score.total}`;
+    document.getElementById('retaZoomInfo').textContent = `Vendo: ${fmtNum(lo, decimals)} até ${fmtNum(hi, decimals)}  (passo ${fmtNum(step, decimals)})`;
+    updateShapeNameBanner(`Posicione: ${st.target.label}`);
+    return group;
+  }
+
+  // Move só a bolinha (sem refazer marcas e rótulos).
+  function moverMarcador() {
+    if (!retaRefs || state.tab !== 'reta') return;
+    const x = valueToWorld(state.markerValue);
+    retaRefs.marker.position.x = x;
+    retaRefs.hit.position.x = x;
+    const c = corMarcador();
+    retaRefs.marker.material.color.setHex(c);
+    retaRefs.marker.material.emissive.setHex(c);
+    pedirRender();
+  }
+
+  // ================= MMC e MDC =================
+  state.tab = 'reta'; // which TOP-LEVEL tab is active
+  const MAX_DENTES = 60;
+  state.mmcmdc = {
+    mode: 'mmc',
+    mmc: {
+      teeth: [4, 6],
+      angles: [0, 0],
+      visualOffsets: [0, 0],
+      lists: [[0], [0]], // rolling "multiples passed so far" per gear, capped at 5 entries
+      animating: false,
+      animStart: 0,
+      animDuration: 3200,
+      lastRefresh: 0,
+      targetRevs: [0, 0],
+      lcmValue: null,
+      solved: false,
+      needsReframe: true,
+    },
+    mdc: { count: 2, values: [24, 36, 12, 8], divisor: 2, needsReframe: true, revealed: false },
+  };
+  const GEAR_COLORS = [0xe0483e, 0x4fc3f7, 0x3ecf8e, 0xffa94d, 0xc084fc];
+  function gearColorCss(hex, alpha) {
+    const r = (hex >> 16) & 255, g = (hex >> 8) & 255, b = hex & 255;
+    return `rgba(${r},${g},${b},${alpha})`;
+  }
+
+  // ---- Engrenagens (MMC) — 2 a 5 engrenagens em fila ----
+  // As engrenagens ficam prontas e só giram (rotation.y); durante a animação só a fileira de
+  // múltiplos é refeita, nunca as engrenagens.
+  let gearGroups = [];
+  let gearListGroup = null;
+  let gearLayoutAtual = null;
+
+  function gearRadius(teeth) {
+    const S = 0.34;
+    if (teeth <= 20) return teeth * S;
+    return 20 * S + (teeth - 20) * S * 0.22;
+  }
+  function gearLayout(teeth) {
+    const n = teeth.length;
+    const radii = teeth.map(gearRadius);
+    const outers = radii.map(r => r * 1.22);
+    const minListGap = 1.42 * 4.6;
+    const gaps = [];
+    for (let i = 0; i < n - 1; i++) gaps.push(Math.max(outers[i] + outers[i + 1] + 0.35, minListGap));
+    let positions = [0];
+    for (let i = 0; i < gaps.length; i++) positions.push(positions[i] + gaps[i]);
+    const shift = positions[positions.length - 1] / 2;
+    positions = positions.map(p => p - shift);
+    return { radii, outers, positions };
+  }
+
+  function frameEngrenagens() {
+    const lay = gearLayout(state.mmcmdc.mmc.teeth);
+    let hw = 0, maxOuter = 0;
+    lay.positions.forEach((p, i) => { hw = Math.max(hw, Math.abs(p) + Math.max(lay.outers[i], 3.7)); maxOuter = Math.max(maxOuter, lay.outers[i]); });
+    const tanMeio = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const dist = Math.max(12.35, hw / (tanMeio * REF_ASPECTO) * 1.05, (2 * maxOuter + 3.2) * 0.62);
+    const dir = new THREE.Vector3(0, 6.5, 10.5).normalize();
+    const tz = 0.7;
+    posicionarCamera(dir.x * dist, 0.3 + dir.y * dist, tz + dir.z * dist, 0, 0.3, tz);
+  }
+
+  function makeGear(teeth, radius, thickness, bodyColor, markColor) {
+    const group = new THREE.Group();
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thickness, 40), matCor(bodyColor, { roughness: 0.55, metalness: 0.25 }));
+    group.add(disc);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.18, radius * 0.18, thickness + 0.03, 20), matCor(0x0a1c3a, { roughness: 0.6 }));
+    group.add(hub);
+    const toothDepth = radius * 0.22, toothWidth = radius * (Math.PI / teeth) * 0.9;
+    const toothGeo = new THREE.BoxGeometry(toothDepth, thickness, toothWidth);
+    const r = radius + toothDepth / 2 - 0.02;
+    // Todos os dentes comuns numa só malha instanciada; o dente marcado (índice 0) à parte.
+    const comuns = new THREE.InstancedMesh(toothGeo, matCor(bodyColor, { roughness: 0.55, metalness: 0.25 }), teeth - 1);
+    const dummy = new THREE.Object3D();
+    for (let i = 1; i < teeth; i++) {
+      const angle = (i / teeth) * Math.PI * 2;
+      dummy.position.set(Math.cos(angle) * r, 0, Math.sin(angle) * r);
+      dummy.rotation.set(0, -angle, 0);
+      dummy.updateMatrix();
+      comuns.setMatrixAt(i - 1, dummy.matrix);
+    }
+    comuns.instanceMatrix.needsUpdate = true;
+    comuns.frustumCulled = false;
+    group.add(comuns);
+    const marcado = new THREE.Mesh(toothGeo, matCor(markColor, { roughness: 0.55, metalness: 0.25 }));
+    marcado.position.set(r, 0, 0);
+    group.add(marcado);
+    // A pointer arm marking the "0 position" — its resting direction (toward the row's shared
+    // center, applied via visualOffsets) makes every marked tooth converge on the same point.
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.9, thickness * 0.5, 0.035), matCor(markColor, { emissive: markColor, emissiveIntensity: 0.3 }));
+    arm.position.set(radius * 0.45, thickness * 0.3, 0);
+    group.add(arm);
+    return group;
+  }
+
+  function buildEngrenagensGroup() {
+    const group = new THREE.Group();
+    const st = state.mmcmdc.mmc;
+    if (st.needsReframe) { st.needsReframe = false; frameEngrenagens(); }
+    const lay = gearLayout(st.teeth);
+    gearLayoutAtual = lay;
+    // Left-of-center gears rest pointing right (+X, toward the middle); right-of-center gears
+    // get a 180° offset so they rest pointing left — meeting in the middle once aligned.
+    st.visualOffsets = lay.positions.map(p => (p < -0.01 ? 0 : Math.PI));
+
+    gearGroups = [];
+    st.teeth.forEach((teethCount, i) => {
+      const color = GEAR_COLORS[i % GEAR_COLORS.length];
+      const gg = makeGear(teethCount, lay.radii[i], 0.32, color, 0xffd93d);
+      gg.position.set(lay.positions[i], 0.3, 0);
+      gg.rotation.y = st.angles[i] + st.visualOffsets[i];
+      group.add(gg);
+      gearGroups.push(gg);
+
+      const hit = new THREE.Mesh(new THREE.CylinderGeometry(lay.outers[i] + 0.3, lay.outers[i] + 0.3, 0.6, 20), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.copy(gg.position);
+      hit.userData.isGearHandle = true;
+      hit.userData.gearIndex = i;
+      group.add(hit);
+      vertexMeshes.push(hit);
+
+      const lbl = makeTextSprite(`${teethCount} dentes`, { color: '#0a1c3a', bg: gearColorCss(color, 0.95), fontSize: 24, bold: true, scale: 0.3 });
+      lbl.position.set(lay.positions[i], lay.radii[i] + 0.85, 0);
+      group.add(lbl);
+    });
+    gearListGroup = new THREE.Group();
+    group.add(gearListGroup);
+    preencherListas();
+    return group;
+  }
+
+  // A fileira de "múltiplos até agora" de cada engrenagem, bem à frente dela.
+  function preencherListas() {
+    const st = state.mmcmdc.mmc;
+    const lay = gearLayoutAtual;
+    if (!gearListGroup || !lay) return;
+    st.teeth.forEach((teethCount, i) => {
+      const list = st.lists[i] || [0];
+      const matched = st.solved && list[list.length - 1] === st.lcmValue;
+      const cellW = 1.42;
+      const rowZ = lay.outers[i] + 1.15;
+      const startX = lay.positions[i] - (list.length - 1) * cellW / 2;
+      list.forEach((val, k) => {
+        const highlight = matched && k === list.length - 1;
+        const numLbl = makeTextSprite(Lab.fmtE(val, 0), {
+          color: highlight ? '#3a2900' : '#0a1c3a',
+          bg: highlight ? 'rgba(255,217,61,0.98)' : 'rgba(216,222,233,0.92)',
+          fontSize: highlight ? 75 : 63, bold: true, scale: highlight ? 1.17 : 0.99,
+        });
+        numLbl.position.set(startX + k * cellW, 0.06, rowZ);
+        gearListGroup.add(numLbl);
+      });
+    });
+    atualizarTextosMmc();
+  }
+  function refazerListas() {
+    if (!gearListGroup) return;
+    while (gearListGroup.children.length) gearListGroup.remove(gearListGroup.children[0]); // sprites usam material em cache
+    preencherListas();
+    pedirRender();
+  }
+
+  function atualizarTextosMmc() {
+    const st = state.mmcmdc.mmc;
+    const teethLinesHtml = st.teeth.map((t, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(GEAR_COLORS[i % GEAR_COLORS.length], 1)};">Engrenagem ${i + 1}</span><span class="num">${t} dentes</span></div>`).join('');
+    document.getElementById('mmcStatTeethLines').innerHTML = teethLinesHtml;
+    document.getElementById('mmcStatLcm').textContent = st.solved ? Lab.fmtE(st.lcmValue, 0) : '—';
+    if (st.solved) {
+      const explainLines = st.teeth.map((t, i) => {
+        const v = st.targetRevs[i];
+        return `a engrenagem ${i + 1} (${t} dentes) deu <b>${Lab.fmtE(v, 0)}</b> volta${v === 1 ? '' : 's'}`;
+      }).join(', ');
+      document.getElementById('mmcFormulaBox').innerHTML =
+        `${explainLines}, até todos os dentes marcados apontarem para o centro ao mesmo tempo.<br><br>` +
+        `Nesse momento, a contagem de dentes de cada engrenagem chega em <b style="color:#3ecf8e;">${Lab.fmtE(st.lcmValue, 0)}</b> ao mesmo tempo — esse é o MMC(${st.teeth.join(', ')}).`;
+    } else {
+      document.getElementById('mmcFormulaBox').innerHTML = `Cada engrenagem gira até os dentes marcados (amarelos) apontarem todos para o centro ao mesmo tempo de novo — acompanhe os múltiplos de cada uma aparecendo à frente dela. Toque em "Girar até alinhar" para ver acontecer.`;
+    }
+    updateShapeNameBanner(`MMC(${st.teeth.join(', ')})${st.solved ? ' = ' + Lab.fmtE(st.lcmValue, 0) : ''}`);
+  }
+
+  function startGearAnimation() {
+    const st = state.mmcmdc.mmc;
+    const lcmVal = lcmArray(st.teeth);
+    st.lcmValue = lcmVal;
+    st.targetRevs = st.teeth.map(t => lcmVal / t);
+    st.angles = st.teeth.map(() => 0);
+    st.lists = st.teeth.map(() => [0]);
+    st.animating = true;
+    st.solved = false;
+    st.animStart = performance.now();
+    st.lastRefresh = 0;
+    st.animDuration = Math.min(8000, 2600 + Math.log2(Math.max(lcmVal, 2)) * 350);
+    rebuild();
+  }
+
+  function zerarEngrenagens() {
+    const st = state.mmcmdc.mmc;
+    st.angles = st.teeth.map(() => 0);
+    st.lists = st.teeth.map(() => [0]);
+    st.solved = false; st.animating = false; st.lcmValue = null;
+    st.targetRevs = st.teeth.map(() => 0);
+  }
+
+  function renderTeethInputs() {
+    const container = document.getElementById('mmcTeethInputs');
+    const st = state.mmcmdc.mmc;
+    container.innerHTML = st.teeth.map((t, i) => `
+      <div class="row">
+        <label class="row-label" for="mmcDentes${i}" style="color:${gearColorCss(GEAR_COLORS[i % GEAR_COLORS.length], 1)};">Engrenagem ${i + 1} (2 a ${MAX_DENTES} dentes)</label>
+        <input type="number" id="mmcDentes${i}" class="mmc-teeth-input campo" inputmode="numeric" data-index="${i}" min="2" max="${MAX_DENTES}" value="${t}" style="padding:8px 10px;">
+      </div>
+    `).join('') + '<div class="aviso" id="mmcAviso" aria-live="polite"></div>';
+    container.querySelectorAll('.mmc-teeth-input').forEach(inp => {
+      const aplicar = (final) => {
+        const idx = parseInt(inp.dataset.index, 10);
+        let v = parseInt(inp.value, 10);
+        if (isNaN(v)) { if (final) inp.value = state.mmcmdc.mmc.teeth[idx]; return; }
+        const aviso = document.getElementById('mmcAviso');
+        if (v < 2 || v > MAX_DENTES) {
+          aviso.textContent = `Use de 2 a ${MAX_DENTES} dentes por engrenagem.`;
+          v = Math.max(2, Math.min(MAX_DENTES, v));
+          if (final) inp.value = v;
+        } else aviso.textContent = '';
+        const st2 = state.mmcmdc.mmc;
+        if (st2.teeth[idx] === v) return;
+        st2.teeth[idx] = v;
+        zerarEngrenagens();
+        st2.needsReframe = true;
+        rebuildNoQuadro();
+      };
+      inp.addEventListener('input', () => aplicar(false));
+      inp.addEventListener('change', () => aplicar(true));
+    });
+  }
+
+  // ---- Torres (MDC) — 2 a 4 números ----
+  const MDC_LABELS = ['A', 'B', 'C', 'D'];
+  const MDC_CUBE = 0.42;
+  const MDC_MAX_COL = 20; // a column wraps into a new one beside it past this height
+  const MDC_COL_GAP = 0.5;
+  const GUIA_DIVISORES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  const MDC_GUIDE = {
+    2: 'Termina em 0, 2, 4, 6 ou 8 (é par).',
+    3: 'A soma dos algarismos é múltiplo de 3.',
+    4: 'Os dois últimos algarismos formam um múltiplo de 4.',
+    5: 'Termina em 0 ou 5.',
+    6: 'É divisível por 2 E por 3 ao mesmo tempo.',
+    7: 'Dobre o último algarismo e subtraia do restante — se der múltiplo de 7 (ou 0), o número é divisível por 7.',
+    8: 'Os três últimos algarismos formam um múltiplo de 8.',
+    9: 'A soma dos algarismos é múltiplo de 9.',
+    10: 'Termina em 0.',
+    11: 'A diferença entre a soma dos algarismos em posições ímpares e em posições pares é 0 ou múltiplo de 11.',
+  };
+  function menorValorMdc() { const st = state.mmcmdc.mdc; return Math.min(...st.values.slice(0, st.count)); }
+
+  // Recomputes camera framing — only when the tower COUNT or VALUES change, never on a plain
+  // divisor-test click, so the camera doesn't yank back if the teacher adjusted the view.
+  function autoFrameMdcCamera(maxHeightWorld, totalWidthWorld) {
+    const targetY = maxHeightWorld * 0.46;
+    const dist = Math.max(totalWidthWorld * 0.85, maxHeightWorld * 1.35) + 5;
+    posicionarCamera(0, targetY + dist * 0.48, dist * 0.88, 0, targetY, 0);
+  }
+
+  function buildTorresGroup() {
+    const group = new THREE.Group();
+    const st = state.mmcmdc.mdc;
+    const N = st.divisor;
+    const colorA = 0x4fc3f7, colorB = 0xffc72c, colorAlert = 0xe0483e;
+    const activeValues = st.values.slice(0, st.count);
+
+    const colsPerTower = activeValues.map(v => Math.max(1, Math.ceil(v / MDC_MAX_COL)));
+    const maxCols = Math.max(...colsPerTower);
+    const towerSlotWidth = Math.max(maxCols * MDC_COL_GAP + 1.3, 2.2);
+    let positions;
+    if (st.count === 2) positions = [-towerSlotWidth / 2, towerSlotWidth / 2];
+    else if (st.count === 3) positions = [-towerSlotWidth, 0, towerSlotWidth];
+    else positions = [-1.5 * towerSlotWidth, -0.5 * towerSlotWidth, 0.5 * towerSlotWidth, 1.5 * towerSlotWidth];
+
+    let maxHeight = 0;
+    const results = [];
+    const posA = [], posB = [], posAlerta = [];
+    for (let i = 0; i < st.count; i++) {
+      const V = activeValues[i];
+      const numCols = colsPerTower[i];
+      const firstColHeight = Math.min(V, MDC_MAX_COL); // the first column is always the tallest
+      maxHeight = Math.max(maxHeight, firstColHeight);
+      const fullBlocksEnd = Math.floor(V / N) * N;
+      const remainder = V - fullBlocksEnd;
+      results.push({ label: MDC_LABELS[i], value: V, remainder });
+
+      for (let k = 0; k < V; k++) {
+        const col = Math.floor(k / MDC_MAX_COL);
+        const row = k % MDC_MAX_COL;
+        const colX = positions[i] + (col - (numCols - 1) / 2) * MDC_COL_GAP;
+        const isRemainder = k >= fullBlocksEnd;
+        const p = { x: colX, y: row * MDC_CUBE + MDC_CUBE / 2, z: isRemainder ? 0.58 : 0 };
+        if (isRemainder) posAlerta.push(p);
+        else if (Math.floor(k / N) % 2 === 0) posA.push(p);
+        else posB.push(p);
+      }
+
+      const lbl = makeTextSprite(`Torre ${MDC_LABELS[i]}: ${V}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 62, bold: true, scale: 0.88 });
+      lbl.position.set(positions[i], firstColHeight * MDC_CUBE + 0.8, 0);
+      group.add(lbl);
+    }
+    const lado = MDC_CUBE * 0.9;
+    cubosInstanciados(group, posA, lado, colorA);
+    cubosInstanciados(group, posB, lado, colorB);
+    cubosInstanciados(group, posAlerta, lado, colorAlert);
+    arestasCubos(group, posA.concat(posB, posAlerta), lado, 0x0a1c3a, 0.4);
+
+    if (st.needsReframe) {
+      const totalWidth = positions[positions.length - 1] - positions[0] + towerSlotWidth;
+      autoFrameMdcCamera(maxHeight * MDC_CUBE + 1.7, totalWidth);
+      st.needsReframe = false;
+    }
+
+    const trueGcd = gcdArray(activeValues.slice());
+    const failed = results.filter(r => r.remainder > 0);
+    const isGcdMatch = failed.length === 0 && N === trueGcd;
+    const lista = activeValues.join(', ');
+
+    const towerLinesHtml = results.map(r => `<div class="stat-line"><span class="lab">Torre ${r.label}</span><span class="num">${r.value} ${r.remainder === 0 ? '<span style="color:#3ecf8e;">(resto 0 ✓)</span>' : `<span style="color:#e0483e;">(resto ${r.remainder})</span>`}</span></div>`).join('');
+    document.getElementById('mdcStatTowerLines').innerHTML = towerLinesHtml;
+    document.getElementById('mdcStatDivisor').textContent = N;
+
+    const el = document.getElementById('mdcFitInfo');
+    if (isGcdMatch) {
+      el.textContent = trueGcd === 1
+        ? `🎉 Isso é o MDC! MDC(${lista}) = 1 — o único divisor comum é 1: esses números são primos entre si.`
+        : `🎉 Isso é o MDC! MDC(${lista}) = ${N} — o maior divisor comum de todos.`;
+      el.style.color = '#3ecf8e';
+    } else if (failed.length === 0) {
+      el.textContent = `✓ Blocos de ${N} servem para todas as torres (${N} é divisor comum) — mas veja se existe um MAIOR ainda sem sobra.`;
+      el.style.color = '#ffc72c';
+    } else {
+      el.textContent = `✗ Blocos de ${N} não servem para todas: sobrou resto na ${failed.map(f => `Torre ${f.label} (+${f.remainder})`).join(' e na ')}.`;
+      el.style.color = '#ffc72c';
+    }
+
+    const revealEl = document.getElementById('mdcRevealMsg');
+    if (st.revealed) {
+      revealEl.classList.remove('hidden');
+      revealEl.innerHTML = trueGcd === 1
+        ? `<b style="color:#3ecf8e;">MDC(${lista}) = 1</b> — só o 1 divide todas as torres: os números são primos entre si.`
+        : `<b style="color:#3ecf8e;">MDC(${lista}) = ${trueGcd}</b> — o maior número que divide todas as torres exatamente.`;
+    } else {
+      revealEl.classList.add('hidden');
+    }
+
+    updateShapeNameBanner(isGcdMatch ? `✓ MDC(${lista}) = ${N} encontrado!` : `Testando N = ${N} em ${lista} → ${failed.length === 0 ? 'divisor comum' : failed.length + ' torre(s) com resto'}`);
+    return group;
+  }
+
+  function renderMdcValueInputs() {
+    const st = state.mmcmdc.mdc;
+    const container = document.getElementById('mdcValueInputs');
+    container.innerHTML = MDC_LABELS.slice(0, st.count).map((lab, i) => `
+      <div class="row">
+        <label class="row-label" for="mdcValor${i}">Torre ${lab} (1 a 60)</label>
+        <input type="number" id="mdcValor${i}" class="mdc-value-input campo" inputmode="numeric" data-index="${i}" min="1" max="60" value="${st.values[i]}" style="padding:8px 10px;">
+      </div>
+    `).join('');
+    container.querySelectorAll('.mdc-value-input').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const idx = parseInt(inp.dataset.index, 10);
+        let v = parseInt(inp.value, 10);
+        if (isNaN(v)) v = 1;
+        v = Math.max(1, Math.min(60, v));
+        inp.value = v;
+        state.mmcmdc.mdc.values[idx] = v;
+        state.mmcmdc.mdc.needsReframe = true;
+        state.mmcmdc.mdc.revealed = false;
+        ajustarDivisorMdc();
+        renderMdcDivisorButtons();
+        rebuild();
+      });
+    });
+  }
+
+  // N pode ser qualquer número de 1 até o menor valor (inclusive 1: números primos entre si).
+  function ajustarDivisorMdc() {
+    const st = state.mmcmdc.mdc;
+    const menor = menorValorMdc();
+    if (st.divisor > menor || st.divisor < 1) st.divisor = divisoresDe(menor).length > 1 ? divisoresDe(menor)[1] : 1;
+  }
+  function escolherDivisor(n) {
+    state.mmcmdc.mdc.divisor = n;
+    document.querySelectorAll('.mdc-divisor-btn').forEach(b => {
+      const ativo = parseInt(b.dataset.n, 10) === n;
+      b.classList.toggle('active', ativo);
+      b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+    });
+    document.getElementById('mdcDivisorInput').value = n;
+    document.getElementById('mdcDivisorAviso').textContent = '';
+    rebuild();
+  }
+  function renderMdcDivisorButtons() {
+    const container = document.getElementById('mdcDivisorBtns');
+    const menor = menorValorMdc();
+    const divs = divisoresDe(menor);
+    container.innerHTML = divs.map(n => `<button class="ctrl-btn mdc-divisor-btn${n === state.mmcmdc.mdc.divisor ? ' active' : ''}" data-n="${n}" aria-pressed="${n === state.mmcmdc.mdc.divisor}" aria-label="Testar blocos de ${n}" style="flex:1 1 18%; min-width:44px; min-height:44px; padding:8px 0;">${n}</button>`).join('');
+    container.querySelectorAll('.mdc-divisor-btn').forEach(btn => {
+      btn.addEventListener('click', () => escolherDivisor(parseInt(btn.dataset.n, 10)));
+    });
+    const inp = document.getElementById('mdcDivisorInput');
+    inp.max = menor;
+    inp.value = state.mmcmdc.mdc.divisor;
+  }
+  function testarDivisorDigitado() {
+    const inp = document.getElementById('mdcDivisorInput');
+    const aviso = document.getElementById('mdcDivisorAviso');
+    const menor = menorValorMdc();
+    const n = parseInt(inp.value, 10);
+    if (isNaN(n) || n < 1 || n > menor || String(n) !== String(inp.value).trim()) {
+      aviso.textContent = `Digite um número inteiro de 1 a ${menor} (um divisor comum nunca é maior que o menor número).`;
+      return;
+    }
+    escolherDivisor(n);
+  }
+
+  function renderMdcGuide() {
+    document.getElementById('mdcGuideContent').innerHTML = GUIA_DIVISORES.map(n =>
+      `<div style="margin-bottom:8px;"><b style="color:var(--yellow);">${n}:</b> ${MDC_GUIDE[n]}</div>`
+    ).join('');
+  }
+  // ================= Top-level tab switching =================
+  function resetFracoesCamera() {
+    const st = state.fracoes;
+
+    if (st.mode === 'comparar') {
+      const n = st.compareCount;
+      const topY = 1.3 * n * 0.5 + 1.2 + 1.3 + 1.2;
+      const botY = 1.3 * n * 0.5 + 1.2 - (n - 1) * 1.3 - 1.1;
+      const targetY = (topY + botY) / 2;
+      const heightSpan = topY - botY;
+      // Width must also account for improper fractions, which push the "Inteiro" reference (and
+      // every bar) out past 1 whole — without this, a fraction like 7/4 would render wider than
+      // the camera was framed for and spill past the edge of the screen.
+      const activeBars = st.bars.slice(0, n);
+      const maxValue = Math.max(1, ...activeBars.map(b => b.num / b.den));
+      const numWholes = Math.max(1, Math.ceil(maxValue - 1e-9));
+      const widthSpan = numWholes * 8 + 3;
+      const dist = Math.max(heightSpan * 1.75, widthSpan * 1.05, 15);
+      posicionarCamera(0, targetY + dist * 0.22, dist * 0.97, 0, targetY, 0);
+    } else if (st.opOperation === 'multiplicar') {
+      // A horizontal chain of stacked fractions — width scales with how many terms are being
+      // multiplied, height stays fixed (numerator/arrow/denominator only needs so much room).
+      const n = st.opCount;
+      const widthSpan = (n + 1) * 2.5 + 3;
+      const dist = Math.max(widthSpan * 0.95, 10);
+      posicionarCamera(0, dist * 0.42, dist * 0.95, 0, 0, 0);
+    } else if (st.opOperation === 'dividir') {
+      // Fixed framing that comfortably shows both the source row (top) and the target slots
+      // (bottom) at once, since the whole point is watching a fraction travel between them.
+      posicionarCamera(0, 3.6, 11.5, 0, 1.1, 0);
+    } else {
+      // Somar/Subtrair — steps still accumulate top-to-bottom in the scene (so scrolling up
+      // reveals earlier ones), but the camera now focuses tightly on whichever step is CURRENT,
+      // sliding down to follow it — instead of zooming out to fit every step at once, which made
+      // everything small and forced the teacher to zoom back in by hand each time.
+      const n = st.opCount;
+      const BLOCK_H = 7.2; // must match renderStepBlock's spacing
+      const currentTitleY = 3.1 - st.stepIndex * BLOCK_H;
+      const widthSpan = n * 2.35 + 5.5;
+      const heightSpan = 7.6; // enough for one step's tallest case (the extra equivalent-
+      // fractions row in Step 3), not the whole accumulated stack
+      const targetY = currentTitleY - 2.3;
+      const dist = Math.max(widthSpan * 1.05, heightSpan * 0.9, 10);
+      posicionarCamera(0, targetY + dist * 0.2, dist * 0.98, 0, targetY, 0);
+    }
+    controls.update();
+  }
+
+  const SUBTITULOS = { reta: 'Reta numérica — posicione o número certo na marca certa', mmcmdc: 'MMC com engrenagens · MDC com torres de blocos', fracoes: 'Barras de frações — compare equivalências e opere com frações', dinheiro: 'Descontos sucessivos e juros simples', balanca: 'Balança de operações — resolva equações mantendo o equilíbrio' };
+  const DICAS = {
+    reta: 'Zoom: botões + e −, pinça ou roda do mouse · arraste o vazio para deslizar a régua · arraste a bolinha (ou use as setas ← →)',
+    mmcmdc: 'Arraste uma engrenagem (dedo ou mouse) para girar as engrenagens · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
+    mdc: 'Toque num divisor N para separar as torres em blocos de N · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
+    fracoes: 'Escolha o numerador e o denominador de cada fração · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
+    fracSomar: 'Escolha as frações e os sinais · toque em "Próximo passo" para seguir a conta · arraste o vazio para girar a câmera',
+    fracMult: 'Escolha as frações e veja numerador × numerador e denominador × denominador · arraste o vazio para girar a câmera',
+    fracDiv: 'Arraste a Fração A e depois a Fração B (dedo ou mouse) para os espaços · arraste o vazio para girar a câmera',
+    dinheiro: 'Digite os valores no painel · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
+    balanca: 'Digite a equação e toque em "Próximo" para ver cada passo da resolução',
+  };
+  // A dica do topo (e a da gaveta, no celular) segue a aba e o modo atuais.
+  function chaveDica() {
+    if (state.tab === 'mmcmdc') return state.mmcmdc.mode === 'mdc' ? 'mdc' : 'mmcmdc';
+    if (state.tab === 'fracoes' && state.fracoes.mode === 'operar') {
+      return { somar: 'fracSomar', multiplicar: 'fracMult', dividir: 'fracDiv' }[state.fracoes.opOperation] || 'fracoes';
+    }
+    return state.tab;
+  }
+  function atualizarDica() {
+    const dica = DICAS[chaveDica()];
+    document.getElementById('hintText').innerHTML = '<span class="dot"></span> ' + dica;
+    document.getElementById('hintGaveta').textContent = dica;
+  }
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.tab = btn.dataset.tab;
+      document.querySelectorAll('.tab-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+      document.querySelectorAll('.tabpanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
+      document.querySelectorAll('.statspanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
+      document.getElementById('topSubtitle').textContent = SUBTITULOS[state.tab];
+      atualizarDica();
+      // The reta tab uses its own pan/zoom, so OrbitControls stays off there; everywhere else,
+      // dragging empty space can freely orbit.
+      controls.enabled = state.tab !== 'reta';
+      if (state.tab === 'reta') {
+        resetCameraView(); // reta's coordinate mapping assumes this exact fixed camera
+      } else if (state.tab === 'fracoes') {
+        controls.enableDamping = true; controls.dampingFactor = 0.1;
+        resetFracoesCamera();
+      } else if (state.tab === 'dinheiro') {
+        controls.enableDamping = true; controls.dampingFactor = 0.1;
+        resetDinheiroCamera();
+      } else if (state.tab === 'balanca') {
+        controls.enableDamping = true; controls.dampingFactor = 0.1;
+        resetBalancaCamera();
+      } else { // mmcmdc
+        controls.enableDamping = true; controls.dampingFactor = 0.1;
+        if (state.mmcmdc.mode === 'mdc') state.mmcmdc.mdc.needsReframe = true;
+        else state.mmcmdc.mmc.needsReframe = true;
+      }
+      medirTopo();
+      rebuild();
+    });
+  });
+  document.querySelectorAll('.mmcmdc-mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.mmcmdc.mode = btn.dataset.mode;
+      document.querySelectorAll('.mmcmdc-mode-btn').forEach(b => b.classList.toggle('active', b === btn));
+      document.getElementById('mmcParams').classList.toggle('hidden', btn.dataset.mode !== 'mmc');
+      document.getElementById('mdcParams').classList.toggle('hidden', btn.dataset.mode !== 'mdc');
+      document.getElementById('mmcStats').classList.toggle('hidden', btn.dataset.mode !== 'mmc');
+      document.getElementById('mdcStats').classList.toggle('hidden', btn.dataset.mode !== 'mdc');
+      atualizarDica();
+      // The Torres view auto-frames the camera to whatever heights/count it has — without
+      // resetting here, that leftover framing "leaks" into the gear view when switching back,
+      // since both modes share the same camera/controls instance.
+      if (btn.dataset.mode === 'mmc') state.mmcmdc.mmc.needsReframe = true;
+      else state.mmcmdc.mdc.needsReframe = true;
+      rebuild();
+    });
+  });
+
+  document.querySelectorAll('.mmc-count-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const count = parseInt(btn.dataset.count, 10);
+      document.querySelectorAll('.mmc-count-btn').forEach(b => b.classList.toggle('active', b === btn));
+      const st = state.mmcmdc.mmc;
+      const defaults = [4, 6, 3, 5, 7];
+      const newTeeth = [];
+      for (let i = 0; i < count; i++) newTeeth.push(st.teeth[i] !== undefined ? st.teeth[i] : defaults[i]);
+      st.teeth = newTeeth;
+      zerarEngrenagens();
+      st.needsReframe = true;
+      renderTeethInputs();
+      rebuild();
+    });
+  });
+  document.getElementById('mmcGirarBtn').addEventListener('click', startGearAnimation);
+  document.getElementById('mmcReiniciarBtn').addEventListener('click', () => {
+    zerarEngrenagens();
+    rebuild();
+  });
+  renderTeethInputs();
+  document.querySelector('.mmc-count-btn[data-count="2"]').classList.add('active');
+
+  document.querySelectorAll('.mdc-count-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.mdc-count-btn').forEach(b => b.classList.toggle('active', b === btn));
+      state.mmcmdc.mdc.count = parseInt(btn.dataset.count, 10);
+      state.mmcmdc.mdc.needsReframe = true;
+      state.mmcmdc.mdc.revealed = false;
+      renderMdcValueInputs();
+      ajustarDivisorMdc();
+      renderMdcDivisorButtons();
+      rebuild();
+    });
+  });
+  document.getElementById('mdcConstruirBtn').addEventListener('click', () => {
+    state.mmcmdc.mdc.needsReframe = true;
+    state.mmcmdc.mdc.revealed = false;
+    rebuild();
+  });
+  document.getElementById('mdcRevealBtn').addEventListener('click', () => {
+    state.mmcmdc.mdc.revealed = true;
+    rebuild();
+  });
+  document.getElementById('mdcGuideBtn').addEventListener('click', () => {
+    document.getElementById('mdcGuidePanel').classList.toggle('hidden');
+  });
+  renderMdcValueInputs();
+  renderMdcDivisorButtons();
+  document.getElementById('mdcDivisorTestarBtn').addEventListener('click', testarDivisorDigitado);
+  document.getElementById('mdcDivisorInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); testarDivisorDigitado(); } });
+  renderMdcGuide();
+  document.querySelector('.mdc-count-btn[data-count="2"]').classList.add('active');
+
+  // ================= Frações Equivalentes =================
+  const FRAC_LABELS = ['A', 'B', 'C', 'D', 'E'];
+  const FRAC_COLORS = [0x4fc3f7, 0xffc72c, 0x3ecf8e, 0xe0483e, 0xc084fc];
+  state.fracoes = {
+    mode: 'comparar',
+    compareCount: 2,
+    bars: [
+      { num: 1, den: 2 }, { num: 2, den: 4 }, { num: 1, den: 3 }, { num: 2, den: 6 }, { num: 3, den: 5 },
+    ],
+    opOperation: 'somar', // 'somar' | 'multiplicar' | 'dividir'
+    opCount: 2,
+    opFracs: [
+      { num: 1, den: 2, sign: 1 }, { num: 1, den: 3, sign: 1 }, { num: 1, den: 4, sign: 1 }, { num: 1, den: 5, sign: 1 },
+    ],
+    stepIndex: 0,
+    divisao: { aPlaced: false, bPlaced: false, aX: 0, aY: 0, bX: 0, bY: 0, bFlip: 0 },
+  };
+
+  function resetDivisao() {
+    const d = state.fracoes.divisao;
+    d.aPlaced = false; d.bPlaced = false; d.bFlip = 0;
+  }
+  let divRefs = null; // persistent mesh references for the two draggable fraction stacks, so a
+  // drag in progress can move them directly instead of forcing a full scene rebuild every frame
+
+  function buildFracoesGroup() {
+    const group = new THREE.Group();
+    const st = state.fracoes;
+    const BAR_LEN = 8;
+    const BAR_H = 0.62, BAR_D = 0.55;
+    const colorWhole = 0x8fa8d6, emptyColor = 0x1a3a6a;
+
+    // The label sits ABOVE its own bar and a touch forward in Z, so even on the rare occasion an
+    // equivalence line lands at the same X, the label (with its own background) reads clearly in
+    // front of it rather than visually colliding with it.
+    function drawBar(y, den, num, color, label, totalLen) {
+      const len = totalLen || BAR_LEN;
+      const segLen = len / den;
+      for (let i = 0; i < den; i++) {
+        const filled = i < num;
+        const box = new THREE.Mesh(new THREE.BoxGeometry(segLen * 0.94, BAR_H, BAR_D), new THREE.MeshStandardMaterial({ color: filled ? color : emptyColor, roughness: 0.6, metalness: 0.1, transparent: !filled, opacity: filled ? 1 : 0.4 }));
+        box.position.set(-len / 2 + segLen * (i + 0.5), y, 0);
+        group.add(box);
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color: 0x0a1c3a, transparent: true, opacity: 0.6 }));
+        edges.position.copy(box.position);
+        group.add(edges);
+      }
+      const lbl = makeTextSprite(label, { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 68, bold: true, scale: 0.95 });
+      lbl.position.set(0, y + 0.85, 0.5);
+      group.add(lbl);
+    }
+
+    if (st.mode === 'comparar') {
+      const n = st.compareCount;
+      const activeBars = st.bars.slice(0, n);
+      const maxValue = Math.max(1, ...activeBars.map(b => b.num / b.den));
+      const numWholes = Math.max(1, Math.ceil(maxValue - 1e-9));
+      const totalLen = numWholes * BAR_LEN;
+      const startX = -totalLen / 2;
+      const topY = 1.3 * n * 0.5 + 1.2;
+
+      // The "Inteiro" reference is now `numWholes` whole-blocks side by side (not just one) —
+      // enough to give an improper fraction (bigger than 1) something to measure itself against,
+      // with each boundary numbered so it's obvious how many wholes have gone by.
+      const refY = topY + 1.3;
+      for (let w = 0; w < numWholes; w++) {
+        const box = new THREE.Mesh(new THREE.BoxGeometry(BAR_LEN * 0.96, BAR_H, BAR_D), new THREE.MeshStandardMaterial({ color: colorWhole, roughness: 0.6, metalness: 0.1 }));
+        box.position.set(startX + BAR_LEN * (w + 0.5), refY, 0);
+        group.add(box);
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color: 0x0a1c3a, transparent: true, opacity: 0.6 }));
+        edges.position.copy(box.position);
+        group.add(edges);
+        const markLbl = makeTextSprite(`${w + 1}`, { color: '#0a1c3a', bg: 'rgba(255,255,255,0.92)', fontSize: 38, bold: true, scale: 0.4 });
+        markLbl.position.set(startX + BAR_LEN * (w + 1), refY, 0.55);
+        group.add(markLbl);
+      }
+      const refLbl = makeTextSprite(numWholes > 1 ? `Inteiros (até ${numWholes})` : 'Inteiro (1)', { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 60, bold: true, scale: 0.85 });
+      refLbl.position.set(0, refY + 0.85, 0.5);
+      group.add(refLbl);
+
+      // Each fraction bar's segments always represent exactly 1/den of ONE whole, so a bar simply
+      // keeps extending across as many wholes as needed when it's improper (num > den) — instead
+      // of stopping at `den` segments and looking identical to a value of exactly 1.
+      function drawFractionBar(y, den, num, color, label) {
+        const segLen = BAR_LEN / den;
+        const wholesSpanned = Math.max(1, Math.ceil(num / den - 1e-9));
+        const totalSegments = wholesSpanned * den;
+        // Pedaços cheios e vazios: uma malha instanciada para cada tipo (e não uma por pedaço).
+        const cheios = [], vazios = [];
+        for (let i = 0; i < totalSegments; i++) (i < num ? cheios : vazios).push({ x: startX + segLen * (i + 0.5), y, z: 0 });
+        const geo = new THREE.BoxGeometry(segLen * 0.94, BAR_H, BAR_D);
+        [[cheios, matCor(color, { roughness: 0.6, metalness: 0.1 })], [vazios, matCor(emptyColor, { roughness: 0.6, metalness: 0.1, transparent: true, opacity: 0.4 })]].forEach(([lista, mat]) => {
+          if (!lista.length) return;
+          const im = new THREE.InstancedMesh(geo, mat, lista.length);
+          const m4 = new THREE.Matrix4();
+          lista.forEach((p, k) => { m4.makeTranslation(p.x, p.y, p.z); im.setMatrixAt(k, m4); });
+          im.instanceMatrix.needsUpdate = true;
+          im.frustumCulled = false;
+          group.add(im);
+        });
+        arestasCubos(group, cheios.concat(vazios), segLen * 0.94, 0x0a1c3a, 0.6, BAR_H, BAR_D);
+        const lbl = makeTextSprite(label, { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 68, bold: true, scale: 0.95 });
+        lbl.position.set(0, y + 0.85, 0.5);
+        group.add(lbl);
+      }
+
+      const fills = activeBars.map(b => (b.num / b.den) * BAR_LEN);
+      activeBars.forEach((b, i) => {
+        const isImproper = b.num > b.den;
+        const inteiros = Math.floor(b.num / b.den), resto = b.num % b.den;
+        const mixedNote = isImproper ? `  =  ${inteiros} inteiro${inteiros > 1 ? 's' : ''}${resto ? ` e ${resto}/${b.den}` : ''}` : '';
+        drawFractionBar(topY - i * 1.3, b.den, b.num, FRAC_COLORS[i], `${FRAC_LABELS[i]}: ${b.num}/${b.den}${mixedNote}`);
+      });
+
+      // Group bars whose fill lengths match (within a small tolerance) — each group of 2+ gets
+      // its own vertical marker line spanning the full stack, so it's obvious at a glance which
+      // ones line up, even with several fractions on screen at once.
+      const groups = [];
+      const used = new Array(n).fill(false);
+      for (let i = 0; i < n; i++) {
+        if (used[i]) continue;
+        const grp = [i];
+        for (let j = i + 1; j < n; j++) {
+          if (!used[j] && saoEquivalentes(activeBars[i], activeBars[j])) { grp.push(j); used[j] = true; } // exato: n1·d2 = n2·d1
+        }
+        if (grp.length > 1) { groups.push(grp); grp.forEach(idx => used[idx] = true); }
+      }
+
+      const spanTop = refY + 0.9, spanBottom = topY - (n - 1) * 1.3 - 0.5;
+      groups.forEach(grp => {
+        const lineX = startX + fills[grp[0]];
+        const line = new THREE.Mesh(new THREE.BoxGeometry(0.07, spanTop - spanBottom, 0.07), new THREE.MeshStandardMaterial({ color: 0x3ecf8e, emissive: 0x3ecf8e, emissiveIntensity: 0.6 }));
+        line.position.set(lineX, (spanTop + spanBottom) / 2, 0);
+        group.add(line);
+      });
+
+      const msg = document.getElementById('fracResultMsg');
+      if (groups.length > 0) {
+        const lines = groups.map(grp => `${grp.map(i => `${FRAC_LABELS[i]} (${activeBars[i].num}/${activeBars[i].den})`).join(' = ')}`);
+        msg.innerHTML = `✓ Equivalentes: ${lines.join('  •  ')}`;
+        msg.style.background = 'rgba(62,207,142,0.18)'; msg.style.color = '#3ecf8e'; msg.style.border = '1px solid #3ecf8e';
+      } else {
+        msg.textContent = `✗ Nenhuma fração é equivalente a outra — todas terminam em pontos diferentes da barra.`;
+        // (equivalência conferida pela conta exata n1·d2 = n2·d1, não pela medida da barra)
+        msg.style.background = 'rgba(224,72,62,0.18)'; msg.style.color = '#e0483e'; msg.style.border = '1px solid #e0483e';
+      }
+      document.getElementById('fracStatLines').innerHTML = activeBars.map((b, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Barra ${FRAC_LABELS[i]}</span><span class="num">${b.num}/${b.den}</span></div>`).join('');
+      updateShapeNameBanner(groups.length > 0 ? `Equivalência encontrada entre ${groups.map(g => g.map(i => FRAC_LABELS[i]).join('=')).join(', ')}` : `Comparando ${activeBars.map(b => `${b.num}/${b.den}`).join(', ')}`);
+    } else {
+      buildOperacoesDisplay(group, st);
+    }
+
+    return group;
+  }
+
+  function exprString(fracs) {
+    return fracs.map((f, i) => `${i === 0 ? '' : (f.sign >= 0 ? ' + ' : ' − ')}${f.num}/${f.den}`).join('');
+  }
+
+  // ---- Somar / Subtrair — walks through the exact 5-step path the teacher described ----
+  // Draws one "numerator / line / denominator" stack and returns anchor points (numerator and
+  // denominator world positions) so callers can hang arrows off the exact spot being referenced —
+  // this is what lets an arrow point at "this fraction's denominator" instead of just floating
+  // near the general area.
+  // Texto escuro sobre fundo claro (amarelo, ciano, verde…), branco só sobre azul-marinho.
+  function corTextoPara(bg) { return /^rgba\((22,58,114|10,28,58)/.test(bg) ? '#ffffff' : '#0a1c3a'; }
+  function txtNum(v) { return typeof v === 'number' ? Lab.fmtE(v, 0) : String(v); }
+  function addFractionStack(group, x, y, num, den, bg, scale) {
+    scale = scale || 1;
+    if (den === 1 && typeof num === 'number') {
+      // fração com denominador 1 é um inteiro: mostra só o número
+      const intLbl = makeTextSprite(txtNum(num), { color: corTextoPara(bg), bg, fontSize: 62 * scale, bold: true, scale: 0.68 * scale });
+      intLbl.position.set(x, y, 0.4);
+      group.add(intLbl);
+      return { num: new THREE.Vector3(x, y + 0.3 * scale, 0.4), den: new THREE.Vector3(x, y - 0.3 * scale, 0.4) };
+    }
+    const numLbl = makeTextSprite(txtNum(num), { color: corTextoPara(bg), bg, fontSize: 62 * scale, bold: true, scale: 0.68 * scale });
+    numLbl.position.set(x, y + 0.62 * scale, 0.4);
+    group.add(numLbl);
+    const denLbl = makeTextSprite(txtNum(den), { color: corTextoPara(bg), bg, fontSize: 62 * scale, bold: true, scale: 0.68 * scale });
+    denLbl.position.set(x, y - 0.62 * scale, 0.4);
+    group.add(denLbl);
+    const lineBar = new THREE.Mesh(new THREE.BoxGeometry(1.3 * scale, 0.05, 0.35), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+    lineBar.position.set(x, y, 0.2);
+    group.add(lineBar);
+    return { num: new THREE.Vector3(x, y + 0.62 * scale, 0.4), den: new THREE.Vector3(x, y - 0.62 * scale, 0.4) };
+  }
+
+  function addOpSymbol(group, x, y, sym, color, bg) {
+    const s = makeTextSprite(sym, { color: color || '#ffffff', bg: bg || 'rgba(22,58,114,0.9)', fontSize: 52, bold: true, scale: 0.56 });
+    s.position.set(x, y, 0.5);
+    group.add(s);
+  }
+
+  // A small arched arrow from one anchor point down to another, with an optional label riding
+  // the midpoint — this is the visual thread that ties a specific numerator or denominator to
+  // the calculation done with it, instead of leaving the connection to be inferred. The tip is
+  // pulled back a bit short of the raw target point so the arrowhead reads as "arriving at" the
+  // label instead of piercing into its background box.
+  function addCurvedArrow(group, from, to, label) {
+    const dipY = Math.min(from.y, to.y) - 0.55;
+    const mid = new THREE.Vector3((from.x + to.x) / 2, dipY, (from.z + to.z) / 2 + 0.1);
+    const curve = new THREE.QuadraticBezierCurve3(from, mid, to);
+    const points = curve.getPoints(24);
+    const rawDir = new THREE.Vector3().subVectors(points[points.length - 1], points[points.length - 2]).normalize();
+    const tip = new THREE.Vector3().copy(to).addScaledVector(rawDir, -0.26);
+    points[points.length - 1] = tip;
+    const geo = new THREE.BufferGeometry().setFromPoints(points);
+    group.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x3ecf8e })));
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 8), new THREE.MeshStandardMaterial({ color: 0x3ecf8e }));
+    cone.position.copy(tip);
+    cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), rawDir);
+    group.add(cone);
+    if (label) {
+      const lbl = makeTextSprite(label, { color: '#0a1c3a', bg: 'rgba(255,217,61,0.95)', fontSize: 38, bold: true, scale: 0.38 });
+      lbl.position.set((from.x + to.x) / 2, dipY + 0.34, (from.z + to.z) / 2 + 0.25);
+      group.add(lbl);
+    }
+  }
+
+  function buildSomarSubtrairDisplay(group, st) {
+    const fracs = st.opFracs.slice(0, st.opCount);
+    const n = fracs.length;
+    const dens = fracs.map(f => f.den);
+    const M = dens.reduce((a, b) => lcm(a, b));
+    const ks = dens.map(d => M / d);
+    const ns = fracs.map((f, i) => f.num * ks[i]);
+    const combinedNum = ns.reduce((acc, num, i) => (i === 0 ? num : acc + fracs[i].sign * num), 0);
+    const g = gcd(Math.abs(combinedNum), M);
+    const simpNum = combinedNum / g, simpDen = M / g;
+    const exprTxt = exprString(fracs);
+    const stepIdx = st.stepIndex;
+
+    const stepTitles = [
+      'Passo 1 — Encontre o MMC dos denominadores',
+      'Passo 2 — Divida o MMC por cada denominador',
+      'Passo 3 — Multiplique cada numerador pelo resultado',
+      'Passo 4 — Some ou subtraia (mesmo denominador)',
+      'Passo 5 — Resultado final',
+    ];
+
+    const cellW = 2.35;
+    const colors = fracs.map((f, i) => gearColorCss(FRAC_COLORS[i], 0.92));
+    const BLOCK_H = 7.2; // vertical gap between one step's title and the next step's title —
+    // generous enough that even Step 3 (the tallest, with its extra "frações equivalentes" row)
+    // never runs into the block below it.
+
+    // Lays out `n` fraction stacks in a row, joined by each fraction's own sign, and returns
+    // their anchor points — reused across every step, just with different numerator/denominator
+    // values and a different row height depending on which step is being drawn.
+    function layoutRow(y, nums, dens_, scale, xShift) {
+      xShift = xShift || 0;
+      const totalW = n * cellW;
+      const startX = -totalW / 2 + cellW / 2 + xShift;
+      const anchors = [];
+      for (let i = 0; i < n; i++) {
+        const x = startX + i * cellW;
+        if (i > 0) addOpSymbol(group, x - cellW / 2, y, fracs[i].sign >= 0 ? '+' : '−');
+        anchors.push(addFractionStack(group, x, y, nums[i], dens_[i], colors[i], scale));
+      }
+      return { anchors, rightEdge: startX + (n - 1) * cellW + cellW / 2 };
+    }
+
+    // Renders ONE step's content block anchored at `topY` — called once per already-reached
+    // step, each at its own progressively-lower topY, so the whole worked solution builds up
+    // top-to-bottom as the teacher advances instead of replacing itself each time.
+    function renderStepBlock(stepNum, topY) {
+      const titleLbl = makeTextSprite(stepTitles[stepNum], { color: '#ffd93d', bg: 'rgba(10,28,58,0.92)', fontSize: 40, bold: true, scale: 0.54 });
+      titleLbl.position.set(0, topY, 0.5);
+      group.add(titleLbl);
+      const rowY = topY - 1.5;
+
+      if (stepNum === 0) {
+        const { anchors, rightEdge } = layoutRow(rowY, fracs.map(f => f.num), dens, 1, -1.4);
+        addOpSymbol(group, rightEdge + 0.55, rowY, '=');
+        const mmcTagPos = new THREE.Vector3(rightEdge + 2.6, rowY, 0.4);
+        const mmcTag = makeTextSprite('MMC', { color: '#3a2900', bg: 'rgba(255,217,61,0.95)', fontSize: 52, bold: true, scale: 0.62 });
+        mmcTag.position.copy(mmcTagPos);
+        group.add(mmcTag);
+        // A short connector from "=" to the pulled-out MMC tag makes the jump from the equation
+        // to the standalone tag read as one continuous thought rather than two unrelated labels.
+        addCurvedArrow(group, new THREE.Vector3(rightEdge + 0.85, rowY, 0.4), new THREE.Vector3(rightEdge + 1.75, rowY, 0.4));
+
+        const boxY = rowY - 2.1;
+        const mmcBox = makeTextSprite(`MMC(${dens.join(', ')}) = ${M}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 58, bold: true, scale: 0.7 });
+        mmcBox.position.set(0, boxY, 0.5);
+        group.add(mmcBox);
+        anchors.forEach(a => addCurvedArrow(group, a.den, new THREE.Vector3(0, boxY + 0.5, 0.3)));
+        // ...and the calculated box below arches back UP to that same MMC tag, closing the loop:
+        // "this placeholder" ties to "this specific answer" from two directions at once.
+        addCurvedArrow(group, new THREE.Vector3(0.9, boxY + 0.3, 0.3), mmcTagPos);
+      } else if (stepNum === 1) {
+        const { anchors, rightEdge } = layoutRow(rowY, fracs.map(f => f.num), dens, 1, -1.4);
+        addOpSymbol(group, rightEdge + 0.55, rowY, '=');
+        addFractionStack(group, rightEdge + 1.5, rowY, '?', M, 'rgba(22,58,114,0.92)');
+
+        const boxY = rowY - 2.15;
+        anchors.forEach((a, i) => {
+          const boxX = -(n * cellW) / 2 + cellW / 2 + i * cellW - 1.4;
+          const box = makeTextSprite(`${M} ÷ ${dens[i]} = ${ks[i]}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.95)', fontSize: 44, bold: true, scale: 0.52 });
+          box.position.set(boxX, boxY, 0.5);
+          group.add(box);
+          addCurvedArrow(group, a.den, new THREE.Vector3(boxX, boxY + 0.4, 0.3), `×${ks[i]}`);
+        });
+      } else if (stepNum === 2) {
+        const { anchors, rightEdge } = layoutRow(rowY, fracs.map(f => f.num), dens, 1, -1.4);
+        addOpSymbol(group, rightEdge + 0.55, rowY, '=');
+        addFractionStack(group, rightEdge + 1.5, rowY, '?', M, 'rgba(22,58,114,0.92)');
+
+        const boxY = rowY - 2.15;
+        anchors.forEach((a, i) => {
+          const boxX = -(n * cellW) / 2 + cellW / 2 + i * cellW - 1.4;
+          const box = makeTextSprite(`${fracs[i].num} × ${ks[i]} = ${ns[i]}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.95)', fontSize: 44, bold: true, scale: 0.52 });
+          box.position.set(boxX, boxY, 0.5);
+          group.add(box);
+          addCurvedArrow(group, a.num, new THREE.Vector3(boxX, boxY + 0.4, 0.3), `×${ks[i]}`);
+        });
+
+        const equivY = boxY - 1.7;
+        const equivLbl = makeTextSprite('Frações equivalentes:', { color: '#ffd93d', bg: 'rgba(10,28,58,0.85)', fontSize: 34, bold: true, scale: 0.4 });
+        equivLbl.position.set(0, equivY + 0.75, 0.5);
+        group.add(equivLbl);
+        layoutRow(equivY, ns, ns.map(() => M), 0.82);
+      } else if (stepNum === 3) {
+        const { anchors, rightEdge } = layoutRow(rowY, ns, ns.map(() => M), 1, -1.4);
+        addOpSymbol(group, rightEdge + 0.55, rowY, '=');
+        addFractionStack(group, rightEdge + 1.5, rowY, combinedNum, M, 'rgba(255,217,61,0.95)');
+
+        const boxY = rowY - 2.1;
+        const combExpr = ns.map((num, i) => `${i === 0 ? '' : (fracs[i].sign >= 0 ? '+' : '−')}${num}`).join('');
+        const box = makeTextSprite(`${combExpr}  =  ${txtNum(combinedNum)}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 52, bold: true, scale: 0.64 });
+        box.position.set(0, boxY, 0.5);
+        group.add(box);
+        anchors.forEach(a => addCurvedArrow(group, a.num, new THREE.Vector3(0, boxY + 0.5, 0.3)));
+      } else {
+        addFractionStack(group, simpDen !== M ? -1.6 : 0, rowY, combinedNum, M, 'rgba(255,217,61,0.97)', 1.25);
+        if (simpDen !== M) {
+          addOpSymbol(group, 0.1, rowY, '=', '#0a1c3a', 'transparent');
+          addFractionStack(group, 1.9, rowY, simpNum, simpDen, 'rgba(62,207,142,0.95)', 1.25);
+        }
+      }
+    }
+
+    for (let s = 0; s <= stepIdx; s++) {
+      renderStepBlock(s, 3.1 - s * BLOCK_H);
+    }
+
+    document.getElementById('fracStepIndicator').textContent = `Passo ${stepIdx + 1} de 5`;
+    document.getElementById('fracStatLines').innerHTML = fracs.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${i === 0 ? '' : (f.sign >= 0 ? '+ ' : '− ')}${f.num}/${f.den}</span></div>`).join('');
+    const msg = document.getElementById('fracResultMsg');
+    const brutoTxt = `${txtNum(combinedNum)}/${M}`;
+    const simpTxt = Lab.fracao(combinedNum, M);
+    msg.textContent = `${exprTxt}  =  ${brutoTxt}${simpTxt !== brutoTxt ? `  =  ${simpTxt}` : ''}`;
+    msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
+    updateShapeNameBanner(`${exprTxt}  =  ${simpTxt}`);
+  }
+
+  // ---- Multiplicar — numerator×numerator and denominator×denominator, with arrow chains ----
+  function buildMultiplicarDisplay(group, st) {
+    const fracs = st.opFracs.slice(0, st.opCount);
+    const n = fracs.length;
+    const resultNum = fracs.reduce((a, f) => a * f.num, 1);
+    const resultDen = fracs.reduce((a, f) => a * f.den, 1);
+    
+    const cellW = 2.5;
+    const totalW = (n + 1) * cellW;
+    const startX = -totalW / 2 + cellW / 2;
+    const numY = 1.0, denY = -1.0;
+
+    const positions = [];
+    fracs.forEach((f, i) => {
+      const x = startX + i * cellW;
+      positions.push(x);
+      const numLbl = makeTextSprite(`${f.num}`, { color: '#0a1c3a', bg: gearColorCss(FRAC_COLORS[i], 0.92), fontSize: 58, bold: true, scale: 0.66 });
+      numLbl.position.set(x, numY, 0.4);
+      group.add(numLbl);
+      const denLbl = makeTextSprite(`${f.den}`, { color: '#0a1c3a', bg: gearColorCss(FRAC_COLORS[i], 0.92), fontSize: 58, bold: true, scale: 0.66 });
+      denLbl.position.set(x, denY, 0.4);
+      group.add(denLbl);
+      const lineBar = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.05, 0.4), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+      lineBar.position.set(x, 0, 0.2);
+      group.add(lineBar);
+    });
+    const resultX = startX + n * cellW;
+    const resNumLbl = makeTextSprite(`${resultNum}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 60, bold: true, scale: 0.7 });
+    resNumLbl.position.set(resultX, numY, 0.4);
+    group.add(resNumLbl);
+    const resDenLbl = makeTextSprite(`${resultDen}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 60, bold: true, scale: 0.7 });
+    resDenLbl.position.set(resultX, denY, 0.4);
+    group.add(resDenLbl);
+    const resLineBar = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.05, 0.4), new THREE.MeshStandardMaterial({ color: 0xffd93d }));
+    resLineBar.position.set(resultX, 0, 0.2);
+    group.add(resLineBar);
+
+    for (let i = 0; i < n - 1; i++) {
+      const sym = makeTextSprite('×', { color: '#ffd93d', bg: 'rgba(22,58,114,0.88)', fontSize: 48, bold: true, scale: 0.52 });
+      sym.position.set((positions[i] + positions[i + 1]) / 2, 0, 0.5);
+      group.add(sym);
+    }
+    const eqSym = makeTextSprite('=', { color: '#ffffff', bg: 'rgba(22,58,114,0.88)', fontSize: 48, bold: true, scale: 0.52 });
+    eqSym.position.set((positions[n - 1] + resultX) / 2, 0, 0.5);
+    group.add(eqSym);
+
+    // A little arched arrow chain connecting numerator→numerator→…→result (and mirrored below
+    // for denominators), so the "multiply straight across" rule is something you can literally
+    // trace with your eyes, not just read as a formula.
+    function addArrowChain(y, arcSign) {
+      for (let i = 0; i < n; i++) {
+        const fromX = positions[i];
+        const toX = i < n - 1 ? positions[i + 1] : resultX;
+        const curve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(fromX, y + arcSign * 0.38, 0.38),
+          new THREE.Vector3((fromX + toX) / 2, y + arcSign * 1.15, 0.38),
+          new THREE.Vector3(toX, y + arcSign * 0.38, 0.38)
+        );
+        const points = curve.getPoints(16);
+        const geo = new THREE.BufferGeometry().setFromPoints(points);
+        group.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x3ecf8e })));
+        const dir = new THREE.Vector3().subVectors(points[points.length - 1], points[points.length - 2]).normalize();
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.3, 8), new THREE.MeshStandardMaterial({ color: 0x3ecf8e }));
+        cone.position.copy(points[points.length - 1]);
+        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        group.add(cone);
+      }
+    }
+    addArrowChain(numY, 1);
+    addArrowChain(denY, -1);
+
+    const exprTxt = fracs.map(f => `${f.num}/${f.den}`).join(' × ');
+    document.getElementById('fracStatLines').innerHTML = fracs.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${f.num}/${f.den}</span></div>`).join('');
+    const msg = document.getElementById('fracResultMsg');
+    const simpMul = Lab.fracao(resultNum, resultDen);
+    msg.textContent = `${exprTxt}  =  ${resultNum}/${resultDen}${simpMul !== `${resultNum}/${resultDen}` ? `  =  ${simpMul}` : ''}`;
+    msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
+    updateShapeNameBanner(`${exprTxt}  =  ${simpMul}`);
+  }
+
+  function buildOperacoesDisplay(group, st) {
+    if (st.opOperation === 'multiplicar') buildMultiplicarDisplay(group, st);
+    else if (st.opOperation === 'dividir') buildDividirDisplay(group, st);
+    else buildSomarSubtrairDisplay(group, st);
+  }
+
+  const DIV_SRC_A = { x: -2.6, y: 3.1 }, DIV_SRC_B = { x: 2.6, y: 3.1 };
+  const DIV_TGT_A = { x: -2.3, y: -1.0 }, DIV_TGT_B = { x: 0.9, y: -1.0 };
+  const DIV_SNAP_DIST = 1.5; // how close a drop needs to land to count as "placed"
+
+  // "Repita a primeira e multiplique pelo inverso da segunda" — the teacher drags Fraction A
+  // down unchanged, and drags Fraction B down too, but B visually flips (numerator and
+  // denominator swap places) progressively as it travels, landing fully inverted once it
+  // reaches its slot. Both stacks are real draggable objects with persistent mesh references
+  // (see `divRefs`) so the drag itself stays smooth — only a full rebuild() on drop or on value
+  // change actually reconstructs the scene.
+  function buildDividirDisplay(group, st) {
+    const barA = st.opFracs[0], barB = st.opFracs[1];
+    const d = st.divisao;
+    const colorA = gearColorCss(FRAC_COLORS[0], 0.92), colorB = gearColorCss(FRAC_COLORS[1], 0.92);
+
+    const titleLbl = makeTextSprite('Arraste: repita a 1ª fração e inverta a 2ª', { color: '#ffd93d', bg: 'rgba(10,28,58,0.92)', fontSize: 36, bold: true, scale: 0.48 });
+    titleLbl.position.set(0, 4.6, 0.5);
+    group.add(titleLbl);
+
+    addOpSymbol(group, 0, DIV_SRC_A.y, '÷');
+
+    // Faint outline "slots" showing where each fraction needs to land — drawn first so the
+    // dragged stacks always render on top of them.
+    function addSlot(x, y) {
+      const outline = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.7, 0.05), new THREE.MeshStandardMaterial({ color: 0x3a5a9a, transparent: true, opacity: 0.28 }));
+      outline.position.set(x, y, 0.05);
+      group.add(outline);
+      const edges = new THREE.LineSegments(new THREE.EdgesGeometry(outline.geometry), new THREE.LineBasicMaterial({ color: 0x6c8fd6 }));
+      edges.position.copy(outline.position);
+      group.add(edges);
+    }
+    if (!d.aPlaced) addSlot(DIV_TGT_A.x, DIV_TGT_A.y);
+    if (!d.bPlaced) addSlot(DIV_TGT_B.x, DIV_TGT_B.y);
+
+    const aX = d.aPlaced ? DIV_TGT_A.x : DIV_SRC_A.x;
+    const aY = d.aPlaced ? DIV_TGT_A.y : DIV_SRC_A.y;
+    const bX = d.aPlaced && d.bPlaced ? DIV_TGT_B.x : DIV_SRC_B.x; // B only shifts into its final
+    // resting spot once it's actually been placed — otherwise it waits at its source
+    const bY = d.bPlaced ? DIV_TGT_B.y : DIV_SRC_B.y;
+    const bFlip = d.bPlaced ? 1 : 0;
+
+    function drawDivStack(x, y, num, den, bg, flip, tag) {
+      const numY = y + 0.62 * (1 - 2 * flip);
+      const denY = y - 0.62 * (1 - 2 * flip);
+      const numLbl = makeTextSprite(`${num}`, { color: corTextoPara(bg), bg, fontSize: 62, bold: true, scale: 0.68 });
+      numLbl.position.set(x, numY, 0.4);
+      group.add(numLbl);
+      const denLbl = makeTextSprite(`${den}`, { color: corTextoPara(bg), bg, fontSize: 62, bold: true, scale: 0.68 });
+      denLbl.position.set(x, denY, 0.4);
+      group.add(denLbl);
+      const lineBar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.05, 0.35), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+      lineBar.position.set(x, y, 0.2);
+      group.add(lineBar);
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(1.9, 1.9, 0.5), new THREE.MeshBasicMaterial({ visible: false }));
+      hit.position.set(x, y, 0.3);
+      hit.userData.isDivFrac = tag;
+      group.add(hit);
+      vertexMeshes.push(hit);
+      return { numLbl, denLbl, lineBar, hit };
+    }
+
+    const aStack = drawDivStack(aX, aY, barA.num, barA.den, colorA, 0, 'A');
+    const bStack = drawDivStack(bX, bY, barB.num, barB.den, colorB, d.aPlaced ? d.bFlip : bFlip, 'B');
+    divRefs = { aStack, bStack };
+
+    if (resultadoDivisao(barA, barB).erro) {
+      // Dividir por 0/qualquer coisa = dividir por zero: o zero não tem inverso.
+      mostrarDivisaoPorZero();
+    } else if (d.aPlaced && d.bPlaced) {
+      addOpSymbol(group, (DIV_TGT_A.x + DIV_TGT_B.x) / 2, DIV_TGT_A.y, '×');
+      const res = resultadoDivisao(barA, barB);
+      const resNum = res.num, resDen = res.den;
+      const g = gcd(Math.abs(resNum), Math.abs(resDen));
+      const simpNum = resNum / g, simpDen = resDen / g;
+      const simpDiv = res.texto;
+      const eqX = DIV_TGT_B.x + 1.7;
+      addOpSymbol(group, eqX, DIV_TGT_A.y, '=');
+      addFractionStack(group, eqX + 1.4, DIV_TGT_A.y, simpNum, simpDen, 'rgba(255,217,61,0.97)', 1.15);
+
+      const msg = document.getElementById('fracResultMsg');
+      msg.textContent = `${barA.num}/${barA.den} ÷ ${barB.num}/${barB.den}  =  ${barA.num}/${barA.den} × ${barB.den}/${barB.num}  =  ${resNum}/${resDen}${simpDiv !== `${resNum}/${resDen}` ? `  =  ${simpDiv}` : ''}`;
+      msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
+      updateShapeNameBanner(`${barA.num}/${barA.den} ÷ ${barB.num}/${barB.den} = ${simpDiv}`);
+    } else {
+      const msg = document.getElementById('fracResultMsg');
+      msg.textContent = d.aPlaced
+        ? 'Agora arraste a Fração B para o segundo espaço — repare que ela vai invertendo enquanto você arrasta.'
+        : 'Arraste a Fração A para o primeiro espaço (ela mantém o mesmo valor).';
+      msg.style.background = 'rgba(255,217,61,0.12)'; msg.style.color = '#ffd93d'; msg.style.border = '1px dashed #ffd93d';
+      updateShapeNameBanner(`${barA.num}/${barA.den} ÷ ${barB.num}/${barB.den} = ?`);
+    }
+    document.getElementById('fracStatLines').innerHTML = `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[0], 1)};">Fração A</span><span class="num">${barA.num}/${barA.den}</span></div><div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[1], 1)};">Fração B</span><span class="num">${barB.num}/${barB.den}</span></div>`;
+  }
+
+  function mostrarDivisaoPorZero() {
+    const barB = state.fracoes.opFracs[1];
+    const msg = document.getElementById('fracResultMsg');
+    msg.textContent = `Não dá para dividir por ${barB.num}/${barB.den}: essa fração vale 0, e não existe divisão por zero (o 0 não tem inverso — virar ${barB.num}/${barB.den} de cabeça para baixo daria ${barB.den}/0, que não é um número). Troque o numerador da Fração B.`;
+    msg.style.background = 'rgba(224,72,62,0.18)'; msg.style.color = '#ff7a70'; msg.style.border = '1px solid #e0483e';
+    updateShapeNameBanner('Não existe divisão por zero');
+  }
+
+  function renderFracBarsInputs() {
+    const st = state.fracoes;
+    const isOperar = st.mode === 'operar';
+    const isDividir = isOperar && st.opOperation === 'dividir';
+    const n = isDividir ? 2 : (isOperar ? st.opCount : st.compareCount); // division is always
+    // exactly two fractions — "keep-change-flip" doesn't generalize past a pair — so the count
+    // selector is hidden and overridden here regardless of whatever was last chosen.
+    document.getElementById('fracOpCountGroup').classList.toggle('hidden', !isOperar || isDividir);
+    const source = isOperar ? st.opFracs : st.bars;
+    const showSign = isOperar && st.opOperation === 'somar';
+    const container = document.getElementById('fracBarsInputs');
+    container.innerHTML = FRAC_LABELS.slice(0, n).map((lab, i) => `
+      <div style="margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--line);">
+        <div class="row-label" style="font-weight:800; color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${lab}</div>
+        <div style="display:flex; gap:8px; align-items:flex-end; margin-top:6px;">
+          ${showSign && i > 0 ? `
+          <div style="flex:0 0 44px;">
+            <div style="font-size:11px; color:var(--ink-soft); margin-bottom:3px;">Sinal</div>
+            <button class="ctrl-btn frac-sign-btn" data-index="${i}" aria-label="Trocar o sinal da Fração ${lab} (agora ${source[i].sign >= 0 ? 'mais' : 'menos'})" style="width:100%; padding:8px 0; font-size:18px; font-weight:800;">${source[i].sign >= 0 ? '+' : '−'}</button>
+          </div>` : ''}
+          <div style="flex:1;">
+            <label for="fracNum${i}" style="display:block; font-size:11px; color:var(--ink-soft); margin-bottom:3px;">Numerador</label>
+            <input type="number" id="fracNum${i}" inputmode="numeric" class="frac-num-input" data-index="${i}" min="0" max="99" value="${source[i].num}" style="width:100%; padding:8px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,0.06); color:var(--cream); font-family:'Manrope',sans-serif;">
+          </div>
+          <div style="font-size:24px; color:var(--ink-soft); padding-bottom:6px;">/</div>
+          <div style="flex:1;">
+            <label for="fracDen${i}" style="display:block; font-size:11px; color:var(--ink-soft); margin-bottom:3px;">Denominador</label>
+            <input type="number" id="fracDen${i}" inputmode="numeric" class="frac-den-input" data-index="${i}" min="1" max="99" value="${source[i].den}" style="width:100%; padding:8px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,0.06); color:var(--cream); font-family:'Manrope',sans-serif;">
+          </div>
+        </div>
+      </div>
+    `).join('');
+    function afterChange() {
+      if (isOperar) state.fracoes.stepIndex = 0; // a changed value invalidates whatever step was
+      // being shown, so restart the walkthrough from "find the MMC" rather than showing a step
+      // computed against numbers that no longer match what's on screen.
+      if (isDividir) resetDivisao(); // a changed fraction invalidates whatever was already
+      // dragged into place — restart the keep-change-flip demo from scratch.
+      if (state.tab === 'fracoes') resetFracoesCamera(); // an improper fraction, or adding more
+      // terms, can widen or heighten the scene beyond what the camera was framed for.
+      rebuild();
+    }
+    container.querySelectorAll('.frac-num-input').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const idx = parseInt(inp.dataset.index, 10);
+        let v = parseInt(inp.value, 10);
+        if (isNaN(v) || v < 0) v = 0;
+        v = Math.min(99, v);
+        inp.value = v;
+        source[idx].num = v;
+        afterChange();
+      });
+    });
+    container.querySelectorAll('.frac-den-input').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const idx = parseInt(inp.dataset.index, 10);
+        let v = parseInt(inp.value, 10);
+        if (isNaN(v) || v < 1) v = 1;
+        v = Math.min(99, v);
+        inp.value = v;
+        source[idx].den = v;
+        afterChange();
+      });
+    });
+    container.querySelectorAll('.frac-sign-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.index, 10);
+        source[idx].sign = source[idx].sign >= 0 ? -1 : 1;
+        btn.textContent = source[idx].sign >= 0 ? '+' : '−';
+        btn.setAttribute('aria-label', `Trocar o sinal da Fração ${FRAC_LABELS[idx]} (agora ${source[idx].sign >= 0 ? 'mais' : 'menos'})`);
+        afterChange();
+      });
+    });
+  }
+
+  document.querySelectorAll('.frac-mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.frac-mode-btn').forEach(b => b.classList.toggle('active', b === btn));
+      state.fracoes.mode = btn.dataset.mode;
+      atualizarDica();
+      const isOperar = btn.dataset.mode === 'operar';
+      document.getElementById('fracCountGroup').classList.toggle('hidden', isOperar);
+      document.getElementById('fracOpGroup').classList.toggle('hidden', !isOperar);
+      document.getElementById('fracOpCountGroup').classList.toggle('hidden', !isOperar);
+      document.getElementById('fracStepGroup').classList.toggle('hidden', !isOperar || state.fracoes.opOperation !== 'somar');
+      state.fracoes.stepIndex = 0;
+      renderFracBarsInputs();
+      if (state.tab === 'fracoes') resetFracoesCamera();
+      rebuild();
+    });
+  });
+  document.querySelectorAll('.frac-count-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.frac-count-btn').forEach(b => b.classList.toggle('active', b === btn));
+      state.fracoes.compareCount = parseInt(btn.dataset.count, 10);
+      renderFracBarsInputs();
+      if (state.tab === 'fracoes') resetFracoesCamera();
+      rebuild();
+    });
+  });
+  document.querySelector('.frac-count-btn[data-count="2"]').classList.add('active');
+
+  document.querySelectorAll('.frac-op-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.frac-op-btn').forEach(b => b.classList.toggle('active', b === btn));
+      state.fracoes.opOperation = btn.dataset.op;
+      atualizarDica();
+      state.fracoes.stepIndex = 0;
+      resetDivisao();
+      document.getElementById('fracStepGroup').classList.toggle('hidden', btn.dataset.op !== 'somar');
+      renderFracBarsInputs(); // multiplicar/dividir hide the sign selector; somar shows it
+      if (state.tab === 'fracoes') resetFracoesCamera();
+      rebuild();
+    });
+  });
+  document.querySelectorAll('.frac-opcount-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.frac-opcount-btn').forEach(b => b.classList.toggle('active', b === btn));
+      state.fracoes.opCount = parseInt(btn.dataset.count, 10);
+      state.fracoes.stepIndex = 0;
+      renderFracBarsInputs();
+      if (state.tab === 'fracoes') resetFracoesCamera();
+      rebuild();
+    });
+  });
+  document.querySelector('.frac-opcount-btn[data-count="2"]').classList.add('active');
+
+  document.getElementById('fracStepBackBtn').addEventListener('click', () => {
+    state.fracoes.stepIndex = Math.max(0, state.fracoes.stepIndex - 1);
+    if (state.tab === 'fracoes') resetFracoesCamera();
+    rebuild();
+  });
+  document.getElementById('fracStepNextBtn').addEventListener('click', () => {
+    state.fracoes.stepIndex = Math.min(4, state.fracoes.stepIndex + 1);
+    if (state.tab === 'fracoes') resetFracoesCamera();
+    rebuild();
+  });
+
+  renderFracBarsInputs();
+
+  // ================= Descontos e Juros Simples =================
+  state.dinheiro = {
+    mode: 'desconto',
+    desconto: { preco: 200, count: 1, percentuais: [10, 15, 20] },
+    juros: { capital: 1000, taxa: 2, tempo: 6 },
+  };
+  const MONEY_COLORS = { base: 0x4fc3f7, cut: 0xe0483e, kept: 0x3ecf8e, juros: 0xffc72c };
+  function fmtMoney(v) { return Lab.moeda(v); } // "R$ 1.000,00"
+  // Aceita "2,5", "2.5", "1.000,50" e "R$ 200".
+  function lerDecimal(txt) {
+    let s = String(txt == null ? '' : txt).trim().replace(/^R\$\s*/i, '').replace(/\s+/g, '').replace(/%$/, '');
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+    else s = s.replace(',', '.');
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return NaN;
+    return parseFloat(s);
+  }
+
+  function resetDinheiroCamera() {
+    const st = state.dinheiro;
+    if (st.mode === 'desconto') {
+      const rows = st.desconto.count + 1; // original row + one row per discount
+      const targetY = 3.4 - (rows - 1) * 1.35 / 2;
+      const heightSpan = rows * 1.6 + 3;
+      const dist = Math.max(heightSpan * 1.05, 13);
+      posicionarCamera(0, targetY + dist * 0.2, dist * 0.98, 0, targetY, 0);
+    } else {
+      const t = st.juros.tempo;
+      const widthSpan = (t + 1) * 1.55 + 4;
+      const dist = Math.max(widthSpan * 0.72, 13);
+      posicionarCamera(0, 2.6 + dist * 0.32, dist * 0.92, 0, 2.6, 0);
+    }
+    controls.update();
+  }
+
+  // ---- Desconto — a bar per step, each one shorter than the last, with the newly-cut sliver
+  // highlighted so it's visually obvious that each percentage applies to the ALREADY-reduced
+  // price, not the original sticker price.
+  function buildDescontoDisplay(group) {
+    const st = state.dinheiro.desconto;
+    const BAR_LEN = 8;
+    const BAR_H = 0.75, BAR_D = 0.55;
+    let price = st.preco;
+    const rows = [{ label: `Preço original`, value: price, cutFrac: 0 }];
+    for (let i = 0; i < st.count; i++) {
+      const pct = st.percentuais[i];
+      const newPrice = price * (1 - pct / 100);
+      rows.push({ label: `Após ${Lab.pct(pct, 2)} de desconto`, value: newPrice, cutFrac: (price - newPrice) / price, fromLen: (newPrice / price) });
+      price = newPrice;
+    }
+
+    const topY = 3.4;
+    let prevLen = BAR_LEN;
+    rows.forEach((row, i) => {
+      const y = topY - i * 1.6;
+      const len = BAR_LEN * (row.value / st.preco);
+      // kept portion
+      const keptColor = i === rows.length - 1 ? MONEY_COLORS.kept : MONEY_COLORS.base;
+      const kept = new THREE.Mesh(new THREE.BoxGeometry(len * 0.985, BAR_H, BAR_D), new THREE.MeshStandardMaterial({ color: keptColor, roughness: 0.6, metalness: 0.1 }));
+      kept.position.set(-BAR_LEN / 2 + len / 2, y, 0.2);
+      group.add(kept);
+      const keptEdge = new THREE.LineSegments(new THREE.EdgesGeometry(kept.geometry), new THREE.LineBasicMaterial({ color: 0x0a1c3a, transparent: true, opacity: 0.5 }));
+      keptEdge.position.copy(kept.position);
+      group.add(keptEdge);
+      // the newly-cut sliver, shown as a red ghost of what was JUST removed this step (from
+      // this bar's length out to the PREVIOUS row's length), so successive discounts read as
+      // "a bite taken out of what was left", not "a bite out of the original".
+      if (i > 0 && prevLen - len > 0.001) {
+        const cut = new THREE.Mesh(new THREE.BoxGeometry((prevLen - len) * 0.985, BAR_H, BAR_D), new THREE.MeshStandardMaterial({ color: MONEY_COLORS.cut, transparent: true, opacity: 0.55 }));
+        cut.position.set(-BAR_LEN / 2 + len + (prevLen - len) / 2, y, 0.2);
+        group.add(cut);
+      }
+      const lbl = makeTextSprite(`${row.label}: ${fmtMoney(row.value)}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.94)', fontSize: 34, bold: true, scale: 0.42 });
+      lbl.position.set(0, y + 0.85, 0.5);
+      group.add(lbl);
+      prevLen = len;
+    });
+
+    const finalPrice = price;
+    const totalSaved = st.preco - finalPrice;
+    const totalPct = (totalSaved / st.preco) * 100;
+    const resultY = topY - st.count * 1.6 - 1.5;
+    const resultLbl = makeTextSprite(`Preço final: ${fmtMoney(finalPrice)}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 44, bold: true, scale: 0.56 });
+    resultLbl.position.set(0, resultY, 0.5);
+    group.add(resultLbl);
+    const savedLbl = makeTextSprite(`Você economizou ${fmtMoney(totalSaved)} (${Lab.pct(totalPct, 2)} do preço original)`, { color: '#ffffff', bg: 'rgba(224,72,62,0.85)', fontSize: 30, bold: true, scale: 0.4 });
+    savedLbl.position.set(0, resultY - 1.0, 0.5);
+    group.add(savedLbl);
+
+    document.getElementById('dinheiroStatLines').innerHTML = rows.map(r => `<div class="stat-line"><span class="lab">${r.label}</span><span class="num">${fmtMoney(r.value)}</span></div>`).join('');
+    const msg = document.getElementById('dinheiroResultMsg');
+    msg.textContent = `Preço final: ${fmtMoney(finalPrice)} — economia total de ${fmtMoney(totalSaved)} (${Lab.pct(totalPct, 2)})`;
+    msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
+    updateShapeNameBanner(`${fmtMoney(st.preco)} → ${fmtMoney(finalPrice)} (${MENOS}${Lab.pct(totalPct, 2)})`);
+  }
+
+  // ---- Juros Simples — capital stays a constant block every period; interest stacks on top by
+  // the SAME fixed amount each time, which is exactly what makes the growth line straight
+  // instead of curving like compound interest would.
+  function buildJurosDisplay(group) {
+    const st = state.dinheiro.juros;
+    const jurosPerPeriod = st.capital * (st.taxa / 100);
+    const CUBE_W = 1.05, CUBE_D = 0.55;
+    const SCALE = 3.4 / Math.max(st.capital + jurosPerPeriod * st.tempo, 1); // world-units per real
+
+    const startX = -(st.tempo + 1) * CUBE_W / 2 + CUBE_W / 2;
+    for (let p = 0; p <= st.tempo; p++) {
+      const x = startX + p * CUBE_W;
+      const capH = st.capital * SCALE;
+      const jurosH = jurosPerPeriod * p * SCALE;
+      const capBox = new THREE.Mesh(new THREE.BoxGeometry(CUBE_W * 0.88, capH, CUBE_D), new THREE.MeshStandardMaterial({ color: MONEY_COLORS.base, roughness: 0.6, metalness: 0.1 }));
+      capBox.position.set(x, capH / 2, 0.2);
+      group.add(capBox);
+      const capEdge = new THREE.LineSegments(new THREE.EdgesGeometry(capBox.geometry), new THREE.LineBasicMaterial({ color: 0x0a1c3a, transparent: true, opacity: 0.5 }));
+      capEdge.position.copy(capBox.position);
+      group.add(capEdge);
+      if (jurosH > 0.001) {
+        const jurosBox = new THREE.Mesh(new THREE.BoxGeometry(CUBE_W * 0.88, jurosH, CUBE_D), new THREE.MeshStandardMaterial({ color: MONEY_COLORS.juros, roughness: 0.6, metalness: 0.1 }));
+        jurosBox.position.set(x, capH + jurosH / 2, 0.2);
+        group.add(jurosBox);
+        const jurosEdge = new THREE.LineSegments(new THREE.EdgesGeometry(jurosBox.geometry), new THREE.LineBasicMaterial({ color: 0x0a1c3a, transparent: true, opacity: 0.5 }));
+        jurosEdge.position.copy(jurosBox.position);
+        group.add(jurosEdge);
+      }
+      const periodLbl = makeTextSprite(`${p}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.85)', fontSize: 26, bold: true, scale: 0.3 });
+      periodLbl.position.set(x, -0.45, 0.4);
+      group.add(periodLbl);
+      if (p === 0 || p === st.tempo || p % Math.max(1, Math.ceil(st.tempo / 6)) === 0) {
+        const totalLbl = makeTextSprite(`${fmtMoney(st.capital + jurosPerPeriod * p)}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.95)', fontSize: 24, bold: true, scale: 0.28 });
+        totalLbl.position.set(x, capH + jurosH + 0.5, 0.4);
+        group.add(totalLbl);
+      }
+    }
+
+    const totalJuros = jurosPerPeriod * st.tempo;
+    const montante = st.capital + totalJuros;
+    const titleLbl = makeTextSprite(`J = C × i × t = ${fmtMoney(st.capital)} × ${Lab.fmtE(st.taxa / 100, 6)} × ${st.tempo} = ${fmtMoney(totalJuros)}`, { color: '#ffd93d', bg: 'rgba(10,28,58,0.92)', fontSize: 28, bold: true, scale: 0.36 });
+    titleLbl.position.set(0, (st.capital + jurosPerPeriod * st.tempo) * SCALE + 1.3, 0.5);
+    group.add(titleLbl);
+    const resultLbl = makeTextSprite(`Montante final (M = C + J): ${fmtMoney(montante)}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 30, bold: true, scale: 0.4 });
+    resultLbl.position.set(0, (st.capital + jurosPerPeriod * st.tempo) * SCALE + 0.55, 0.5);
+    group.add(resultLbl);
+
+    document.getElementById('dinheiroStatLines').innerHTML = `<div class="stat-line"><span class="lab">Capital (C)</span><span class="num">${fmtMoney(st.capital)}</span></div><div class="stat-line"><span class="lab">Taxa (i)</span><span class="num">${Lab.pct(st.taxa, 4)} ao período</span></div><div class="stat-line"><span class="lab">Tempo (t)</span><span class="num">${st.tempo} período${st.tempo === 1 ? '' : 's'}</span></div><div class="stat-line"><span class="lab">Juros (J)</span><span class="num orange">${fmtMoney(totalJuros)}</span></div>`;
+    const msg = document.getElementById('dinheiroResultMsg');
+    msg.textContent = `J = ${fmtMoney(st.capital)} × ${Lab.pct(st.taxa, 4)} × ${st.tempo} = ${fmtMoney(totalJuros)}  →  Montante = ${fmtMoney(montante)}`;
+    msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
+    updateShapeNameBanner(`Juros simples: ${fmtMoney(st.capital)} → ${fmtMoney(montante)} em ${st.tempo} período${st.tempo === 1 ? '' : 's'}`);
+  }
+
+  function buildDinheiroGroup() {
+    const group = new THREE.Group();
+    if (state.dinheiro.mode === 'desconto') buildDescontoDisplay(group);
+    else buildJurosDisplay(group);
+    return group;
+  }
+
+  function renderDescPercInputs() {
+    const st = state.dinheiro.desconto;
+    const container = document.getElementById('descPercInputs');
+    container.innerHTML = Array.from({ length: st.count }).map((_, i) => `
+      <div style="margin-bottom:8px;">
+        <label for="descPerc${i}" style="display:block; font-size:11px; color:var(--ink-soft); margin-bottom:3px;">Desconto ${i + 1} (%, de 0 a 95)</label>
+        <input type="text" id="descPerc${i}" inputmode="decimal" autocomplete="off" class="desc-perc-input campo" data-index="${i}" value="${Lab.fmtE(st.percentuais[i], 2)}" style="padding:8px;">
+      </div>
+    `).join('');
+    container.querySelectorAll('.desc-perc-input').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const idx = parseInt(inp.dataset.index, 10);
+        let v = lerDecimal(inp.value);
+        const aviso = document.getElementById('descAviso');
+        if (isNaN(v) || v < 0 || v > 95) {
+          aviso.textContent = 'Cada desconto deve ser um número de 0 a 95 (use vírgula ou ponto para decimais).';
+          v = isNaN(v) ? st.percentuais[idx] : Math.max(0, Math.min(95, v));
+        } else aviso.textContent = '';
+        v = Lab.arred(v, 2);
+        inp.value = Lab.fmtE(v, 2);
+        st.percentuais[idx] = v;
+        rebuild();
+      });
+    });
+  }
+
+  document.querySelectorAll('.dinheiro-mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.dinheiro-mode-btn').forEach(b => b.classList.toggle('active', b === btn));
+      state.dinheiro.mode = btn.dataset.mode;
+      document.getElementById('descontoGroup').classList.toggle('hidden', btn.dataset.mode !== 'desconto');
+      document.getElementById('jurosGroup').classList.toggle('hidden', btn.dataset.mode !== 'juros');
+      if (state.tab === 'dinheiro') resetDinheiroCamera();
+      rebuild();
+    });
+  });
+  document.getElementById('descPrecoInput').addEventListener('change', (e) => {
+    let v = lerDecimal(e.target.value);
+    const aviso = document.getElementById('descAviso');
+    if (isNaN(v) || v < 1 || v > 99999) {
+      aviso.textContent = 'O preço deve ser de R$ 1,00 a R$ 99.999,00.';
+      v = isNaN(v) ? state.dinheiro.desconto.preco : Math.max(1, Math.min(99999, v));
+    } else aviso.textContent = '';
+    v = Lab.arred(v, 2);
+    e.target.value = Lab.fmtE(v, 2);
+    state.dinheiro.desconto.preco = v;
+    rebuild();
+  });
+  document.querySelectorAll('.desc-count-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.desc-count-btn').forEach(b => b.classList.toggle('active', b === btn));
+      state.dinheiro.desconto.count = parseInt(btn.dataset.count, 10);
+      renderDescPercInputs();
+      if (state.tab === 'dinheiro') resetDinheiroCamera();
+      rebuild();
+    });
+  });
+  document.querySelector('.desc-count-btn[data-count="1"]').classList.add('active');
+  renderDescPercInputs();
+  document.getElementById('jurosCapitalInput').addEventListener('change', (e) => {
+    let v = lerDecimal(e.target.value);
+    const aviso = document.getElementById('jurosAviso');
+    if (isNaN(v) || v < 1 || v > 999999) {
+      aviso.textContent = 'O capital deve ser de R$ 1,00 a R$ 999.999,00.';
+      v = isNaN(v) ? state.dinheiro.juros.capital : Math.max(1, Math.min(999999, v));
+    } else aviso.textContent = '';
+    v = Lab.arred(v, 2);
+    e.target.value = Lab.fmtE(v, 2);
+    state.dinheiro.juros.capital = v;
+    if (state.tab === 'dinheiro') resetDinheiroCamera();
+    rebuild();
+  });
+  document.getElementById('jurosTaxaInput').addEventListener('change', (e) => {
+    let v = lerDecimal(e.target.value);
+    const aviso = document.getElementById('jurosAviso');
+    if (isNaN(v) || v < 0.01 || v > 100) {
+      aviso.textContent = 'A taxa deve ser de 0,01% a 100% (use vírgula ou ponto: 0,15).';
+      v = isNaN(v) ? state.dinheiro.juros.taxa : Math.max(0.01, Math.min(100, v));
+    } else aviso.textContent = '';
+    v = Lab.arred(v, 4);
+    e.target.value = Lab.fmtE(v, 4);
+    state.dinheiro.juros.taxa = v;
+    if (state.tab === 'dinheiro') resetDinheiroCamera();
+    rebuild();
+  });
+  document.getElementById('jurosTempoInput').addEventListener('change', (e) => {
+    let v = parseInt(e.target.value, 10);
+    const aviso = document.getElementById('jurosAviso');
+    if (isNaN(v) || v < 1 || v > 24) aviso.textContent = 'O tempo deve ser de 1 a 24 períodos.'; else aviso.textContent = '';
+    if (isNaN(v) || v < 1) v = 1;
+    v = Math.min(24, v);
+    e.target.value = v;
+    state.dinheiro.juros.tempo = v;
+    if (state.tab === 'dinheiro') resetDinheiroCamera();
+    rebuild();
+  });
+
+  // ================= Balança de Operações =================
+  // Números naturais: a de 1 a 10, b e c de 0 a 30, com c ≥ b — assim nenhum prato fica com
+  // quantidade negativa (que não dá para representar com blocos) e há no máximo 30 blocos por prato.
+  const BAL_LIM = { cMax: 30 };
+  state.balanca = { a: 2, b: 3, c: 11, stepIndex: 0 };
+
+  function resetBalancaCamera() {
+    posicionarCamera(0, 3.3, 13, 0, 1.3, 0);
+  }
+
+  // A classic two-pan balance: whatever operation is applied, it always happens to BOTH pans at
+  // once — the beam stays level throughout because the equation stays true at every step.
+  function buildBalancaGroup() {
+    const group = new THREE.Group();
+    const st = state.balanca;
+    const steps = computeBalancaSteps(st.a, st.b, st.c);
+    const stepIdx = Math.min(st.stepIndex, steps.length - 1);
+    const step = steps[stepIdx];
+    const dir = fracaoDoPasso(step, st.a, st.b, st.c);
+    const dirTexto = textoValor(dir.num, dir.den);
+    const dirInteiro = dir.num % dir.den === 0;
+
+    const titleLbl = makeTextSprite(step.opLabel, { color: '#ffd93d', bg: 'rgba(10,28,58,0.92)', fontSize: 34, bold: true, scale: 0.44 });
+    titleLbl.position.set(0, 4.7, 0.5);
+    group.add(titleLbl);
+
+    const leftExpr = textoLadoEsquerdo(step.leftX, step.leftConst);
+    const dirCurto = dirInteiro ? dirTexto : Lab.fracao(dir.num, dir.den);
+    const eqLbl = makeTextSprite(`${leftExpr}  =  ${dirCurto}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.94)', fontSize: 44, bold: true, scale: 0.56 });
+    eqLbl.position.set(0, 3.8, 0.5);
+    group.add(eqLbl);
+
+    const beamY = 1.6, armLen = 3.6, panY = beamY - 1.3;
+    const fulcrum = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.3, 4), matCor(0x8fa8d6, { roughness: 0.6 }));
+    fulcrum.rotation.y = Math.PI / 4;
+    fulcrum.position.set(0, beamY - 0.65, 0);
+    group.add(fulcrum);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(armLen * 2 + 0.4, 0.16, 0.42), matCor(0xd8dee9, { roughness: 0.5, metalness: 0.2 }));
+    beam.position.set(0, beamY, 0);
+    group.add(beam);
+    [-armLen, armLen].forEach(x => {
+      const pan = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 0.14, 28), matCor(0x6c8fd6));
+      pan.position.set(x, panY, 0);
+      group.add(pan);
+      const str = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, beamY - panY, 6), matCor(0x9fb3d9));
+      str.position.set(x, (beamY + panY) / 2, 0);
+      group.add(str);
+    });
+
+    // "x" blocks (unknowns) and unit blocks (knowns) side by side on one pan, in rows, using
+    // one instanced mesh per kind (at most 10 + 30 blocks per pan).
+    function addBlocks(centerX, xCount, constCount) {
+      const BLOCK = 0.44, PER_ROW = 6, X_PER_ROW = 4, GROUP_GAP = 0.35;
+      const xGroupW = xCount > 0 ? Math.min(xCount, X_PER_ROW) * BLOCK : 0;
+      const constGroupW = constCount > 0 ? Math.min(constCount, PER_ROW) * BLOCK : 0;
+      const gap = (xCount > 0 && constCount > 0) ? GROUP_GAP : 0;
+      const totalW = xGroupW + gap + constGroupW;
+      const xGroupStart = centerX - totalW / 2;
+      const constGroupStart = xGroupStart + xGroupW + gap;
+      const posX = [], posC = [];
+      for (let i = 0; i < xCount; i++) {
+        const row = Math.floor(i / X_PER_ROW), col = i % X_PER_ROW;
+        const p = { x: xGroupStart + BLOCK / 2 + col * BLOCK, y: panY + 0.1 + BLOCK / 2 + row * BLOCK, z: 0 };
+        posX.push(p);
+        const lbl = makeTextSprite('x', { color: '#ffffff', bg: 'transparent', fontSize: 30, bold: true, scale: 0.24 });
+        lbl.position.set(p.x, p.y, 0.32);
+        group.add(lbl);
+      }
+      for (let i = 0; i < constCount; i++) {
+        const row = Math.floor(i / PER_ROW), col = i % PER_ROW;
+        const thisRowCount = Math.min(PER_ROW, constCount - row * PER_ROW);
+        const rowStart = constGroupStart + (constGroupW - thisRowCount * BLOCK) / 2;
+        posC.push({ x: rowStart + BLOCK / 2 + col * BLOCK, y: panY + 0.1 + BLOCK / 2 + row * BLOCK, z: 0 });
+      }
+      cubosInstanciados(group, posX, BLOCK * 0.9, 0xe0483e);
+      cubosInstanciados(group, posC, BLOCK * 0.9, 0x4fc3f7);
+    }
+    addBlocks(-armLen, step.leftX, step.leftConst);
+    addBlocks(armLen, 0, dirInteiro ? dir.num / dir.den : 0);
+    if (!dirInteiro) {
+      // Resultado não inteiro não vira blocos: mostra a fração exata (e o valor aproximado).
+      const decLbl = makeTextSprite(dirTexto, { color: '#3a2900', bg: 'rgba(255,217,61,0.95)', fontSize: 40, bold: true, scale: 0.46 });
+      decLbl.position.set(armLen, panY + 0.9, 0);
+      group.add(decLbl);
+    } else if (dir.num === 0) {
+      const zeroLbl = makeTextSprite('0 (prato vazio)', { color: '#0a1c3a', bg: 'rgba(216,222,233,0.95)', fontSize: 34, bold: true, scale: 0.36 });
+      zeroLbl.position.set(armLen, panY + 0.7, 0);
+      group.add(zeroLbl);
+    }
+
+    if (step.isFinal) {
+      const finalLbl = makeTextSprite(`x = ${dirTexto}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 54, bold: true, scale: 0.66 });
+      finalLbl.position.set(0, beamY + 1.5, 0.6);
+      group.add(finalLbl);
+    }
+
+    const equacao = `${textoLadoEsquerdo(st.a, st.b)} = ${st.c}`;
+    document.getElementById('balStepIndicator').textContent = `Passo ${stepIdx + 1} de ${steps.length}`;
+    document.getElementById('balStatLines').innerHTML = `<div class="stat-line"><span class="lab">Equação</span><span class="num">${equacao}</span></div><div class="stat-line"><span class="lab">Passo atual</span><span class="num">${step.opLabel}</span></div>`;
+    const msg = document.getElementById('balResultMsg');
+    if (step.isFinal) {
+      msg.textContent = `x = ${dirTexto}` + (dirInteiro ? '' : ' (a divisão não é exata, então x é uma fração)');
+      msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
+    } else {
+      msg.textContent = `${leftExpr} = ${dirCurto} — continue até isolar o x.`;
+      msg.style.background = 'rgba(79,195,247,0.14)'; msg.style.color = '#4fc3f7'; msg.style.border = '1px dashed #4fc3f7';
+    }
+    // A resposta só aparece no último passo.
+    updateShapeNameBanner(step.isFinal ? `${equacao}  →  x = ${dirTexto}` : equacao);
+    return group;
+  }
+
+  function aplicarEntradasBalanca(campoAlterado) {
+    const st = state.balanca;
+    const n = normalizarBalanca(document.getElementById('balA').value, document.getElementById('balB').value, document.getElementById('balC').value, campoAlterado);
+    const a = n.a, b = n.b, c = n.c, aviso = n.avisos;
+    document.getElementById('balA').value = a;
+    document.getElementById('balB').value = b;
+    document.getElementById('balC').value = c;
+    document.getElementById('balAviso').textContent = aviso.join(' ');
+    st.a = a; st.b = b; st.c = c; st.stepIndex = 0;
+    rebuild();
+  }
+  ['balA', 'balB', 'balC'].forEach(id => document.getElementById(id).addEventListener('change', () => aplicarEntradasBalanca(id)));
+  // Sorteia a·x + b = c com x natural e c ≤ 30.
+  function sortearEquacaoBalanca() {
+    for (let k = 0; k < 200; k++) {
+      const a = 2 + Math.floor(Math.random() * 5);  // 2 a 6
+      const b = Math.floor(Math.random() * 13);     // 0 a 12
+      const xMax = Math.floor((BAL_LIM.cMax - b) / a);
+      if (xMax < 1) continue;
+      const x = 1 + Math.floor(Math.random() * xMax);
+      const st = state.balanca;
+      if (a === st.a && b === st.b && a * x + b === st.c) continue;
+      return { a, b, c: a * x + b };
+    }
+    return { a: 2, b: 3, c: 11 };
+  }
+  document.getElementById('balSortearBtn').addEventListener('click', () => {
+    const eq = sortearEquacaoBalanca();
+    document.getElementById('balA').value = eq.a;
+    document.getElementById('balB').value = eq.b;
+    document.getElementById('balC').value = eq.c;
+    aplicarEntradasBalanca(null);
+  });
+  document.getElementById('balStepBackBtn').addEventListener('click', () => {
+    state.balanca.stepIndex = Math.max(0, state.balanca.stepIndex - 1);
+    rebuild();
+  });
+  document.getElementById('balStepNextBtn').addEventListener('click', () => {
+    const steps = computeBalancaSteps(state.balanca.a, state.balanca.b, state.balanca.c);
+    state.balanca.stepIndex = Math.min(steps.length - 1, state.balanca.stepIndex + 1);
+    rebuild();
+  });
+
+  function rebuild() {
+    rebuildPendente = false;
+    scene.remove(planeGroup);
+    liberar(planeGroup);
+    limparCacheRotulosSeGrande();
+    planeGroup = new THREE.Group();
+    vertexMeshes = [];
+    retaRefs = null;
+    gearListGroup = null;
+    if (state.tab === 'mmcmdc') {
+      if (state.mmcmdc.mode === 'mmc') planeGroup.add(buildEngrenagensGroup());
+      else planeGroup.add(buildTorresGroup());
+    } else if (state.tab === 'fracoes') {
+      planeGroup.add(buildFracoesGroup());
+    } else if (state.tab === 'dinheiro') {
+      planeGroup.add(buildDinheiroGroup());
+    } else if (state.tab === 'balanca') {
+      planeGroup.add(buildBalancaGroup());
+    } else {
+      planeGroup.add(buildRetaGroup());
+    }
+    scene.add(planeGroup);
+    pedirRender();
+  }
+
+  function showFeedback(kind, text) {
+    const el = document.getElementById('retaFeedbackMsg');
+    el.classList.remove('hidden');
+    el.style.background = kind === 'correct' ? 'rgba(62,207,142,0.18)' : (kind === 'info' ? 'rgba(255,199,44,0.14)' : 'rgba(224,72,62,0.18)');
+    el.style.color = kind === 'correct' ? '#3ecf8e' : (kind === 'info' ? '#ffc72c' : '#ff7a70');
+    el.style.border = `1px solid ${kind === 'correct' ? '#3ecf8e' : (kind === 'info' ? '#ffc72c' : '#e0483e')}`;
+    el.textContent = text;
+  }
+
+  // Cada posição da bolinha conta uma vez só: depois de verificar, só vale de novo quando a
+  // bolinha muda de lugar; depois de um acerto, só na próxima pergunta.
+  function verify() {
+    if (state.respondida) return;
+    if (!state.moveu) {
+      // Pergunta nova: a bolinha ainda está onde começou (no 0); nada é contado.
+      showFeedback('info', 'Arraste a bolinha até o número antes de verificar.');
+      return;
+    }
+    if (state.travado) {
+      showFeedback('info', 'Mova a bolinha para outra posição antes de verificar de novo.');
+      return;
+    }
+    const dist = Math.abs(state.markerValue - state.target.value);
+    const tol = state.target.tol;
+    state.travado = true;
+    if (dist <= tol) {
+      state.lastResult = 'correct';
+      state.respondida = true;
+      state.score.correct++; state.score.total++;
+      showFeedback('correct', `✓ Isso mesmo! ${explanationFor(state.target)}`);
+      document.getElementById('retaFormulaBox').innerHTML = explanationFor(state.target);
+      // Durante a passagem automática para a próxima pergunta o botão fica desligado.
+      document.getElementById('retaVerificarBtn').disabled = true;
+      const myToken = ++state.genToken;
+      setTimeout(() => { if (state.genToken === myToken) newQuestion(state.mode); }, 1900);
+    } else {
+      state.lastResult = 'wrong';
+      state.score.total++;
+      showFeedback('wrong', `✗ Ainda não é essa marca. Dê zoom (botão +, pinça ou roda do mouse) para ver com mais precisão, ou toque em "Mostrar resposta".`);
+    }
+    rebuild();
+  }
+
+  function reveal() {
+    state.revealed = true;
+    document.getElementById('retaFormulaBox').innerHTML = explanationFor(state.target);
+    rebuild();
+  }
+
+  // A bolinha mudou de lugar: libera uma nova verificação.
+  function marcadorMovido(valor) {
+    state.markerValue = valor;
+    if (!state.respondida) {
+      state.moveu = true;
+      state.travado = false;
+      state.lastResult = null;
+    }
+    moverMarcador();
+  }
+
+  // ================= Wiring =================
+  document.querySelectorAll('.reta-mode-btn').forEach(btn => {
+    btn.addEventListener('click', () => newQuestion(btn.dataset.mode));
+  });
+  document.getElementById('retaVerificarBtn').addEventListener('click', verify);
+  document.getElementById('retaRevelarBtn').addEventListener('click', reveal);
+  document.getElementById('retaNovaBtn').addEventListener('click', () => newQuestion(state.mode));
+  document.getElementById('retaZoomOutBtn').addEventListener('click', () => { resetView(); rebuild(); });
+  document.getElementById('retaPanLeftBtn').addEventListener('click', () => { state.view.center -= state.view.halfWidth * 0.7; rebuild(); });
+  document.getElementById('retaPanRightBtn').addEventListener('click', () => { state.view.center += state.view.halfWidth * 0.7; rebuild(); });
+
+  // Zoom da reta: o valor `ancora` fica parado na mesma posição da tela (ancoraX, em unidades do mundo).
+  function zoomReta(fator, ancora, ancoraX) {
+    const minHW = state.target ? minHalfWidthFor(state.target, R.divisoes) : PASSO_MINIMO * R.divisoes / 2;
+    const novo = THREE.MathUtils.clamp(state.view.halfWidth * fator, minHW, MAX_RANGE);
+    state.view.center = ancora - (ancoraX / R.meia) * novo;
+    state.view.halfWidth = novo;
+    rebuildNoQuadro();
+  }
+  // Botões + e −: aproximam centralizando na bolinha (se ela estiver à vista) ou no meio da vista.
+  function zoomBotao(fator) {
+    const v = state.view;
+    const bolinhaVisivel = Math.abs(state.markerValue - v.center) <= v.halfWidth;
+    zoomReta(fator, bolinhaVisivel ? state.markerValue : v.center, 0);
+  }
+  document.getElementById('retaZoomMaisBtn').addEventListener('click', () => zoomBotao(1 / 3));
+  document.getElementById('retaZoomMenosBtn').addEventListener('click', () => zoomBotao(3));
+
+  document.getElementById('retaCustomBtn').addEventListener('click', () => {
+    const input = document.getElementById('retaCustomInput');
+    const aviso = document.getElementById('retaCustomAviso');
+    const target = parseCustomNumber(input.value);
+    if (target.erro) { input.style.borderColor = '#e0483e'; aviso.textContent = target.erro; return; }
+    input.style.borderColor = '';
+    aviso.textContent = '';
+    input.value = '';
+    // O modo de sorteio (state.mode) não muda: depois deste número, as perguntas seguem a fila
+    // do professor ou voltam ao modo que estava escolhido.
+    prepararPergunta(target, true);
+  });
+  document.getElementById('retaCustomInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); document.getElementById('retaCustomBtn').click(); }
+  });
+  document.getElementById('retaListBtn').addEventListener('click', () => {
+    const raw = document.getElementById('retaListInput').value;
+    // Split on ";" or newline only — a plain "," must stay available for decimals like "8,25".
+    const parts = raw.split(/[;\n]+/).map(s => s.trim()).filter(Boolean);
+    const ok = [], ruins = [];
+    parts.forEach(p => { const t = parseCustomNumber(p); if (t.erro) ruins.push(p); else ok.push(t); });
+    state.customQueue = state.customQueue.concat(ok);
+    let info = `${state.customQueue.length} número(s) na fila`;
+    if (ruins.length) info += ` · não entendi: ${ruins.join('; ')} (use inteiros, decimais de até 4 casas ou frações, de ${MENOS}100 a 100)`;
+    document.getElementById('retaQueueInfo').textContent = info;
+    document.getElementById('retaListInput').value = ruins.join('; ');
+  });
+
+  // ================= Drag, pan and zoom interactions =================
+  const raycaster = new THREE.Raycaster();
+  const pointerNDC = new THREE.Vector2();
+  const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  // The fraction-operations screens lay everything out in a vertical X-Y plane facing the
+  // camera, so dragging a fraction stack there needs its own plane to raycast against.
+  const fracPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.4);
+  function fracPlaneHit() {
+    raycaster.setFromCamera(pointerNDC, camera);
+    const p = new THREE.Vector3();
+    return raycaster.ray.intersectPlane(fracPlane, p) ? p : null;
+  }
+  let dragMode = null;
+  let panGrabValue = 0;
+  let dragGearIndex = null, dragGearLastAngle = 0;
+  let dragDivWhich = null;
+  const ponteiros = new Map(); // ponteiros ativos na reta (para a pinça com 2 dedos)
+  let pinca = null;
+
+  function ndcDe(clientX, clientY, alvo) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    alvo.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    alvo.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    return alvo;
+  }
+  function updatePointerNDC(e) { ndcDe(e.clientX, e.clientY, pointerNDC); }
+  function floorHit() {
+    raycaster.setFromCamera(pointerNDC, camera);
+    const p = new THREE.Vector3();
+    return raycaster.ray.intersectPlane(floorPlane, p) ? p : null;
+  }
+  const ndcTmp = new THREE.Vector2();
+  function floorHitEm(clientX, clientY) {
+    raycaster.setFromCamera(ndcDe(clientX, clientY, ndcTmp), camera);
+    const p = new THREE.Vector3();
+    return raycaster.ray.intersectPlane(floorPlane, p) ? p : null;
+  }
+
+  function iniciarPinca() {
+    const [a, b] = Array.from(ponteiros.values());
+    const meioX = (a.x + b.x) / 2, meioY = (a.y + b.y) / 2;
+    const p = floorHitEm(meioX, meioY);
+    pinca = {
+      dist0: Math.max(10, Math.hypot(a.x - b.x, a.y - b.y)),
+      hw0: state.view.halfWidth,
+      ancora: p ? worldToValue(p.x) : state.view.center,
+    };
+    dragMode = 'pinch';
+  }
+
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (state.tab === 'reta') {
+      ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { renderer.domElement.setPointerCapture(e.pointerId); } catch (err) {}
+      if (ponteiros.size === 2) { iniciarPinca(); e.preventDefault(); return; }
+      if (ponteiros.size > 2) return;
+    }
+    updatePointerNDC(e);
+    raycaster.setFromCamera(pointerNDC, camera);
+    const hits = raycaster.intersectObjects(vertexMeshes, false);
+    if (hits.length > 0 && hits[0].object.userData.isNumberMarker) {
+      dragMode = 'numberMarker';
+    } else if (hits.length > 0 && hits[0].object.userData.isGearHandle) {
+      // Grabbing any gear and turning it — every other gear turns to match, like meshed gears.
+      const p = floorHit();
+      if (p) {
+        renderer.domElement.setPointerCapture(e.pointerId);
+        dragMode = 'gear';
+        dragGearIndex = hits[0].object.userData.gearIndex;
+        state.mmcmdc.mmc.animating = false; // grabbing a gear mid-animation hands control back
+        const centerX = gearGroups[dragGearIndex].position.x;
+        dragGearLastAngle = Math.atan2(p.z, p.x - centerX);
+        controls.enabled = false;
+      }
+    } else if (hits.length > 0 && hits[0].object.userData.isDivFrac) {
+      const qual = hits[0].object.userData.isDivFrac;
+      if (qual === 'B' && state.fracoes.opFracs[1].num === 0) {
+        mostrarDivisaoPorZero();
+      } else {
+        renderer.domElement.setPointerCapture(e.pointerId);
+        dragMode = 'divFrac';
+        dragDivWhich = qual;
+        controls.enabled = false;
+      }
+    } else if (state.tab === 'reta') {
+      // Grab-and-drag panning: the value under the finger stays under it, like sliding a ruler.
+      const p = floorHit();
+      if (p) { dragMode = 'pan'; panGrabValue = worldToValue(p.x); }
+    }
+    if (dragMode) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (ponteiros.has(e.pointerId)) ponteiros.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!dragMode) return;
+    if (dragMode === 'pinch') {
+      if (ponteiros.size < 2 || !pinca) return;
+      const [a, b] = Array.from(ponteiros.values());
+      const dist = Math.max(10, Math.hypot(a.x - b.x, a.y - b.y));
+      const p = floorHitEm((a.x + b.x) / 2, (a.y + b.y) / 2);
+      if (!p) return;
+      const minHW = minHalfWidthFor(state.target, R.divisoes);
+      const novo = THREE.MathUtils.clamp(pinca.hw0 * pinca.dist0 / dist, minHW, MAX_RANGE);
+      state.view.halfWidth = novo;
+      state.view.center = pinca.ancora - (p.x / R.meia) * novo;
+      rebuildNoQuadro();
+      return;
+    }
+    updatePointerNDC(e);
+    if (dragMode === 'divFrac') {
+      const p = fracPlaneHit();
+      if (!p || !divRefs) return;
+      const d = state.fracoes.divisao;
+      if (dragDivWhich === 'A') {
+        d.aX = p.x; d.aY = p.y;
+        const s = divRefs.aStack;
+        s.numLbl.position.set(p.x, p.y + 0.62, 0.4);
+        s.denLbl.position.set(p.x, p.y - 0.62, 0.4);
+        s.lineBar.position.set(p.x, p.y, 0.2);
+        s.hit.position.set(p.x, p.y, 0.3);
+      } else {
+        d.bX = p.x; d.bY = p.y;
+        // Flip progress follows how far the drag has traveled toward the target, not time.
+        const totalDist = Math.hypot(DIV_TGT_B.x - DIV_SRC_B.x, DIV_TGT_B.y - DIV_SRC_B.y);
+        const traveled = Math.hypot(p.x - DIV_SRC_B.x, p.y - DIV_SRC_B.y);
+        const flip = Math.max(0, Math.min(1, traveled / totalDist));
+        d.bFlip = flip;
+        const s = divRefs.bStack;
+        s.numLbl.position.set(p.x, p.y + 0.62 * (1 - 2 * flip), 0.4);
+        s.denLbl.position.set(p.x, p.y - 0.62 * (1 - 2 * flip), 0.4);
+        s.lineBar.position.set(p.x, p.y, 0.2);
+        s.hit.position.set(p.x, p.y, 0.3);
+      }
+      pedirRender();
+      return;
+    }
+    const p = floorHit();
+    if (!p) return;
+    if (dragMode === 'numberMarker') {
+      marcadorMovido(THREE.MathUtils.clamp(worldToValue(p.x), -MAX_RANGE, MAX_RANGE));
+    } else if (dragMode === 'pan') {
+      state.view.center = panGrabValue - (p.x / R.meia) * state.view.halfWidth;
+      rebuildNoQuadro();
+    } else if (dragMode === 'gear') {
+      const mmc = state.mmcmdc.mmc;
+      const centerX = gearGroups[dragGearIndex].position.x;
+      const currentAngle = Math.atan2(p.z, p.x - centerX);
+      // Accumulating a small STEP each move lets a continuous circular drag rack up full turns.
+      let stepDelta = currentAngle - dragGearLastAngle;
+      while (stepDelta > Math.PI) stepDelta -= Math.PI * 2;
+      while (stepDelta < -Math.PI) stepDelta += Math.PI * 2;
+      dragGearLastAngle = currentAngle;
+      // The dragged gear follows the finger; every other gear turns the opposite way, scaled by
+      // the tooth ratio — the same rule real meshed gears follow.
+      const teethDragged = mmc.teeth[dragGearIndex];
+      const dentesAntes = Math.abs(mmc.angles[dragGearIndex]) / (Math.PI * 2) * teethDragged;
+      let anyListChanged = false;
+      mmc.teeth.forEach((teethCount, i) => {
+        const angleStep = i === dragGearIndex ? -stepDelta : stepDelta * (teethDragged / teethCount);
+        mmc.angles[i] += angleStep;
+        gearGroups[i].rotation.y = mmc.angles[i] + mmc.visualOffsets[i];
+        const newList = listaMultiplos(mmc.angles[i], teethCount);
+        const curList = mmc.lists[i];
+        if (curList.length !== newList.length || curList[curList.length - 1] !== newList[newList.length - 1]) {
+          mmc.lists[i] = newList;
+          anyListChanged = true;
+        }
+      });
+      if (anyListChanged) {
+        // Só o PRIMEIRO múltiplo comum (o MMC) marca como resolvido; depois disso continua resolvido
+        // (24, 36… também são comuns, mas o MMC é o menor) até reiniciar ou mudar os dentes.
+        const dentesDepois = Math.abs(mmc.angles[dragGearIndex]) / (Math.PI * 2) * teethDragged;
+        const m = alinhamentoManual(mmc.teeth, mmc.lists, dentesAntes, dentesDepois);
+        if (m !== null && !mmc.solved) {
+          mmc.solved = true;
+          mmc.lcmValue = m;
+          mmc.targetRevs = mmc.teeth.map(t => m / t);
+        }
+        refazerListas();
+      }
+      pedirRender();
+    }
+  });
+
+  function endDrag(e) {
+    ponteiros.delete(e.pointerId);
+    try { renderer.domElement.releasePointerCapture(e.pointerId); } catch (err) {}
+    if (dragMode === 'pinch') {
+      if (ponteiros.size < 2) { dragMode = null; pinca = null; }
+      return;
+    }
+    if (dragMode === 'gear' && state.tab === 'mmcmdc') controls.enabled = true;
+    if (dragMode === 'divFrac') {
+      controls.enabled = state.tab !== 'reta';
+      const d = state.fracoes.divisao;
+      if (dragDivWhich === 'A') {
+        const dist = Math.hypot(d.aX - DIV_TGT_A.x, d.aY - DIV_TGT_A.y);
+        d.aPlaced = dist < DIV_SNAP_DIST;
+      } else {
+        const dist = Math.hypot(d.bX - DIV_TGT_B.x, d.bY - DIV_TGT_B.y);
+        d.bPlaced = dist < DIV_SNAP_DIST && d.aPlaced && state.fracoes.opFracs[1].num !== 0;
+        if (!d.bPlaced) d.bFlip = 0; // dropped short of the slot — reset the flip, not just the spot
+      }
+      rebuild(); // commit the drop: snap into place (or spring back)
+    }
+    dragMode = null;
+  }
+  renderer.domElement.addEventListener('pointerup', endDrag);
+  renderer.domElement.addEventListener('pointercancel', endDrag);
+
+  // Roda do mouse = zoom da reta, ancorado no valor sob o cursor. Nas outras abas, quem cuida da
+  // roda é o OrbitControls.
+  renderer.domElement.addEventListener('wheel', (e) => {
+    if (state.tab !== 'reta') return;
+    e.preventDefault();
+    updatePointerNDC(e);
+    const p = floorHit();
+    if (!p) return;
+    zoomReta(e.deltaY > 0 ? 1.35 : 1 / 1.35, worldToValue(p.x), p.x);
+  }, { passive: false });
+
+  // Teclado: ← → movem a bolinha uma marca (a partir da marca atual), + e − dão zoom.
+  document.addEventListener('keydown', (e) => {
+    if (state.tab !== 'reta' || !state.target) return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const step = passoAtual();
+      const idx = state.markerValue / step;
+      const novoIdx = e.key === 'ArrowRight' ? Math.floor(idx + 1e-6) + 1 : Math.ceil(idx - 1e-6) - 1;
+      const v = THREE.MathUtils.clamp(Math.round(novoIdx * step * 1e8) / 1e8, -MAX_RANGE, MAX_RANGE);
+      marcadorMovido(v);
+      const view = state.view;
+      if (Math.abs(v - view.center) > view.halfWidth * 0.92) { view.center = v; rebuildNoQuadro(); }
+      e.preventDefault();
+    } else if ((e.key === '+' || e.key === '=') && tag !== 'BUTTON') {
+      zoomBotao(1 / 3); e.preventDefault();
+    } else if (e.key === '-' && tag !== 'BUTTON') {
+      zoomBotao(3); e.preventDefault();
+    }
+  });
+
+  // ---------------- Painéis: recolher / abrir ----------------
+  const controlsPanel = document.getElementById('controls');
+  const statsPanel = document.getElementById('stats');
+  const controlsToggle = document.getElementById('controlsToggle');
+  const statsToggle = document.getElementById('statsToggle');
+  function textosDosBotoesPainel() {
+    const ctrlFechado = controlsPanel.classList.contains('panel-collapsed');
+    const statsFechado = statsPanel.classList.contains('panel-collapsed');
+    if (telaEstreita.matches) {
+      controlsToggle.textContent = ctrlFechado ? '▴ Mostrar controles' : '▾ Recolher controles';
+      statsToggle.textContent = statsFechado ? '📊 Resultados' : '✕ Fechar resultados';
+    } else {
+      controlsToggle.textContent = ctrlFechado ? '›' : '‹';
+      statsToggle.textContent = statsFechado ? '‹' : '›';
+    }
+    controlsToggle.setAttribute('aria-label', ctrlFechado ? 'Mostrar painel de controles' : 'Recolher painel de controles');
+    controlsToggle.setAttribute('aria-expanded', ctrlFechado ? 'false' : 'true');
+    statsToggle.setAttribute('aria-label', statsFechado ? 'Mostrar painel de resultados' : 'Recolher painel de resultados');
+    statsToggle.setAttribute('aria-expanded', statsFechado ? 'false' : 'true');
+  }
+  function setControlsCollapsed(collapsed) {
+    controlsPanel.classList.toggle('panel-collapsed', collapsed);
+    controlsToggle.classList.toggle('panel-collapsed', collapsed);
+    document.body.classList.toggle('gaveta-fechada', collapsed && telaEstreita.matches);
+    document.body.classList.toggle('controles-recolhidos', collapsed);
+    textosDosBotoesPainel();
+    medirTopo();
+    aplicarProjecao();
+  }
+  function setStatsCollapsed(collapsed) {
+    statsPanel.classList.toggle('panel-collapsed', collapsed);
+    statsToggle.classList.toggle('panel-collapsed', collapsed);
+    textosDosBotoesPainel();
+    medirTopo();
+    aplicarProjecao();
+  }
+  controlsToggle.addEventListener('click', () => setControlsCollapsed(!controlsPanel.classList.contains('panel-collapsed')));
+  statsToggle.addEventListener('click', () => setStatsCollapsed(!statsPanel.classList.contains('panel-collapsed')));
+  function aoMudarLargura() {
+    document.body.classList.toggle('gaveta-fechada', controlsPanel.classList.contains('panel-collapsed') && telaEstreita.matches);
+    textosDosBotoesPainel();
+    medirTopo();
+    aplicarProjecao();
+  }
+  if (telaEstreita.addEventListener) telaEstreita.addEventListener('change', aoMudarLargura);
+  else if (telaEstreita.addListener) telaEstreita.addListener(aoMudarLargura);
+
+  // Altura real da barra do topo (ela quebra em duas linhas em algumas larguras): os painéis
+  // começam abaixo dela, para nada ficar por baixo do cabeçalho. No celular, mede também onde
+  // termina o botão "Resultados", para a pílula do topo começar depois dele.
+  const topbar = document.querySelector('.topbar');
+  const medidasTopo = { h: -1, dir: -1 };
+  function medirTopo() {
+    const h = Math.ceil(topbar.getBoundingClientRect().height);
+    const dir = Math.ceil(statsToggle.getBoundingClientRect().right);
+    if (h !== medidasTopo.h) { medidasTopo.h = h; document.body.style.setProperty('--header-h', h + 'px'); }
+    if (dir !== medidasTopo.dir) { medidasTopo.dir = dir; document.body.style.setProperty('--botao-res-dir', dir + 'px'); }
+  }
+
+  // ---------------- Annotate toolbar (draw over the scene) ----------------
+  const annotateCanvas = document.getElementById('annotateCanvas');
+  const actx = annotateCanvas.getContext('2d');
+  let annotateMode = null; // 'pen' | 'eraser' | null
+  let annotateColor = '#ffd93d';
+  let isDrawingStroke = false;
+
+  // Ao girar o aparelho, o desenho é copiado para a nova tela em vez de ser apagado.
+  function resizeAnnotateCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = window.innerWidth, h = window.innerHeight;
+    if (annotateCanvas.width === Math.round(w * dpr) && annotateCanvas.height === Math.round(h * dpr)) return;
+    let copia = null;
+    if (annotateCanvas.width > 0 && annotateCanvas.height > 0) {
+      copia = document.createElement('canvas');
+      copia.width = annotateCanvas.width; copia.height = annotateCanvas.height;
+      copia.getContext('2d').drawImage(annotateCanvas, 0, 0);
+    }
+    annotateCanvas.width = Math.round(w * dpr); annotateCanvas.height = Math.round(h * dpr);
+    annotateCanvas.style.width = w + 'px'; annotateCanvas.style.height = h + 'px';
+    actx.setTransform(1, 0, 0, 1, 0, 0);
+    if (copia) actx.drawImage(copia, 0, 0);
+    actx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resizeAnnotateCanvas();
+  window.addEventListener('resize', resizeAnnotateCanvas);
+
+  const annotateDragHandle = document.getElementById('annotateDragHandle');
+  const annotateToolbar = document.getElementById('annotateToolbar');
+  let toolbarDragging = false, toolbarOffset = { x: 0, y: 0 };
+  annotateDragHandle.addEventListener('pointerdown', (e) => {
+    toolbarDragging = true;
+    const rect = annotateToolbar.getBoundingClientRect();
+    toolbarOffset.x = e.clientX - rect.left; toolbarOffset.y = e.clientY - rect.top;
+    annotateToolbar.style.left = rect.left + 'px'; annotateToolbar.style.top = rect.top + 'px';
+    // The default CSS pins the toolbar via bottom+right; clear those too, or it stretches.
+    annotateToolbar.style.right = 'auto'; annotateToolbar.style.bottom = 'auto';
+    annotateToolbar.style.transform = 'none';
+    annotateDragHandle.setPointerCapture(e.pointerId);
+  });
+  annotateDragHandle.addEventListener('pointermove', (e) => {
+    if (!toolbarDragging) return;
+    annotateToolbar.style.left = (e.clientX - toolbarOffset.x) + 'px';
+    annotateToolbar.style.top = (e.clientY - toolbarOffset.y) + 'px';
+  });
+  function endToolbarDrag(e) { toolbarDragging = false; try { annotateDragHandle.releasePointerCapture(e.pointerId); } catch (err) {} }
+  // Se o professor arrastou a barra e depois a janela encolheu, ela volta para dentro da tela.
+  function manterBarraNaTela() {
+    if (!annotateToolbar.style.left) return;
+    const r = annotateToolbar.getBoundingClientRect();
+    const x = Math.max(4, Math.min(r.left, window.innerWidth - r.width - 4));
+    const y = Math.max(4, Math.min(r.top, window.innerHeight - r.height - 4));
+    if (x !== r.left) annotateToolbar.style.left = x + 'px';
+    if (y !== r.top) annotateToolbar.style.top = y + 'px';
+  }
+  window.addEventListener('resize', manterBarraNaTela);
+  annotateDragHandle.addEventListener('pointerup', endToolbarDrag);
+  annotateDragHandle.addEventListener('pointercancel', endToolbarDrag);
+
+  function setAnnotateMode(mode) {
+    annotateMode = annotateMode === mode ? null : mode;
+    const pen = document.getElementById('annotatePenBtn'), eraser = document.getElementById('annotateEraserBtn');
+    pen.classList.toggle('active', annotateMode === 'pen');
+    eraser.classList.toggle('active', annotateMode === 'eraser');
+    pen.setAttribute('aria-pressed', annotateMode === 'pen' ? 'true' : 'false');
+    eraser.setAttribute('aria-pressed', annotateMode === 'eraser' ? 'true' : 'false');
+    annotateToolbar.classList.toggle('aberta', !!annotateMode); // no celular, borracha e cores só aparecem com a caneta ligada
+    annotateCanvas.classList.toggle('drawing-active', !!annotateMode);
+    annotateCanvas.style.cursor = annotateMode === 'pen' ? 'crosshair' : (annotateMode === 'eraser' ? 'cell' : 'default');
+  }
+  document.getElementById('annotatePenBtn').addEventListener('click', () => setAnnotateMode('pen'));
+  document.getElementById('annotateEraserBtn').addEventListener('click', () => setAnnotateMode('eraser'));
+  document.getElementById('annotateClearBtn').addEventListener('click', () => {
+    actx.save(); actx.setTransform(1, 0, 0, 1, 0, 0); actx.clearRect(0, 0, annotateCanvas.width, annotateCanvas.height); actx.restore();
+  });
+  document.querySelectorAll('.annotate-swatch').forEach(sw => {
+    sw.addEventListener('click', () => {
+      document.querySelectorAll('.annotate-swatch').forEach(s => { s.classList.remove('active'); s.setAttribute('aria-pressed', 'false'); });
+      sw.classList.add('active');
+      sw.setAttribute('aria-pressed', 'true');
+      annotateColor = sw.dataset.color;
+      if (annotateMode !== 'pen') setAnnotateMode('pen');
+    });
+  });
+  function getCanvasPoint(e) { const rect = annotateCanvas.getBoundingClientRect(); return { x: e.clientX - rect.left, y: e.clientY - rect.top }; }
+  annotateCanvas.addEventListener('pointerdown', (e) => {
+    if (!annotateMode) return;
+    isDrawingStroke = true;
+    const p = getCanvasPoint(e);
+    actx.beginPath(); actx.moveTo(p.x, p.y);
+    annotateCanvas.setPointerCapture(e.pointerId);
+  });
+  annotateCanvas.addEventListener('pointermove', (e) => {
+    if (!isDrawingStroke) return;
+    const p = getCanvasPoint(e);
+    if (annotateMode === 'eraser') {
+      actx.clearRect(p.x - 14, p.y - 14, 28, 28);
+    } else {
+      actx.lineTo(p.x, p.y);
+      actx.strokeStyle = annotateColor; actx.lineWidth = 4; actx.lineCap = 'round'; actx.lineJoin = 'round';
+      actx.stroke();
+    }
+  });
+  function endAnnotateStroke() { isDrawingStroke = false; }
+  annotateCanvas.addEventListener('pointerup', endAnnotateStroke);
+  annotateCanvas.addEventListener('pointercancel', endAnnotateStroke);
+
+  // ---------------- Animation loop (desenha só quando precisa) ----------------
+  function animate() {
+    requestAnimationFrame(animate);
+    if (document.hidden) return;
+    if (rebuildPendente) rebuild();
+    // The gear "girar até alinhar" animation just spins the persistent gear groups.
+    const mmc = state.mmcmdc.mmc;
+    if (state.tab === 'mmcmdc' && state.mmcmdc.mode === 'mmc' && mmc.animating && gearGroups.length === mmc.teeth.length) {
+      const now = performance.now();
+      const t = Math.min(1, (now - mmc.animStart) / mmc.animDuration);
+      const eased = 1 - Math.pow(1 - t, 3); // ease-out, so it settles into place
+      let anyListChanged = false;
+      mmc.teeth.forEach((teethCount, i) => {
+        mmc.angles[i] = eased * mmc.targetRevs[i] * Math.PI * 2;
+        gearGroups[i].rotation.y = mmc.angles[i] + mmc.visualOffsets[i];
+        const lap = Math.min(mmc.targetRevs[i], Math.floor(mmc.targetRevs[i] * eased + 1e-9));
+        const newList = [];
+        for (let k = Math.max(0, lap - 4); k <= lap; k++) newList.push(k * teethCount);
+        const curList = mmc.lists[i];
+        if (curList.length !== newList.length || curList[curList.length - 1] !== newList[newList.length - 1]) {
+          mmc.lists[i] = newList;
+          anyListChanged = true;
+        }
+      });
+      // Só a fileira de números é refeita, e no máximo ~14 vezes por segundo.
+      if ((anyListChanged && now - mmc.lastRefresh > 70) || t >= 1) {
+        mmc.lastRefresh = now;
+        if (t >= 1) { mmc.animating = false; mmc.solved = true; }
+        refazerListas();
+      }
+      pedirRender();
+    }
+    if (controls.enabled) controls.update(); // com amortecimento, dispara 'change' enquanto se move
+    if (precisaRender) {
+      precisaRender = false;
+      renderer.render(scene, camera);
+    }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pedirRender(); });
+
+  // ---------------- Início ----------------
+  if (telaEstreita.matches) setStatsCollapsed(true);          // no celular os resultados começam fechados
+  else if (window.innerWidth < 1200) setStatsCollapsed(true); // notebook pequeno: mais espaço para a figura
+  textosDosBotoesPainel();
+  atualizarDica();
+  medirTopo();
+  aplicarProjecao();
+  // ResizeObserver: nada é redimensionado dentro do callback; a reação vai para o próximo quadro
+  // e só acontece se o tamanho mudou de fato (evita "ResizeObserver loop completed...").
+  if (window.ResizeObserver) {
+    let ultimaCena = container.clientWidth + 'x' + container.clientHeight;
+    let quadroCena = 0;
+    new ResizeObserver(() => {
+      if (quadroCena) return;
+      quadroCena = requestAnimationFrame(() => {
+        quadroCena = 0;
+        const agora = container.clientWidth + 'x' + container.clientHeight;
+        if (agora === ultimaCena) return;
+        ultimaCena = agora;
+        aplicarProjecao();
+      });
+    }).observe(container);
+    let quadroTopo = 0;
+    const roTopo = new ResizeObserver(() => {
+      if (quadroTopo) return;
+      quadroTopo = requestAnimationFrame(() => { quadroTopo = 0; medirTopo(); });
+    });
+    roTopo.observe(topbar);
+    roTopo.observe(statsToggle);
+  }
+  window.addEventListener('resize', () => { medirTopo(); aplicarProjecao(); });
+  window.addEventListener('orientationchange', () => setTimeout(() => { medirTopo(); aplicarProjecao(); resizeAnnotateCanvas(); }, 250));
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { cacheRotulos.forEach(v => { v.mat.map.dispose(); v.mat.dispose(); }); cacheRotulos.clear(); medirTopo(); rebuild(); });
+
+  resetCameraView();
+  newQuestion('inteiros');
+  animate();
+})();

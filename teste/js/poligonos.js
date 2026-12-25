@@ -179,7 +179,8 @@
   function isTenths(v) { return Math.abs(v * 10 - Math.round(v * 10)) < 1e-7; }
 
   // Classificação EXATA pelos lados digitados/escolhidos (múltiplos de 0,1 → conta em inteiros).
-  // Retângulo só quando a² + b² = c² de verdade (ex.: 3, 4, 5); 5, 5, 7 é obtusângulo.
+  // Retângulo só quando a² + b² = c² de verdade (ex.: 3, 4, 5 e 6, 8, 10); 5, 5, 7 é acutângulo
+  // (7² = 49 < 5² + 5² = 50), embora pareça retângulo.
   function classifyTriangleBySides(ab, bc, ca) {
     let s = [ab, bc, ca], eqTest, rightTest;
     if (s.every(isTenths)) {
@@ -2487,9 +2488,161 @@
     else shapeGroup = rebuildTrig();
 
     floatGroup.add(shapeGroup);
+    updateCameraForMode();
+    updateHint();
     pruneLabelCache();
     updateHitRadii();
     needsRender = true;
+  }
+
+  // ---------------- Dica do topo: sempre a da aba / opção atual ----------------
+  const HINT_TOQUE = 'arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom';
+  function hintForMode() {
+    const m = state.mode;
+    if (m === 'volume') return 'Toque ou clique num sólido para selecioná-lo · arraste um vértice: deforma o sólido · arraste o sólido: move no espaço · ' + HINT_TOQUE;
+    if (m === 'pitagoras' || m === 'relacoes') return 'Arraste o vértice B ou C: muda os catetos · arraste a figura: move no espaço · ' + HINT_TOQUE;
+    if (m === 'trigonometria') {
+      if (state.trig.mode === 'circulo') return 'Arraste o ponto P sobre o círculo: muda θ · vista de frente fixa (0° à direita, 90° em cima) · pinça ou roda do mouse: zoom';
+      return 'Use os controles do painel para mudar o ângulo e os lados · arraste a figura: move no espaço · ' + HINT_TOQUE;
+    }
+    if (m === 'area' && state.area.shapeType === 'circulo') return 'Use o controle do raio · arraste o círculo: move no espaço · ' + HINT_TOQUE;
+    if (m === 'triangulos' && !lastPts.length) return 'Ajuste os lados no painel até formar um triângulo (a soma de dois lados deve ser maior que o terceiro)';
+    return 'Arraste um vértice: muda a forma · arraste a figura: move no espaço · ' + HINT_TOQUE;
+  }
+  const hintMsg = document.getElementById('hintMsg');
+  function updateHint() {
+    const t = hintForMode();
+    if (hintMsg && hintMsg.textContent !== t) hintMsg.textContent = t;
+  }
+
+  // ---------------- Câmera conforme a aba ----------------
+  // Triângulos: a câmera se afasta para enquadrar o triângulo inteiro (lados até 10).
+  // Círculo trigonométrico: vista de cima, alinhada — 0° à direita, 90° no topo da tela, anti-horário;
+  // rotação e inclinação ficam desligadas para o círculo nunca ficar de perfil.
+  let circleView = false;
+  let triFitActive = false;
+  let triFitKey = '';
+  const CIRCLE_LOCK_IDS = ['rotSlider', 'rotMinus', 'rotPlus', 'toggleAutoRotate', 'tiltSlider', 'tiltFlat', 'tiltUp'];
+  function lockCircleTransforms() {
+    transformGroup.rotation.y = 0;
+    floatGroup.rotation.x = 0;
+  }
+  function setCircleView(on) {
+    circleView = on;
+    controls.enableRotate = !on;
+    ['rotGroup', 'tiltGroup'].forEach(id => {
+      const g = document.getElementById(id);
+      if (!g) return;
+      g.classList.toggle('is-disabled', on);
+      g.querySelectorAll('input, button').forEach(el => { el.disabled = on; });
+    });
+    CIRCLE_LOCK_IDS.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = on; });
+    const note = document.getElementById('circleViewNote');
+    if (note) note.classList.toggle('hidden', !on);
+    if (on) lockCircleTransforms();
+    else if (state.mode !== 'volume') {
+      transformGroup.rotation.y = THREE.MathUtils.degToRad(state.rotationY);
+      floatGroup.rotation.x = THREE.MathUtils.degToRad(state.tiltX);
+    }
+    resetCamera();
+  }
+  function updateCameraForMode() {
+    const isCircle = state.mode === 'trigonometria' && state.trig.mode === 'circulo';
+    if (isCircle !== circleView) setCircleView(isCircle);
+    else if (isCircle) lockCircleTransforms();
+
+    if (state.mode !== 'triangulos') {
+      if (triFitActive) { triFitActive = false; triFitKey = ''; fitCameraDistance(); controls.update(); }
+      return;
+    }
+    const dragged = !!(overridePts.triangulos && overridePts.triangulos.length === 3);
+    if (dragged || !lastPts.length) return; // arrastando vértices ou sem triângulo: câmera parada
+    const key = state.tri.ab + '|' + state.tri.bc + '|' + state.tri.ca;
+    if (triFitActive && key === triFitKey) return;
+    triFitActive = true;
+    triFitKey = key;
+    fitCameraDistance();
+    controls.update();
+  }
+
+  // Margens (px) da área da cena que painéis, cabeçalho, nome da figura, legenda e barras ocupam.
+  function freeInsetsPx() {
+    const narrow = window.innerWidth <= 900;
+    const banner = document.getElementById('shapeNameBanner');
+    const bannerH = (banner && banner.offsetHeight) || 36;
+    if (!narrow) {
+      const top = document.querySelector('.topbar');
+      return {
+        l: (controlsPanel.classList.contains('panel-collapsed') ? 0 : controlsPanel.offsetWidth) + 34,
+        r: (statsPanel.classList.contains('panel-collapsed') ? 0 : statsPanel.offsetWidth + 22) + 34,
+        t: ((top && top.offsetHeight) || 100) + 6 + bannerH + 10,
+        b: 82
+      };
+    }
+    // celular: a cena já fica entre o cabeçalho e a gaveta; em cima o nome e o botão "Dados",
+    // embaixo a barra da caneta
+    return { l: 10, r: 10, t: 6 + Math.max(46, bannerH) + 8, b: 76 };
+  }
+  function freeRectNDC() {
+    const { w, h } = containerSize();
+    const f = freeInsetsPx();
+    let x0 = -1 + 2 * f.l / w, x1 = 1 - 2 * f.r / w, y0 = -1 + 2 * f.b / h, y1 = 1 - 2 * f.t / h;
+    if (x1 - x0 < 0.4) { x0 = -0.95; x1 = 0.95; }
+    if (y1 - y0 < 0.4) { y0 = -0.95; y1 = 0.95; }
+    return { x0, x1, y0, y1 };
+  }
+  // Menor distância (na direção atual da câmera, nunca abaixo de minDist) em que todos os pontos
+  // aparecem dentro da área livre.
+  const _fitV = new THREE.Vector3(), _fitDir = new THREE.Vector3();
+  function fitDistanceToPoints(worldPts, minDist) {
+    const fr = freeRectNDC();
+    _fitDir.subVectors(camera.position, controls.target);
+    if (_fitDir.lengthSq() < 1e-9) _fitDir.set(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y - FLOAT_HEIGHT, CAMERA_DEFAULT.z);
+    _fitDir.normalize();
+    const place = (d) => {
+      camera.position.copy(controls.target).addScaledVector(_fitDir, d);
+      camera.lookAt(controls.target);
+      camera.updateMatrixWorld();
+    };
+    const fits = (d) => {
+      place(d);
+      for (const p of worldPts) {
+        _fitV.copy(p).project(camera);
+        if (!(Math.abs(_fitV.z) < 1) || _fitV.x < fr.x0 || _fitV.x > fr.x1 || _fitV.y < fr.y0 || _fitV.y > fr.y1) return false;
+      }
+      return true;
+    };
+    let lo = Math.max(controls.minDistance, Math.min(minDist || 0, controls.maxDistance)), hi = controls.maxDistance, d;
+    if (fits(lo)) d = lo;
+    else if (!fits(hi)) d = hi;
+    else {
+      for (let i = 0; i < 22; i++) { const mid = (lo + hi) / 2; if (fits(mid)) hi = mid; else lo = mid; }
+      d = hi;
+    }
+    place(d);
+    return d;
+  }
+  function figureWorldPoints(localPts, y) {
+    scene.updateMatrixWorld();
+    return localPts.map(p => shapeGroup.localToWorld(new THREE.Vector3(p.x, y, p.z)));
+  }
+  function frameTriangle() {
+    const { w, h } = containerSize();
+    const base = Math.min(controls.maxDistance, cameraDistanceFor(w / h, BASE_CAMERA_DIST));
+    if (!lastPts.length) return;
+    // cada vértice com uma folga de 1,2 em volta (rótulos, arcos e prolongamentos)
+    const around = [];
+    lastPts.forEach(p => { for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; around.push({ x: p.x + 1.2 * Math.cos(a), z: p.z + 1.2 * Math.sin(a) }); } });
+    fitDistanceToPoints(figureWorldPoints(around, 0.4), base);
+  }
+  function frameCircle() {
+    // de cima, com um desvio mínimo em +z: assim o "para cima" da tela é o −z do mundo, que é o
+    // eixo do seno (+z local, grupo espelhado) → 90° exatamente no topo
+    camera.position.set(controls.target.x, controls.target.y + 10, controls.target.z + 0.01);
+    updateViewOffset();
+    const ring = [];
+    for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12; ring.push({ x: 3.75 * Math.cos(a), z: 3.45 * Math.sin(a) }); }
+    fitDistanceToPoints(figureWorldPoints(ring, 0), 6);
   }
 
   // Alvos de toque dos vértices: raio invisível que dá ≥ 44 px na tela (≥ 56 px em toque).
@@ -2511,6 +2664,8 @@
   // ---------------- Câmera: enquadramento conforme a proporção da área da cena ----------------
   // Em retrato (largura < altura) a câmera se afasta para a figura caber inteira.
   function fitCameraDistance() {
+    if (circleView) { frameCircle(); return; }
+    if (triFitActive) { frameTriangle(); return; }
     const { w, h } = containerSize();
     const want = cameraDistanceFor(w / h, BASE_CAMERA_DIST);
     const dir = new THREE.Vector3().subVectors(camera.position, controls.target);
@@ -2521,24 +2676,31 @@
   function resetCamera() {
     controls.target.set(0, FLOAT_HEIGHT, 0);
     camera.position.set(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y, CAMERA_DEFAULT.z);
+    updateViewOffset();
     fitCameraDistance();
     controls.update();
     requestRender();
   }
 
   // Desloca o centro da imagem para o meio da área que os painéis laterais deixam livre (telas largas).
+  // No círculo trigonométrico também centraliza na vertical (o cabeçalho e o nome ocupam o topo).
   function updateViewOffset() {
     const { w, h } = containerSize();
-    if (window.innerWidth <= 900) { camera.clearViewOffset(); return; }
-    const left = controlsPanel.classList.contains('panel-collapsed') ? 0 : controlsPanel.offsetWidth;
-    const right = statsPanel.classList.contains('panel-collapsed') ? 0 : (statsPanel.offsetWidth + 22);
-    const shift = (left - right) / 2;
-    if (Math.abs(shift) < 1) camera.clearViewOffset();
-    else camera.setViewOffset(w, h, -shift, 0, w, h);
+    let sx = 0, sy = 0;
+    if (window.innerWidth > 900) {
+      const left = controlsPanel.classList.contains('panel-collapsed') ? 0 : controlsPanel.offsetWidth;
+      const right = statsPanel.classList.contains('panel-collapsed') ? 0 : (statsPanel.offsetWidth + 22);
+      sx = (left - right) / 2;
+    }
+    if (circleView) { const f = freeInsetsPx(); sy = (f.t - f.b) / 2; }
+    if (Math.abs(sx) < 1 && Math.abs(sy) < 1) camera.clearViewOffset();
+    else camera.setViewOffset(w, h, -sx, -sy, w, h);
   }
 
+  let lastSceneSize = '';
   function onSceneResize() {
     const { w, h } = containerSize();
+    lastSceneSize = w + 'x' + h + '@' + (window.devicePixelRatio || 1);
     camera.aspect = w / h;
     renderer.setPixelRatio(Lab.pixelRatio());
     renderer.setSize(w, h);
@@ -2610,7 +2772,7 @@
       volume: 'Sólidos geométricos · volume · área da superfície · planificação',
       pitagoras: 'a² = b² + c² — comprovado com quadrados construídos sobre os lados',
       relacoes: 'Altura relativa à hipotenusa · projeções m e n · h² = m·n',
-      trigonometria: 'Seno, cosseno, tangente · lei dos senos · lei dos cossenos · círculo trigonométrico'
+      trigonometria: 'Aprofundamento (Ensino Médio) · seno, cosseno, tangente · leis dos senos e dos cossenos · círculo'
     };
     document.getElementById('topSubtitle').textContent = subtitles[mode];
     rebuild();
@@ -2626,6 +2788,21 @@
   const statsToggle = document.getElementById('statsToggle');
   const mqNarrow = window.matchMedia ? window.matchMedia('(max-width: 900px)') : { matches: false, addEventListener() {} };
 
+  // Agenda a atualização das variáveis de layout para o próximo quadro (nunca síncrono).
+  let layoutQueued = false;
+  function queueLayoutSync(resetToolbar) {
+    if (resetToolbar) resetToolbarPosition();
+    if (layoutQueued) return;
+    layoutQueued = true;
+    requestAnimationFrame(() => { layoutQueued = false; syncLayoutVars(); });
+  }
+  // Se o professor arrastou a barra da caneta, ela volta ao canto da área livre quando os painéis
+  // abrem/fecham ou a tela muda (para nunca ficar por cima de um painel).
+  function resetToolbarPosition() {
+    const tb = document.getElementById('annotateToolbar');
+    if (!tb || !tb.style || !tb.style.left) return;
+    tb.style.left = ''; tb.style.top = ''; tb.style.right = ''; tb.style.bottom = '';
+  }
   function setControlsCollapsed(collapsed) {
     controlsPanel.classList.toggle('panel-collapsed', collapsed);
     controlsToggle.classList.toggle('panel-collapsed', collapsed);
@@ -2636,6 +2813,8 @@
     controlsToggle.setAttribute('aria-label', label);
     controlsToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     updateViewOffset();
+    if (circleView || triFitActive) { fitCameraDistance(); controls.update(); }
+    queueLayoutSync(true);
     requestRender();
   }
   function setStatsCollapsed(collapsed) {
@@ -2647,6 +2826,8 @@
     statsToggle.setAttribute('aria-label', label);
     statsToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     updateViewOffset();
+    if (circleView || triFitActive) { fitCameraDistance(); controls.update(); }
+    queueLayoutSync(true);
     requestRender();
   }
   controlsToggle.addEventListener('click', () => setControlsCollapsed(!controlsPanel.classList.contains('panel-collapsed')));
@@ -3026,8 +3207,10 @@
     return { inst, grp: inst ? volumeInstanceGroups[inst.id] : null };
   }
   function applyRotY(deg) {
+    if (circleView) return; // círculo trigonométrico: sempre de frente (controles desligados)
     rotVal.textContent = Math.round(deg) + '°';
     rotSlider.value = deg;
+    rotSlider.dispatchEvent(new Event('lab:sync')); // caixinha digitável acompanha os botões de 45°
     if (state.mode === 'volume') {
       const { inst, grp } = selectedVolGroup();
       inst.transform.rotY = deg;
@@ -3049,9 +3232,9 @@
     applyRotY((cur - 45 + 360) % 360);
   });
 
-  // Flutuação decorativa: desligável; desligada por padrão em aparelho de toque.
+  // Flutuação decorativa: desligada por padrão em TODOS os aparelhos (parada, a página não desenha).
   const toggleFloat = document.getElementById('toggleFloat');
-  state.float = !Lab.toque;
+  state.float = false;
   toggleFloat.checked = state.float;
   toggleFloat.addEventListener('change', () => {
     state.float = toggleFloat.checked;
@@ -3063,8 +3246,10 @@
   const tiltSlider = document.getElementById('tiltSlider');
   const tiltVal = document.getElementById('tiltVal');
   function applyTilt(deg) {
+    if (circleView) return; // círculo trigonométrico: nunca de perfil
     tiltSlider.value = deg;
     tiltVal.textContent = Math.round(deg) + '°';
+    tiltSlider.dispatchEvent(new Event('lab:sync')); // caixinha acompanha os botões Em pé / Deitado
     if (state.mode === 'volume') {
       const { inst, grp } = selectedVolGroup();
       inst.transform.tilt = deg;
@@ -3104,6 +3289,7 @@
     v = Math.min(2.4, Math.max(0.4, v));
     scaleSlider.value = v;
     scaleVal.textContent = f2(v) + '×';
+    scaleSlider.dispatchEvent(new Event('lab:sync')); // caixinha acompanha os botões Aumentar / Reduzir
     if (state.mode === 'volume') {
       const { inst, grp } = selectedVolGroup();
       inst.transform.scale = v;
@@ -3354,15 +3540,21 @@
   renderer.domElement.addEventListener('pointercancel', endDrag);
 
   // ---------------- Tamanho: o renderer acompanha o CONTÊINER da cena, não a janela ----------------
+  // O callback do ResizeObserver só agenda (rAF); e só reage se o tamanho mudou de verdade.
   let resizeQueued = false;
   function queueResize() {
     if (resizeQueued) return;
     resizeQueued = true;
-    requestAnimationFrame(() => { resizeQueued = false; onSceneResize(); });
+    requestAnimationFrame(() => {
+      resizeQueued = false;
+      const { w, h } = containerSize();
+      if (w + 'x' + h + '@' + (window.devicePixelRatio || 1) === lastSceneSize) return;
+      onSceneResize();
+    });
   }
   if (window.ResizeObserver) new ResizeObserver(queueResize).observe(container);
-  window.addEventListener('resize', queueResize);
-  window.addEventListener('orientationchange', queueResize);
+  window.addEventListener('resize', () => { queueResize(); queueLayoutSync(true); });
+  window.addEventListener('orientationchange', () => { queueResize(); queueLayoutSync(true); });
 
   controls.addEventListener('change', () => { requestRender(); hitRadiiDirty = true; });
   let hitRadiiDirty = false;
@@ -3381,8 +3573,9 @@
       floatGroup.position.y = FLOAT_HEIGHT + Math.sin(floatTime * BOB_SPEED) * BOB_AMPLITUDE;
       needsRender = true;
     }
-    if (state.autoRotate) {
+    if (state.autoRotate && !circleView) {
       const step = 21 * dt; // ~0,35° por quadro a 60 fps
+      const antes = Math.round(parseFloat(rotSlider.value));
       if (state.mode === 'volume') {
         const inst = getSelectedVolumeInstance();
         const grp = inst && volumeInstanceGroups[inst.id];
@@ -3398,6 +3591,7 @@
         rotSlider.value = state.rotationY;
         rotVal.textContent = Math.round(state.rotationY) + '°';
       }
+      if (Math.round(parseFloat(rotSlider.value)) !== antes) rotSlider.dispatchEvent(new Event('lab:sync'));
       needsRender = true;
     }
     if (controls.update()) needsRender = true; // amortecimento ainda em movimento
@@ -3501,16 +3695,33 @@
   resizeAnnotateCanvas();
   window.addEventListener('resize', resizeAnnotateCanvas);
 
-  // ---- Keep --header-h in sync with the topbar's real height ----
+  // ---- Variáveis de layout: --header-h (altura real do cabeçalho), --free-left/--free-right (área
+  // livre entre os painéis) e --banner-h (nome da figura). Atualizadas FORA do callback do
+  // ResizeObserver (rAF) e só quando mudam — evita "ResizeObserver loop completed…".
   const topbarEl = document.querySelector('.topbar');
-  function syncHeaderHeight() {
-    document.documentElement.style.setProperty('--header-h', topbarEl.offsetHeight + 'px');
+  const lastLayoutVars = {};
+  function setLayoutVar(name, px) {
+    px = Math.round(px);
+    if (lastLayoutVars[name] === px) return false;
+    lastLayoutVars[name] = px;
+    document.documentElement.style.setProperty(name, px + 'px');
+    return true;
   }
-  syncHeaderHeight();
+  function syncLayoutVars() {
+    const narrow = window.innerWidth <= 900;
+    const fl = narrow ? 0 : (controlsPanel.classList.contains('panel-collapsed') ? 0 : controlsPanel.offsetWidth);
+    const fr = narrow ? 0 : (statsPanel.classList.contains('panel-collapsed') ? 0 : statsPanel.offsetWidth + 22);
+    let changed = setLayoutVar('--header-h', topbarEl.offsetHeight);
+    changed = setLayoutVar('--free-left', fl) || changed;
+    changed = setLayoutVar('--free-right', fr) || changed;
+    changed = setLayoutVar('--banner-h', shapeNameBanner.offsetHeight) || changed;
+    if (changed && (circleView || triFitActive)) { updateViewOffset(); fitCameraDistance(); controls.update(); updateHitRadii(); requestRender(); }
+  }
+  syncLayoutVars();
   if (window.ResizeObserver) {
-    new ResizeObserver(syncHeaderHeight).observe(topbarEl);
-  } else {
-    window.addEventListener('resize', syncHeaderHeight);
+    const roLayout = new ResizeObserver(() => queueLayoutSync(false));
+    roLayout.observe(topbarEl);
+    roLayout.observe(shapeNameBanner);
   }
 
   // ---- Make the pen/eraser toolbar itself draggable, so it never permanently blocks content ----

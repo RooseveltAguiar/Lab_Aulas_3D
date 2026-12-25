@@ -45,12 +45,15 @@
   }
   #annotateCanvas.drawing-active { pointer-events: auto; z-index: 5; }
 
+  /* Barra da caneta: canto inferior esquerdo da área livre da cena (depois do painel de
+     controles e do botão ‹), para nunca cobrir o painel de Resultados à direita. */
   #annotateToolbar {
-    position: fixed; bottom: 22px; right: 22px; z-index: 6;
+    position: fixed; bottom: 22px; left: 374px; right: auto; z-index: 6;
     display: flex; flex-direction: column; align-items: center; gap: 8px;
     background: var(--panel-bg); backdrop-filter: blur(6px);
     border: 1px solid var(--line); border-radius: 16px; padding: 10px;
   }
+  body.controles-recolhidos #annotateToolbar { left: 38px; }
   #annotateDragHandle {
     width: 100%; height: 16px; margin-bottom: -2px;
     display: flex; align-items: center; justify-content: center; gap: 3px;
@@ -115,7 +118,7 @@
 
   #shapeNameBanner {
     position: fixed;
-    left: 50%;
+    left: var(--pilula-cx, 50%);
     top: calc(var(--header-h) + 6px);
     transform: translateX(-50%);
     z-index: 4;
@@ -131,7 +134,7 @@
     cursor: grab;
     white-space: normal;
     text-align: center;
-    max-width: min(620px, 82vw);
+    max-width: min(620px, 82vw, var(--pilula-max, 620px));
     line-height: 1.3;
     transition: opacity 0.15s;
     touch-action: none;
@@ -140,18 +143,19 @@
   #shapeNameBanner:active { cursor: grabbing; }
   #shapeNameBanner.hidden-banner { opacity: 0; }
 
+  /* O painel começa ABAIXO do cabeçalho (altura medida em JS) e rola dentro de si:
+     nada do cabeçalho fica por cima de um botão do painel. */
   #controls {
-    position: fixed; top: 0; left: 0; bottom: 0;
+    position: fixed; top: var(--header-h); left: 0; bottom: 0;
     width: 336px; z-index: 4;
     background: var(--panel-bg);
     backdrop-filter: blur(6px);
     border-right: 1px solid var(--line);
-    padding-top: calc(var(--header-h) + 18px);
-    padding-right: 22px;
-    padding-bottom: 22px;
-    padding-left: 22px;
+    border-top: 1px solid var(--line);
+    padding: 18px 22px 22px;
     overflow-y: auto;
-    transition: transform 0.28s ease, padding-top 0.15s;
+    overscroll-behavior: contain;
+    transition: transform 0.28s ease, top 0.15s;
   }
   #controls.panel-collapsed { transform: translateX(-100%); }
   #controls::-webkit-scrollbar { width: 6px; }
@@ -229,7 +233,7 @@
     position: fixed; top: calc(var(--header-h) + 18px); right: 22px; z-index: 4;
     width: 300px; background: var(--panel-bg); backdrop-filter: blur(6px);
     border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px;
-    max-height: calc(100% - var(--header-h) - 40px); overflow-y: auto;
+    max-height: calc(100% - var(--header-h) - 40px); overflow-y: auto; overscroll-behavior: contain;
     transition: transform 0.28s ease, opacity 0.28s ease, top 0.15s;
   }
   #stats.panel-collapsed { transform: translateX(340px); opacity: 0; pointer-events: none; }
@@ -331,7 +335,14 @@
   @media (max-width: 900px) {
     /* Celular/tablet em pé: cena no topo, controles numa gaveta inferior que recolhe. */
     body { --gaveta: 42vh; }
-    body.gaveta-fechada { --gaveta: 50px; }
+    body.gaveta-fechada { --gaveta: calc(56px + env(safe-area-inset-bottom, 0px)); }
+    /* Fundo da gaveta inteira; o botão de recolher fica na faixa de cima e o painel rolável
+       começa ABAIXO dele (nada rola por baixo do botão). */
+    body::after {
+      content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: var(--gaveta); z-index: 3;
+      background: var(--panel-bg); border-top: 1px solid var(--line); pointer-events: none;
+      transition: height 0.25s ease;
+    }
     .brand .subtitle, .brand .credit, .topbar .hint { display: none; }
     .brand h1 { font-size: 17px; }
     .brand .stripe { height: 26px; }
@@ -340,15 +351,17 @@
     .tab-btn { padding: 10px 14px; }
     #scene-container { top: var(--header-h); bottom: var(--gaveta); }
     #controls {
-      width: 100%; height: var(--gaveta); bottom: 0; top: auto;
-      border-right: none; border-top: 1px solid var(--line);
-      padding: 54px 16px 22px; transition: height 0.25s ease;
+      width: 100%; height: calc(var(--gaveta) - 52px); bottom: 0; top: auto;
+      border-right: none; border-top: none; background: transparent; backdrop-filter: none;
+      padding: 8px 16px calc(22px + env(safe-area-inset-bottom, 0px)); transition: height 0.25s ease;
     }
-    #controls.panel-collapsed { transform: none; overflow: hidden; }
+    /* Recolhida: o painel some de vez (nenhuma linha de conteúdo aparece na borda de baixo). */
+    #controls.panel-collapsed { transform: none; display: none; }
     #hintGaveta { display: block; font-size: 12px; color: var(--ink-soft); margin: -4px 0 14px; line-height: 1.4; }
+    /* Resultados: entre o botão do topo e a barra da caneta (que fica logo acima da gaveta). */
     #stats {
       top: calc(var(--header-h) + 60px); bottom: auto; right: 8px; left: 8px; width: auto;
-      max-height: calc(100% - var(--header-h) - var(--gaveta) - 70px); z-index: 6;
+      max-height: max(120px, calc(100% - var(--header-h) - 60px - var(--gaveta) - 80px)); z-index: 6;
     }
     #stats.panel-collapsed { transform: none; opacity: 0; pointer-events: none; }
     .panel-toggle { height: 44px; font-size: 14px; border-radius: 10px; z-index: 7; box-shadow: 0 4px 14px rgba(0,0,0,0.4); }
@@ -357,8 +370,14 @@
       transform: none; border-radius: 10px; border: 1px solid var(--line); transition: bottom 0.25s ease;
     }
     #statsToggle, #statsToggle.panel-collapsed { width: auto; padding: 0 12px; right: auto; left: 8px; top: calc(var(--header-h) + 8px); bottom: auto; transform: none; border-radius: 10px; border: 1px solid var(--line); }
-    #shapeNameBanner { font-size: 13px; padding: 5px 10px; max-width: calc(100vw - 150px); left: calc(50% + 40px); top: calc(var(--header-h) + 8px); }
-    #annotateToolbar { flex-direction: row; right: 8px; bottom: calc(var(--gaveta) + 8px); padding: 6px; gap: 6px; }
+    /* A pílula do topo começa depois do botão "Resultados"/"Fechar resultados" (posição medida
+       em JS) e se centraliza no espaço que sobra até a borda direita. */
+    #shapeNameBanner {
+      font-size: 13px; padding: 5px 10px; top: calc(var(--header-h) + 8px);
+      left: calc(var(--botao-res-dir, 140px) + 10px); right: 8px; transform: none;
+      width: fit-content; max-width: none; margin: 0 auto;
+    }
+    #annotateToolbar, body.controles-recolhidos #annotateToolbar { flex-direction: row; left: auto; right: 8px; bottom: calc(var(--gaveta) + 12px); padding: 6px; gap: 6px; }
     #annotateDragHandle { display: none; }
     #annotateToolbar:not(.aberta) .anot-extra { display: none; }
     .annotate-btn { width: 44px; height: 44px; }

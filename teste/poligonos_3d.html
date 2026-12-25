@@ -23,6 +23,10 @@
     --ink-soft: #a9b7d1;
     --header-h: 100px;
     --drawer-h: 0px;
+    /* Área livre da cena entre os painéis (atualizadas pelo JS quando os painéis abrem/fecham). */
+    --free-left: 336px;
+    --free-right: 322px;
+    --banner-h: 36px;
     --font-ui: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     --font-title: 'Fraunces', Georgia, 'Times New Roman', serif;
     --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
@@ -57,8 +61,9 @@
      drawing mode back off. */
   #annotateCanvas.drawing-active { pointer-events: auto; z-index: 5; }
 
+  /* Barra da caneta: canto superior direito da ÁREA LIVRE da cena (nunca sobre os painéis). */
   #annotateToolbar {
-    position: fixed; bottom: 22px; right: 22px; z-index: 6;
+    position: fixed; top: calc(var(--header-h) + 12px); right: calc(var(--free-right) + 34px); z-index: 6;
     display: flex; flex-direction: column; align-items: center; gap: 8px;
     background: var(--panel-bg); backdrop-filter: blur(6px);
     border: 1px solid var(--line); border-radius: 16px; padding: 10px;
@@ -125,6 +130,18 @@
   }
   .tab-btn:hover { background: rgba(255,255,255,0.12); color: var(--cream); }
   .tab-btn.active { background: var(--red-strong); color: #fff; border-color: var(--red-strong); }
+  .tab-btn .tab-tag {
+    display: inline-block; margin-left: 5px; padding: 1px 5px; border-radius: 5px; vertical-align: 1px;
+    font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px;
+    background: rgba(255,199,44,0.16); color: var(--yellow);
+  }
+  .tab-btn.active .tab-tag { background: rgba(255,255,255,0.22); color: #fff; }
+  .em-tag {
+    margin-bottom: 16px; padding: 8px 12px; border-radius: 10px;
+    font-size: 12px; font-weight: 800; line-height: 1.45;
+    background: rgba(255,199,44,0.12); border: 1px solid rgba(255,199,44,0.4); color: var(--yellow);
+  }
+  .group.is-disabled .row, .group.is-disabled .btn-row, .group.is-disabled .auto-row { opacity: 0.4; }
 
   .hint {
     pointer-events: auto;
@@ -138,7 +155,8 @@
   /* ---------- Fixed shape-name banner (does not move with the 3D figure) ---------- */
   #shapeNameBanner {
     position: fixed;
-    left: 50%;
+    /* centrado na área livre entre os painéis, sem alcançar a barra da caneta */
+    left: calc(var(--free-left) + (100vw - var(--free-left) - var(--free-right)) / 2);
     top: calc(var(--header-h) + 6px);
     transform: translateX(-50%);
     z-index: 4;
@@ -153,7 +171,7 @@
     pointer-events: none;
     white-space: normal;
     text-align: center;
-    max-width: min(620px, 82vw);
+    max-width: max(200px, min(620px, calc(100vw - var(--free-left) - var(--free-right) - 210px)));
     line-height: 1.3;
     transition: opacity 0.15s, top 0.15s;
   }
@@ -163,15 +181,17 @@
     #shapeNameBanner { font-size: 14px; padding: 6px 14px; max-width: 88vw; }
   }
 
+  /* O painel começa ABAIXO do cabeçalho e rola dentro de si: nada fixo fica por cima dos controles. */
   #controls {
-    position: fixed; top: 0; left: 0; bottom: 0;
+    position: fixed; top: var(--header-h); left: 0; bottom: 0;
     width: 336px; z-index: 4;
     background: var(--panel-bg);
     backdrop-filter: blur(6px);
     border-right: 1px solid var(--line);
-    padding: calc(var(--header-h) + 18px) 22px 22px 22px;
+    padding: 18px 22px 22px 22px;
     overflow-y: auto;
-    transition: transform 0.28s ease, padding-top 0.15s;
+    overscroll-behavior: contain;
+    transition: transform 0.28s ease;
   }
   #controls.panel-collapsed { transform: translateX(-100%); }
   #controls::-webkit-scrollbar { width: 6px; }
@@ -356,13 +376,13 @@
   .desc-box b { color: var(--cream); }
 
   #legend {
-    position: fixed; bottom: 22px; left: 358px; z-index: 4;
-    display:flex; gap: 14px; flex-wrap: wrap; max-width: calc(100% - 700px);
+    position: fixed; bottom: 22px; left: calc(var(--free-left) + 22px); z-index: 4;
+    display:flex; gap: 14px; flex-wrap: wrap; max-width: calc(100vw - var(--free-left) - var(--free-right) - 44px);
     background: var(--panel-bg); border: 1px solid var(--line); border-radius: 999px;
     padding: 10px 20px; backdrop-filter: blur(6px);
   }
   #volumeLegend {
-    position: fixed; bottom: 22px; left: 358px; z-index: 4;
+    position: fixed; bottom: 22px; left: calc(var(--free-left) + 22px); z-index: 4;
     display:flex; gap: 14px;
     background: var(--panel-bg); border: 1px solid var(--line); border-radius: 999px;
     padding: 10px 20px; backdrop-filter: blur(6px);
@@ -404,10 +424,17 @@
     /* A cena ocupa só a área livre entre o cabeçalho e a gaveta: nada a cobre. */
     #scene-container { top: var(--header-h); bottom: var(--drawer-h); }
 
+    /* Gaveta: a faixa de 60 px do topo é do botão "Recolher controles"; o conteúdo rola numa
+       área própria ABAIXO dela (nunca passa por baixo do botão fixo). */
     #controls {
       top: auto; bottom: 0; left: 0; right: 0; width: 100%; height: var(--drawer-h);
       border-right: none; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0;
-      padding: 60px 16px 24px 16px; transition: height 0.22s ease;
+      padding: 60px 0 0 0; transition: height 0.22s ease;
+      overflow: hidden; display: flex; flex-direction: column;
+    }
+    #controlsScroll {
+      flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch; padding: 6px 16px 24px 16px;
     }
     #controls.panel-collapsed { transform: none; overflow: hidden; }
     #controlsToggle, #controlsToggle.panel-collapsed {
@@ -417,9 +444,10 @@
       transition: bottom 0.22s ease;
     }
 
+    /* "Dados" abre abaixo do nome da figura e termina acima da barra da caneta (sem encostar). */
     #stats {
-      top: calc(var(--header-h) + 58px); bottom: auto; right: 8px; left: 8px; width: auto;
-      max-height: calc(100% - var(--header-h) - var(--drawer-h) - 70px);
+      top: calc(var(--header-h) + 14px + max(46px, var(--banner-h))); bottom: auto; right: 8px; left: 8px; width: auto;
+      max-height: calc(100% - var(--header-h) - var(--drawer-h) - 14px - max(46px, var(--banner-h)) - 78px);
     }
     #stats.panel-collapsed { transform: none; opacity: 0; pointer-events: none; }
     #statsToggle, #statsToggle.panel-collapsed {
@@ -431,7 +459,7 @@
     #shapeNameBanner { max-width: calc(100vw - 130px); left: calc(50% + 30px); }
 
     #annotateToolbar {
-      flex-direction: row; right: 8px; bottom: calc(var(--drawer-h) + 8px); padding: 4px 6px; gap: 4px; border-radius: 12px;
+      flex-direction: row; top: auto; right: 8px; bottom: calc(var(--drawer-h) + 12px); padding: 4px 6px; gap: 4px; border-radius: 12px;
     }
     #annotateDragHandle { width: 14px; height: 36px; flex-direction: column; margin: 0; }
     #annotateToolbar:not(.pen-on) .annotate-swatches { display: none; }
@@ -479,13 +507,14 @@
     <button class="tab-btn" data-tab="volume">Volume</button>
     <button class="tab-btn" data-tab="pitagoras">Pitágoras</button>
     <button class="tab-btn" data-tab="relacoes">Relações Métricas</button>
-    <button class="tab-btn" data-tab="trigonometria">Trigonometria</button>
+    <button class="tab-btn" data-tab="trigonometria" title="Trigonometria — Aprofundamento (Ensino Médio)" aria-label="Trigonometria — Aprofundamento (Ensino Médio)">Trigonometria <span class="tab-tag" aria-hidden="true">EM</span></button>
   </div>
-  <div class="hint" id="hintText"><span class="dot"></span> Arraste um vértice: muda a forma · arraste a figura: move no espaço · arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom</div>
+  <div class="hint" id="hintText"><span class="dot"></span> <span id="hintMsg">Arraste um vértice: muda a forma · arraste a figura: move no espaço · arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom</span></div>
 </div>
 
 <button id="controlsToggle" class="panel-toggle" title="Recolher controles" aria-label="Recolher controles" aria-controls="controls" aria-expanded="true">‹</button>
 <div id="controls">
+<div id="controlsScroll">
 
   <!-- ===================== PARÂMETROS — POLÍGONOS ===================== -->
   <div class="tabpanel" data-tab="poligonos">
@@ -505,15 +534,15 @@
       <div class="group-title"><span class="num">1</span> Comprimento dos lados</div>
       <div class="row">
         <div class="row-label">Lado AB <span class="val" id="triAbVal">3,0</span></div>
-        <input type="range" id="triAbSlider" min="0.5" max="6" value="3" step="0.1">
+        <input type="range" id="triAbSlider" min="0.5" max="10" value="3" step="0.1">
       </div>
       <div class="row">
         <div class="row-label">Lado BC <span class="val" id="triBcVal">4,0</span></div>
-        <input type="range" id="triBcSlider" min="0.5" max="6" value="4" step="0.1">
+        <input type="range" id="triBcSlider" min="0.5" max="10" value="4" step="0.1">
       </div>
       <div class="row">
         <div class="row-label">Lado CA <span class="val" id="triCaVal">5,0</span></div>
-        <input type="range" id="triCaSlider" min="0.5" max="6" value="5" step="0.1">
+        <input type="range" id="triCaSlider" min="0.5" max="10" value="5" step="0.1">
       </div>
     </div>
   </div>
@@ -957,6 +986,7 @@
 
   <!-- ===================== PARÂMETROS — TRIGONOMETRIA ===================== -->
   <div class="tabpanel hidden" data-tab="trigonometria">
+    <div class="em-tag" role="note">Aprofundamento (Ensino Médio) — a trigonometria não faz parte da BNCC do 6º ao 9º ano.</div>
     <div class="group">
       <div class="group-title"><span class="num">1</span> Tópico</div>
       <div class="type-grid">
@@ -1069,7 +1099,7 @@
     </div>
   </div>
 
-  <div class="group">
+  <div class="group" id="rotGroup">
     <div class="group-title"><span class="num">•</span> Rotação</div>
     <div class="auto-row">
       <span style="font-size:13px; font-weight:700;">Rotação automática</span>
@@ -1077,7 +1107,7 @@
     </div>
     <div class="auto-row">
       <span style="font-size:13px; font-weight:700;">Flutuação (animação)</span>
-      <label class="switch"><input type="checkbox" id="toggleFloat" checked><span class="slider-toggle"></span></label>
+      <label class="switch"><input type="checkbox" id="toggleFloat"><span class="slider-toggle"></span></label>
     </div>
     <div class="row">
       <div class="row-label">Ângulo (eixo Y) <span class="val" id="rotVal">0°</span></div>
@@ -1089,8 +1119,9 @@
     </div>
   </div>
 
-  <div class="group">
+  <div class="group" id="tiltGroup">
     <div class="group-title"><span class="num">•</span> Inclinação (deitado ↔ em pé)</div>
+    <div class="desc-box hidden" id="circleViewNote" role="note">No círculo trigonométrico a figura fica sempre de frente: 0° à direita, 90° em cima, 180° à esquerda e 270° embaixo. Por isso a rotação e a inclinação ficam desligadas nesta opção.</div>
     <div class="row">
       <div class="row-label">Inclinação <span class="val" id="tiltVal">0°</span></div>
       <input type="range" id="tiltSlider" min="-90" max="90" value="0" step="1">
@@ -1129,6 +1160,7 @@
     <button class="ctrl-btn reset" id="resetAll" style="width:100%;">↺ Resetar todas as transformações</button>
   </div>
 
+</div><!-- /controlsScroll -->
 </div>
 
 <!-- ===================== STATS — POLÍGONOS ===================== -->

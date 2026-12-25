@@ -157,16 +157,30 @@
     frameOn(defaultFramingCenter(), defaultFramingRadius(), false);
   }
 
+  let lastSize = { w: 0, h: 0 };
   function onResize() {
     const { w, h } = containerSize();
+    lastSize = { w, h };
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
     applyFraming(true); // mesma direção de olhar, distância ajustada à nova proporção
   }
-  if (window.ResizeObserver) new ResizeObserver(onResize).observe(container);
-  window.addEventListener('resize', onResize);
-  window.addEventListener('orientationchange', () => setTimeout(onResize, 250));
+  // O ResizeObserver só agenda: o redimensionamento roda no próximo quadro e só se o tamanho mudou
+  // de fato. Mudar tamanhos dentro do próprio callback gerava, no Chrome, o aviso "ResizeObserver
+  // loop completed with undelivered notifications".
+  let resizeRaf = 0;
+  function queueResize() {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      const { w, h } = containerSize();
+      if (w !== lastSize.w || h !== lastSize.h) onResize();
+    });
+  }
+  if (window.ResizeObserver) new ResizeObserver(queueResize).observe(container);
+  window.addEventListener('resize', queueResize);
+  window.addEventListener('orientationchange', () => setTimeout(queueResize, 250));
 
   // ---------------- Text sprite helper (texturas guardadas em cache por texto + estilo) ----------------
   const labelTexCache = new Map();
@@ -998,7 +1012,27 @@
   }
 
   function solvePieces(pieces) {
-    pieces.forEach(p => { p.current = { x: p.target.x, y: p.target.y, z: p.target.z }; p.w = p.target.w; p.d = p.target.d; p.placed = true; });
+    // Peças empilháveis: as que já estão no lugar mantêm a ordem; as outras entram por cima.
+    pieces.forEach(p => { if (p.stack && !p.placed) p.placedSeq = ++placedSeqCounter; });
+    pieces.forEach(p => { p.placed = true; });
+    restackPieces(pieces);
+    pieces.forEach(p => { p.current = { x: p.target.x, y: p.target.y, z: p.target.z }; p.w = p.target.w; p.d = p.target.d; });
+  }
+
+  // Peças "empilháveis" (mesma base, uma sobre a outra, como as 2 camadas de (a+b)(a−b)²): a ordem
+  // das camadas é a ordem em que o aluno as encaixa — qualquer uma pode ir embaixo, e a caixa
+  // continua (a−b) × (a−b) × (a+b). As que faltam aparecem como contorno logo acima.
+  let placedSeqCounter = 0;
+  function restackPieces(pieces) {
+    const st = pieces.filter(p => p.stack);
+    if (!st.length) return;
+    const placed = st.filter(p => p.placed).sort((p, q) => p.placedSeq - q.placedSeq);
+    const free = st.filter(p => !p.placed).sort((p, q) => p.stackIdx - q.stackIdx);
+    let y = 0;
+    placed.concat(free).forEach(p => {
+      p.target.y = y + p.h / 2; y += p.h;
+      if (p.placed) p.current.y = p.target.y;
+    });
   }
 
   function countPlaced(pieces) { return pieces.filter(p => p.placed).length; }
@@ -1008,20 +1042,61 @@
     return (Math.abs(piece.w - tgt.w) < 1e-6 && Math.abs(piece.d - tgt.d) < 1e-6) ||
            (Math.abs(piece.w - tgt.d) < 1e-6 && Math.abs(piece.d - tgt.w) < 1e-6);
   }
-  // Encaixa a peça no alvo livre mais próximo entre os equivalentes (mesmo rótulo e medidas).
-  function trySnapPiece(pieces, piece) {
-    let best = null, bestDist = Infinity;
+  // Alvo livre onde a peça encaixa (entre os equivalentes: mesmo rótulo e medidas), ou null.
+  // Encaixa se (1) o centro da peça está a até PUZZLE_SNAP_TOL do centro do alvo (no chão), ou,
+  // quando há o raio do ponteiro (ray), se (2) o dedo/mouse está sobre o contorno do alvo: na base
+  // ou no topo dele, ou atravessando a caixa do alvo. O caso (2) resolve as peças altas dos
+  // produtos cúbicos: quem arrasta pelo topo de uma peça de altura 3 mira o contorno com o
+  // ponteiro, e o pé da peça fica longe do contorno por causa da perspectiva.
+  const PUZZLE_AIM_MARGIN = 0.3;
+  let puzzleSnapHint = null; // { target, y }: onde a peça arrastada encaixaria agora
+  let puzzleDragRay = null;  // último raio do ponteiro durante o arraste de uma peça
+  let pieceNote = null;      // aviso curto no letreiro (ex.: peça de base quadrada girada)
+  const _snapPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), _snapPt = new THREE.Vector3();
+  const _snapBox = new THREE.Box3(), _snapC = new THREE.Vector3();
+  function findSnapTarget(pieces, piece, ray) {
+    let best = null, bestScore = Infinity;
     pieces.forEach(o => {
       if (o.label !== piece.label || (o !== piece && o.placed) || !sameShape(piece, o.target, o.h)) return;
-      const dx = piece.current.x - o.target.x, dz = piece.current.z - o.target.z;
-      const dist = Math.sqrt(dx * dx + dz * dz);
-      if (dist < bestDist) { bestDist = dist; best = o; }
+      const t = o.target, m = PUZZLE_AIM_MARGIN;
+      let score = Math.hypot(piece.current.x - t.x, piece.current.z - t.z);
+      let ok = score <= PUZZLE_SNAP_TOL;
+      if (ray) {
+        // Alturas onde o contorno pode estar: a do alvo e, numa pilha, a próxima camada livre
+        // (assim qualquer peça da pilha pode ir embaixo).
+        const ys = [t.y];
+        if (o.stack) {
+          const base = pieces.filter(q => q.stack === o.stack && q.placed && q !== piece).reduce((acc, q) => acc + q.h, 0);
+          ys.push(base + o.h / 2);
+        }
+        ys.forEach(ty => {
+          [ty - o.h / 2, ty + o.h / 2].forEach(py => {
+            _snapPlane.constant = -py;
+            if (!ray.intersectPlane(_snapPlane, _snapPt)) return;
+            if (Math.abs(_snapPt.x - t.x) <= t.w / 2 + m && Math.abs(_snapPt.z - t.z) <= t.d / 2 + m) {
+              ok = true; score = Math.min(score, Math.hypot(_snapPt.x - t.x, _snapPt.z - t.z));
+            }
+          });
+          _snapC.set(t.x, ty, t.z);
+          _snapBox.min.set(t.x - t.w / 2 - m, ty - o.h / 2 - m, t.z - t.d / 2 - m);
+          _snapBox.max.set(t.x + t.w / 2 + m, ty + o.h / 2 + m, t.z + t.d / 2 + m);
+          if (ray.intersectsBox(_snapBox)) { ok = true; score = Math.min(score, ray.distanceToPoint(_snapC)); }
+        });
+      }
+      if (ok && score < bestScore) { bestScore = score; best = o; }
     });
-    if (!best || bestDist > PUZZLE_SNAP_TOL) return false;
+    return best;
+  }
+  // Encaixa a peça no alvo livre mais próximo entre os equivalentes (mesmo rótulo e medidas).
+  function trySnapPiece(pieces, piece, ray) {
+    const best = findSnapTarget(pieces, piece, ray);
+    if (!best) return false;
     if (best !== piece) { const t = piece.target; piece.target = best.target; best.target = t; }
+    if (!piece.placed) piece.placedSeq = ++placedSeqCounter;
+    piece.placed = true;
+    restackPieces(pieces);
     piece.current = { x: piece.target.x, y: piece.target.y, z: piece.target.z };
     piece.w = piece.target.w; piece.d = piece.target.d;
-    piece.placed = true;
     return true;
   }
 
@@ -1032,15 +1107,34 @@
     // elevated height would visually sit somewhere the piece could never actually be dragged to,
     // which made aiming for it impossible. The flat tile puzzles don't have this problem (their
     // pieces barely lift off the floor at all), so their ghosts stay as full outlines.
+    // Alvos no alto (a camada de cima de um sólido) ganham também o contorno inteiro na altura
+    // certa: dá para mirar nele com o dedo/mouse (findSnapTarget aceita o ponteiro sobre o
+    // contorno). Durante o arraste, o contorno onde a peça vai encaixar fica verde e mais forte.
+    puzzleSpinGroups = [];
     pieces.forEach(piece => {
       if (piece.placed) return;
       const t = piece.target;
+      if (puzzleSnapHint && t === puzzleSnapHint.target) {
+        const hy = puzzleSnapHint.y;
+        const hl = new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(t.w + 0.04, piece.h + 0.04, t.d + 0.04)),
+          new THREE.LineBasicMaterial({ color: 0x3ecf8e })
+        );
+        hl.position.set(t.x, hy, t.z);
+        group.add(hl);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(t.w, 0.05, t.d),
+          new THREE.MeshBasicMaterial({ color: 0x3ecf8e, transparent: true, opacity: 0.35 }));
+        foot.position.set(t.x, Math.max(0.03, hy - piece.h / 2 + 0.03), t.z);
+        group.add(foot);
+        return;
+      }
       if (flatten3DGhosts) {
+        const base = t.y - piece.h / 2;
         const outline = new THREE.LineSegments(
-          new THREE.EdgesGeometry(new THREE.BoxGeometry(t.w, 0.06, t.d)),
+          new THREE.EdgesGeometry(base > 0.01 ? new THREE.BoxGeometry(t.w, piece.h, t.d) : new THREE.BoxGeometry(t.w, 0.06, t.d)),
           new THREE.LineBasicMaterial({ color: piece.color, transparent: true, opacity: 0.55 })
         );
-        outline.position.set(t.x, 0.03, t.z);
+        outline.position.set(t.x, base > 0.01 ? t.y : 0.03, t.z);
         group.add(outline);
       } else {
         const outline = new THREE.LineSegments(
@@ -1056,15 +1150,18 @@
       const mat = piece.negativo
         ? stdMat(piece.color, { roughness: 1, metalness: 0, transparent: true, opacity: 0.88 })
         : stdMat(piece.color, { roughness: 1, metalness: 0 });
+      // Bloco + arestas num grupo próprio: o toque duplo o faz girar 90° numa animação curta.
+      const pg = new THREE.Group();
+      pg.position.set(piece.current.x, piece.current.y, piece.current.z);
+      group.add(pg);
       const box = new THREE.Mesh(new THREE.BoxGeometry(piece.w, piece.h, piece.d), mat);
-      box.position.set(piece.current.x, piece.current.y, piece.current.z);
-      group.add(box);
+      pg.add(box);
       const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry),
         new THREE.LineBasicMaterial({ color: piece.placed ? 0x3ecf8e : (piece.negativo ? 0xffd0cc : 0x0a1c3a), transparent: !piece.placed, opacity: piece.placed ? 1 : 0.5 }));
-      edges.position.copy(box.position);
-      group.add(edges);
+      pg.add(edges);
+      if (piece.spinStart !== undefined) { pg.rotation.y = spinAngle(piece, performance.now()); puzzleSpinGroups.push({ pg, piece }); }
       const hit = new THREE.Mesh(new THREE.BoxGeometry(piece.w + pad, piece.h + pad, piece.d + pad), HIT_MAT);
-      hit.position.copy(box.position);
+      hit.position.copy(pg.position);
       hit.userData.isPuzzlePiece = true;
       hit.userData.puzzleKind = puzzleKind;
       hit.userData.pieceId = piece.id;
@@ -1077,9 +1174,31 @@
       const lbl = makeTextSprite(piece.label, piece.negativo
         ? { color: '#ffffff', bg: 'rgba(160,30,24,0.95)', fontSize: 38, bold: true, scale: 0.5 }
         : { color: '#0a1c3a', bg: 'rgba(253,249,241,0.95)', fontSize: 38, bold: true, scale: 0.5 });
-      lbl.position.set(box.position.x, box.position.y + piece.h / 2 + 0.05, box.position.z);
+      lbl.position.set(pg.position.x, pg.position.y + piece.h / 2 + 0.05, pg.position.z);
       group.add(lbl);
     });
+  }
+
+  // Giro animado do toque duplo: de 90° até 0° em PIECE_SPIN_MS (a peça já está com largura e
+  // profundidade trocadas; a animação mostra a volta). spinStart < 0: começa no próximo quadro.
+  const PIECE_SPIN_MS = 360;
+  let puzzleSpinGroups = [];
+  function spinAngle(piece, now) {
+    if (piece.spinStart === undefined) return 0;
+    if (piece.spinStart < 0) return Math.PI / 2;
+    const t = Math.min(1, (now - piece.spinStart) / PIECE_SPIN_MS);
+    return Math.PI / 2 * Math.pow(1 - t, 3);
+  }
+  // Avança a animação; devolve true enquanto alguma peça ainda gira.
+  function stepPieceSpins(now) {
+    puzzleSpinGroups = puzzleSpinGroups.filter(({ pg, piece }) => {
+      if (piece.spinStart === undefined) { pg.rotation.y = 0; return false; }
+      if (piece.spinStart < 0) piece.spinStart = now;
+      if (now - piece.spinStart >= PIECE_SPIN_MS) { pg.rotation.y = 0; delete piece.spinStart; return false; }
+      pg.rotation.y = spinAngle(piece, now);
+      return true;
+    });
+    return puzzleSpinGroups.length > 0;
   }
 
   // Contorno amarelo de um retângulo no chão + rótulos dos lados (ex.: "x + 2" e "x − 3").
@@ -1233,7 +1352,7 @@
     }
     if (fresh) frameCurrentPuzzle(pieces);
 
-    updateShapeNameBanner(`Arraste as peças: ${tri} = ${fat}`);
+    updateShapeNameBanner(pieceNote && pieceNote.kind === 'fatoracao' ? pieceNote.text : `Arraste as peças: ${tri} = ${fat}`);
     return group;
   }
 
@@ -1400,13 +1519,14 @@
   }
 
   // (a+b)(a−b)² — o sólido é EXATAMENTE (a−b) × (a−b) × (a+b): base quadrada (a−b)², altura a+b,
-  // em 2 camadas: a(a−b)² embaixo e b(a−b)² em cima. Tudo entra na soma, sem sobra:
+  // em 2 camadas: a(a−b)² e b(a−b)² (qualquer uma pode ir embaixo: as peças são "empilháveis",
+  // veja restackPieces). Tudo entra na soma, sem sobra:
   // a(a−b)² + b(a−b)² = (a+b)(a−b)² = a³ − a²b − ab² + b³.
   function genSQD(a, b) {
     const d = a - b;
     const pieces = [
-      makePuzzlePiece('sqd0', d, a, d, COL_A2, 'a(a−b)²', { x: d / 2, y: a / 2, z: d / 2 }),
-      makePuzzlePiece('sqd1', d, b, d, COL_AB, 'b(a−b)²', { x: d / 2, y: a + b / 2, z: d / 2 })
+      makePuzzlePiece('sqd0', d, a, d, COL_A2, 'a(a−b)²', { x: d / 2, y: a / 2, z: d / 2 }, { stack: 'sqd', stackIdx: 0 }),
+      makePuzzlePiece('sqd1', d, b, d, COL_AB, 'b(a−b)²', { x: d / 2, y: a + b / 2, z: d / 2 }, { stack: 'sqd', stackIdx: 1 })
     ];
     scatterPieces(pieces);
     return pieces;
@@ -1494,7 +1614,8 @@
       if (mode === 'sxd') addResultOutline(group, 0, (a + b) * S, 0, (a - b) * S, 0.52, 'a + b', 'a − b');
     }
     if (fresh) frameCurrentPuzzle(pieces, refBox);
-    updateShapeNameBanner(`Arraste as ${pieces.length} peças: ${def.expr}` + (mode === 'sxd' ? ' = a² − b²' : ''));
+    updateShapeNameBanner(pieceNote && pieceNote.kind === 'notavel' ? pieceNote.text
+      : `Arraste as ${pieces.length} peças: ${def.expr}` + (mode === 'sxd' ? ' = a² − b²' : ''));
     return group;
   }
 
@@ -2499,6 +2620,7 @@
     btn.addEventListener('click', () => {
       state.expr.notaveis.mode = btn.dataset.type;
       document.querySelectorAll('.notavel-type-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+      updateHint();
       scheduleReframe();
     });
   });
@@ -2536,6 +2658,7 @@
       document.getElementById('propParamsInversa').classList.toggle('hidden', btn.dataset.type !== 'inversa');
       document.getElementById('propStatsDireta').classList.toggle('hidden', btn.dataset.type !== 'direta');
       document.getElementById('propStatsInversa').classList.toggle('hidden', btn.dataset.type !== 'inversa');
+      updateHint();
       scheduleReframe();
     });
   });
@@ -2585,16 +2708,27 @@
     expr: {
       valor: 'Ajuste os coeficientes e o valor de x · arraste o vazio: gira a câmera ao redor',
       fatoracao: 'Arraste cada peça até o contorno dela · toque duas vezes numa peça para girá-la · arraste o vazio: gira a câmera',
-      notaveis: 'Arraste cada peça até o contorno dela · toque duas vezes numa peça para girá-la · arraste o vazio: gira a câmera'
+      notaveis: {
+        '2d': 'Arraste cada peça até o contorno dela · toque duas vezes numa peça para girá-la · arraste o vazio: gira a câmera',
+        '3d': 'Arraste cada bloco até o contorno dele (leve o dedo ou o mouse até o contorno; o de cima é a camada de cima) · toque duas vezes num bloco para girá-lo · arraste o vazio: gira a câmera',
+        sqd: 'Empilhe os 2 blocos no contorno: leve o dedo ou o mouse até ele (qualquer bloco pode ir embaixo) · arraste o vazio: gira a câmera'
+      }
     },
     prop: {
       direta: 'Arraste o sol no céu · arraste o topo de uma construção para mudar a altura · arraste o vazio: gira a câmera',
       inversa: 'Escolha 1 a 6 torneiras no painel, ou toque numa torneira da cena · arraste o vazio: gira a câmera'
     }
   };
-  function updateHint() {
+  // A dica do topo acompanha a aba E o sub-modo (Direta/Inversa, Valor/Fatoração/Notáveis e o
+  // tipo de produto notável): chamada em toda troca de aba ou de sub-modo.
+  function hintFor() {
     let h = HINTS[state.mode];
     if (typeof h === 'object') h = h[state.mode === 'expr' ? state.expr.mode : state.prop.mode];
+    if (typeof h === 'object') { const nm = state.expr.notaveis.mode; h = h[nm] || h[NOTAVEL_DEFS[nm].kind]; }
+    return h;
+  }
+  function updateHint() {
+    const h = hintFor();
     document.getElementById('hintText').innerHTML = '<span class="dot"></span> ' + h;
     document.getElementById('hintMobile').textContent = h;
   }
@@ -2639,6 +2773,7 @@
   function setControlsCollapsed(collapsed) {
     controlsPanel.classList.toggle('panel-collapsed', collapsed);
     controlsToggle.classList.toggle('panel-collapsed', collapsed);
+    document.body.classList.toggle('ctrl-collapsed', collapsed); // a barra da caneta acompanha (CSS --ctrl-cur)
     controlsToggle.textContent = collapsed ? '›' : '‹';
     controlsToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     controlsToggle.setAttribute('aria-label', collapsed ? 'Mostrar o painel de controles' : 'Recolher o painel de controles');
@@ -2744,7 +2879,9 @@
 
   renderer.domElement.addEventListener('pointerdown', (e) => {
     if (e.button !== undefined && e.button !== 0) return;
-    if (pendingRebuild) flushRebuild();
+    // Reconstrução pendente: refaz agora e atualiza as matrizes (o pick usa a posição no mundo,
+    // que só é recalculada no próximo desenho).
+    if (pendingRebuild) { flushRebuild(); scene.updateMatrixWorld(); }
     const pick = pickAt(e);
     if (!pick) return;
     const obj = pick.object;
@@ -2798,9 +2935,16 @@
       const piece = pieces && pieces.find(p => p.id === obj.userData.pieceId);
       if (!piece) { controls.enabled = true; return; }
       const now = performance.now();
+      pieceNote = null;
       if (lastPieceTap && lastPieceTap.id === piece.id && now - lastPieceTap.t < 380 && !piece.placed) {
-        // Toque duplo: gira a peça 90° (troca largura e profundidade).
+        // Toque duplo: gira a peça 90° (troca largura e profundidade), com uma animação curta.
+        // Peça de base quadrada (ex.: (a−b) × (a−b)) girada fica igual: a animação mostra o giro
+        // e o letreiro explica que ela encaixa como está.
         const t = piece.w; piece.w = piece.d; piece.d = t;
+        piece.spinStart = -1;
+        if (Math.abs(piece.w - piece.d) < 1e-6) {
+          pieceNote = { kind: obj.userData.puzzleKind, text: `${piece.label}: a base é quadrada, então girada ela fica igual — encaixa em qualquer posição.` };
+        }
         lastPieceTap = null;
         controls.enabled = true;
         scheduleRebuild();
@@ -2927,8 +3071,14 @@
       piece.current.x = dragHitPoint.x + dragOffset.x;
       piece.current.z = dragHitPoint.z + dragOffset.z;
       piece.current.y = piece.h / 2;
-      piece.placed = false;
+      if (piece.placed) { piece.placed = false; restackPieces(pieces); }
       lastPieceTap = null;
+      puzzleDragRay = raycaster.ray.clone();
+      const hint = findSnapTarget(pieces, piece, puzzleDragRay);
+      // Onde a peça vai ficar se soltar agora (numa pilha: na próxima camada livre).
+      puzzleSnapHint = hint ? { target: hint.target, y: piece.stack
+        ? pieces.filter(q => q.stack === piece.stack && q.placed).reduce((acc, q) => acc + q.h, 0) + piece.h / 2
+        : hint.target.y } : null;
       scheduleRebuild();
     } else if (dragMode === 'objHeight') {
       const st = state.prop.direta;
@@ -2966,10 +3116,11 @@
       const pieces = getPiecesForPuzzle(dragPuzzleKind);
       const piece = pieces && pieces.find(p => p.id === dragPieceId);
       if (piece) {
-        trySnapPiece(pieces, piece);
+        trySnapPiece(pieces, piece, puzzleDragRay);
         scheduleRebuild();
       }
     }
+    puzzleSnapHint = null; puzzleDragRay = null;
     dragMode = null; dragLineId = null; dragHandleIndex = -1; dragPointId = null; dragOtherRoot = null;
     dragPuzzleKind = null; dragPieceId = null; dragObjId = null;
     controls.enabled = true;
@@ -2987,7 +3138,7 @@
   function scheduleRebuild() { pendingRebuild = true; schedule(); }
   // Reconstrói e reenquadra a câmera na atividade (troca de aba/tipo).
   let reframePending = false;
-  function scheduleReframe() { reframePending = true; scheduleRebuild(); }
+  function scheduleReframe() { reframePending = true; pieceNote = null; scheduleRebuild(); }
   function flushRebuild() { if (pendingRebuild) { pendingRebuild = false; rebuild(); } }
 
   function frame(now) {
@@ -3006,6 +3157,7 @@
       if (anyChanged) { pendingRebuild = true; keep = true; }
     }
     flushRebuild();
+    if (puzzleSpinGroups.length) { if (stepPieceSpins(now)) keep = true; needsRender = true; }
     if (state.mode === 'prop' && state.prop.mode === 'inversa' && inversaAnim) {
       if (stepInversa(now)) keep = true;
       needsRender = true;
@@ -3109,6 +3261,14 @@
     annotateToolbar.style.top = Math.max(4, Math.min(e.clientY - toolbarDragOffset.y, maxTop)) + 'px';
   });
   function endToolbarDrag(e) { toolbarDragging = false; try { annotateDragHandle.releasePointerCapture(e.pointerId); } catch (err) {} }
+  // Ao trocar entre tela larga e estreita (girar o tablet, redimensionar), a barra volta ao lugar
+  // padrão daquele layout, em vez de ficar onde foi arrastada (podia cair em cima da gaveta).
+  function resetToolbarPosition() { ['left', 'top', 'right', 'bottom'].forEach(k => { annotateToolbar.style[k] = ''; }); }
+  if (window.matchMedia) {
+    const mqNarrow = window.matchMedia('(max-width: 900px)');
+    if (mqNarrow.addEventListener) mqNarrow.addEventListener('change', resetToolbarPosition);
+    else if (mqNarrow.addListener) mqNarrow.addListener(resetToolbarPosition);
+  }
   annotateDragHandle.addEventListener('pointerup', endToolbarDrag);
   annotateDragHandle.addEventListener('pointercancel', endToolbarDrag);
 
@@ -3158,10 +3318,23 @@
 
   // ---------------- Header height sync ----------------
   const topbarEl = document.querySelector('.topbar');
-  function syncHeaderHeight() { document.documentElement.style.setProperty('--header-h', topbarEl.offsetHeight + 'px'); }
+  // --header-h = altura real do cabeçalho (o painel esquerdo, os resultados e, no celular, a cena
+  // começam logo abaixo dele). Mesmo cuidado do ResizeObserver acima: agenda para o próximo
+  // quadro e só muda a variável se a altura mudou.
+  let lastHeaderH = -1, headerRaf = 0;
+  function syncHeaderHeight() {
+    const hh = Math.ceil(topbarEl.offsetHeight);
+    if (hh === lastHeaderH) return;
+    lastHeaderH = hh;
+    document.documentElement.style.setProperty('--header-h', hh + 'px');
+  }
+  function queueHeaderSync() {
+    if (headerRaf) return;
+    headerRaf = requestAnimationFrame(() => { headerRaf = 0; syncHeaderHeight(); });
+  }
   syncHeaderHeight();
-  if (window.ResizeObserver) new ResizeObserver(syncHeaderHeight).observe(topbarEl);
-  else window.addEventListener('resize', syncHeaderHeight);
+  if (window.ResizeObserver) new ResizeObserver(queueHeaderSync).observe(topbarEl);
+  window.addEventListener('resize', queueHeaderSync);
 
   // ---------------- Init ----------------
   syncLinePanelToSelection();

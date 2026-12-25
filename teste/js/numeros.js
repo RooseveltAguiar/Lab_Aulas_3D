@@ -86,7 +86,21 @@
     pedirRender();
   }
 
+  // Em tela larga, a pílula do topo fica centrada na faixa livre entre os painéis e nunca mais
+  // larga que ela (assim não cobre botões do painel de controles nem dos resultados).
+  const faixaLivre = { cx: -1, max: -1 };
+  function posicionarPilula() {
+    const W = window.innerWidth;
+    const ctrlAberto = !document.getElementById('controls').classList.contains('panel-collapsed');
+    const statsAberto = !document.getElementById('stats').classList.contains('panel-collapsed');
+    const x0 = ctrlAberto ? 362 : 26, x1 = W - (statsAberto ? 348 : 26);
+    const cx = Math.round((x0 + x1) / 2), max = Math.max(160, Math.round(x1 - x0 - 24));
+    if (cx !== faixaLivre.cx) { faixaLivre.cx = cx; document.body.style.setProperty('--pilula-cx', cx + 'px'); }
+    if (max !== faixaLivre.max) { faixaLivre.max = max; document.body.style.setProperty('--pilula-max', max + 'px'); }
+  }
+
   function aplicarProjecao() {
+    posicionarPilula();
     const r = regiaoLivre();
     renderer.setSize(r.W, r.H);
     camera.aspect = r.W / r.H;
@@ -267,6 +281,7 @@
       offset.y = e.clientY - rect.top;
       banner.style.left = rect.left + 'px';
       banner.style.top = rect.top + 'px';
+      banner.style.right = 'auto'; banner.style.margin = '0';
       banner.style.transform = 'none';
       banner.setPointerCapture(e.pointerId);
       e.preventDefault();
@@ -309,6 +324,7 @@
     revealed: false,
     travado: false,   // depois de "Verificar": só conta de novo quando a bolinha mudar de lugar
     respondida: false, // acerto já contado; esperando a próxima pergunta
+    moveu: false,      // o aluno já moveu a bolinha nesta pergunta (sem isso, "Verificar" não conta)
     score: { correct: 0, total: 0 },
     genToken: 0,
     view: { center: 0, halfWidth: 100 },
@@ -376,7 +392,8 @@
     if (mode === 'inteiros') {
       let v, tries = 0;
       do { v = Math.floor(Math.random() * (MAX_RANGE * 2 + 1)) - MAX_RANGE; tries++; }
-      while (state.recentLabels.includes(Lab.fmtE(v, 0)) && tries < 60);
+      while ((v === 0 || state.recentLabels.includes(Lab.fmtE(v, 0))) && tries < 60);
+      if (v === 0) v = 1; // o 0 não é sorteado: a bolinha já começa nele
       return alvoInteiro(v);
     }
     if (mode === 'racionais') {
@@ -605,7 +622,9 @@
     state.revealed = false;
     state.travado = false;
     state.respondida = false;
+    state.moveu = false;
     state.genToken++;
+    document.getElementById('retaVerificarBtn').disabled = false;
     resetView();
     document.getElementById('retaFeedbackMsg').classList.add('hidden');
     document.getElementById('retaFormulaBox').innerHTML = 'Arraste a bolinha amarela pela reta (ou use as setas ← →) até a posição pedida, depois toque em <b>Verificar</b>.';
@@ -1187,10 +1206,27 @@
   const DICAS = {
     reta: 'Zoom: botões + e −, pinça ou roda do mouse · arraste o vazio para deslizar a régua · arraste a bolinha (ou use as setas ← →)',
     mmcmdc: 'Arraste uma engrenagem (dedo ou mouse) para girar as engrenagens · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
+    mdc: 'Toque num divisor N para separar as torres em blocos de N · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
     fracoes: 'Escolha o numerador e o denominador de cada fração · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
+    fracSomar: 'Escolha as frações e os sinais · toque em "Próximo passo" para seguir a conta · arraste o vazio para girar a câmera',
+    fracMult: 'Escolha as frações e veja numerador × numerador e denominador × denominador · arraste o vazio para girar a câmera',
+    fracDiv: 'Arraste a Fração A e depois a Fração B (dedo ou mouse) para os espaços · arraste o vazio para girar a câmera',
     dinheiro: 'Digite os valores no painel · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
     balanca: 'Digite a equação e toque em "Próximo" para ver cada passo da resolução',
   };
+  // A dica do topo (e a da gaveta, no celular) segue a aba e o modo atuais.
+  function chaveDica() {
+    if (state.tab === 'mmcmdc') return state.mmcmdc.mode === 'mdc' ? 'mdc' : 'mmcmdc';
+    if (state.tab === 'fracoes' && state.fracoes.mode === 'operar') {
+      return { somar: 'fracSomar', multiplicar: 'fracMult', dividir: 'fracDiv' }[state.fracoes.opOperation] || 'fracoes';
+    }
+    return state.tab;
+  }
+  function atualizarDica() {
+    const dica = DICAS[chaveDica()];
+    document.getElementById('hintText').innerHTML = '<span class="dot"></span> ' + dica;
+    document.getElementById('hintGaveta').textContent = dica;
+  }
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       state.tab = btn.dataset.tab;
@@ -1198,8 +1234,7 @@
       document.querySelectorAll('.tabpanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
       document.querySelectorAll('.statspanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
       document.getElementById('topSubtitle').textContent = SUBTITULOS[state.tab];
-      document.getElementById('hintText').innerHTML = '<span class="dot"></span> ' + DICAS[state.tab];
-      document.getElementById('hintGaveta').textContent = DICAS[state.tab];
+      atualizarDica();
       // The reta tab uses its own pan/zoom, so OrbitControls stays off there; everywhere else,
       // dragging empty space can freely orbit.
       controls.enabled = state.tab !== 'reta';
@@ -1231,6 +1266,7 @@
       document.getElementById('mdcParams').classList.toggle('hidden', btn.dataset.mode !== 'mdc');
       document.getElementById('mmcStats').classList.toggle('hidden', btn.dataset.mode !== 'mmc');
       document.getElementById('mdcStats').classList.toggle('hidden', btn.dataset.mode !== 'mdc');
+      atualizarDica();
       // The Torres view auto-frames the camera to whatever heights/count it has — without
       // resetting here, that leftover framing "leaks" into the gear view when switching back,
       // since both modes share the same camera/controls instance.
@@ -1918,6 +1954,7 @@
     btn.addEventListener('click', () => {
       document.querySelectorAll('.frac-mode-btn').forEach(b => b.classList.toggle('active', b === btn));
       state.fracoes.mode = btn.dataset.mode;
+      atualizarDica();
       const isOperar = btn.dataset.mode === 'operar';
       document.getElementById('fracCountGroup').classList.toggle('hidden', isOperar);
       document.getElementById('fracOpGroup').classList.toggle('hidden', !isOperar);
@@ -1944,6 +1981,7 @@
     btn.addEventListener('click', () => {
       document.querySelectorAll('.frac-op-btn').forEach(b => b.classList.toggle('active', b === btn));
       state.fracoes.opOperation = btn.dataset.op;
+      atualizarDica();
       state.fracoes.stepIndex = 0;
       resetDivisao();
       document.getElementById('fracStepGroup').classList.toggle('hidden', btn.dataset.op !== 'somar');
@@ -2423,6 +2461,11 @@
   // bolinha muda de lugar; depois de um acerto, só na próxima pergunta.
   function verify() {
     if (state.respondida) return;
+    if (!state.moveu) {
+      // Pergunta nova: a bolinha ainda está onde começou (no 0); nada é contado.
+      showFeedback('info', 'Arraste a bolinha até o número antes de verificar.');
+      return;
+    }
     if (state.travado) {
       showFeedback('info', 'Mova a bolinha para outra posição antes de verificar de novo.');
       return;
@@ -2436,6 +2479,8 @@
       state.score.correct++; state.score.total++;
       showFeedback('correct', `✓ Isso mesmo! ${explanationFor(state.target)}`);
       document.getElementById('retaFormulaBox').innerHTML = explanationFor(state.target);
+      // Durante a passagem automática para a próxima pergunta o botão fica desligado.
+      document.getElementById('retaVerificarBtn').disabled = true;
       const myToken = ++state.genToken;
       setTimeout(() => { if (state.genToken === myToken) newQuestion(state.mode); }, 1900);
     } else {
@@ -2456,6 +2501,7 @@
   function marcadorMovido(valor) {
     state.markerValue = valor;
     if (!state.respondida) {
+      state.moveu = true;
       state.travado = false;
       state.lastResult = null;
     }
@@ -2785,13 +2831,16 @@
     controlsPanel.classList.toggle('panel-collapsed', collapsed);
     controlsToggle.classList.toggle('panel-collapsed', collapsed);
     document.body.classList.toggle('gaveta-fechada', collapsed && telaEstreita.matches);
+    document.body.classList.toggle('controles-recolhidos', collapsed);
     textosDosBotoesPainel();
+    medirTopo();
     aplicarProjecao();
   }
   function setStatsCollapsed(collapsed) {
     statsPanel.classList.toggle('panel-collapsed', collapsed);
     statsToggle.classList.toggle('panel-collapsed', collapsed);
     textosDosBotoesPainel();
+    medirTopo();
     aplicarProjecao();
   }
   controlsToggle.addEventListener('click', () => setControlsCollapsed(!controlsPanel.classList.contains('panel-collapsed')));
@@ -2805,10 +2854,16 @@
   if (telaEstreita.addEventListener) telaEstreita.addEventListener('change', aoMudarLargura);
   else if (telaEstreita.addListener) telaEstreita.addListener(aoMudarLargura);
 
-  // Altura real da barra do topo (ela quebra em duas linhas em algumas larguras).
+  // Altura real da barra do topo (ela quebra em duas linhas em algumas larguras): os painéis
+  // começam abaixo dela, para nada ficar por baixo do cabeçalho. No celular, mede também onde
+  // termina o botão "Resultados", para a pílula do topo começar depois dele.
   const topbar = document.querySelector('.topbar');
+  const medidasTopo = { h: -1, dir: -1 };
   function medirTopo() {
-    document.body.style.setProperty('--header-h', Math.ceil(topbar.getBoundingClientRect().height) + 'px');
+    const h = Math.ceil(topbar.getBoundingClientRect().height);
+    const dir = Math.ceil(statsToggle.getBoundingClientRect().right);
+    if (h !== medidasTopo.h) { medidasTopo.h = h; document.body.style.setProperty('--header-h', h + 'px'); }
+    if (dir !== medidasTopo.dir) { medidasTopo.dir = dir; document.body.style.setProperty('--botao-res-dir', dir + 'px'); }
   }
 
   // ---------------- Annotate toolbar (draw over the scene) ----------------
@@ -2857,6 +2912,16 @@
     annotateToolbar.style.top = (e.clientY - toolbarOffset.y) + 'px';
   });
   function endToolbarDrag(e) { toolbarDragging = false; try { annotateDragHandle.releasePointerCapture(e.pointerId); } catch (err) {} }
+  // Se o professor arrastou a barra e depois a janela encolheu, ela volta para dentro da tela.
+  function manterBarraNaTela() {
+    if (!annotateToolbar.style.left) return;
+    const r = annotateToolbar.getBoundingClientRect();
+    const x = Math.max(4, Math.min(r.left, window.innerWidth - r.width - 4));
+    const y = Math.max(4, Math.min(r.top, window.innerHeight - r.height - 4));
+    if (x !== r.left) annotateToolbar.style.left = x + 'px';
+    if (y !== r.top) annotateToolbar.style.top = y + 'px';
+  }
+  window.addEventListener('resize', manterBarraNaTela);
   annotateDragHandle.addEventListener('pointerup', endToolbarDrag);
   annotateDragHandle.addEventListener('pointercancel', endToolbarDrag);
 
@@ -2952,10 +3017,32 @@
   if (telaEstreita.matches) setStatsCollapsed(true);          // no celular os resultados começam fechados
   else if (window.innerWidth < 1200) setStatsCollapsed(true); // notebook pequeno: mais espaço para a figura
   textosDosBotoesPainel();
-  document.getElementById('hintGaveta').textContent = document.getElementById('hintText').textContent.trim();
+  atualizarDica();
   medirTopo();
   aplicarProjecao();
-  if (window.ResizeObserver) new ResizeObserver(() => aplicarProjecao()).observe(container);
+  // ResizeObserver: nada é redimensionado dentro do callback; a reação vai para o próximo quadro
+  // e só acontece se o tamanho mudou de fato (evita "ResizeObserver loop completed...").
+  if (window.ResizeObserver) {
+    let ultimaCena = container.clientWidth + 'x' + container.clientHeight;
+    let quadroCena = 0;
+    new ResizeObserver(() => {
+      if (quadroCena) return;
+      quadroCena = requestAnimationFrame(() => {
+        quadroCena = 0;
+        const agora = container.clientWidth + 'x' + container.clientHeight;
+        if (agora === ultimaCena) return;
+        ultimaCena = agora;
+        aplicarProjecao();
+      });
+    }).observe(container);
+    let quadroTopo = 0;
+    const roTopo = new ResizeObserver(() => {
+      if (quadroTopo) return;
+      quadroTopo = requestAnimationFrame(() => { quadroTopo = 0; medirTopo(); });
+    });
+    roTopo.observe(topbar);
+    roTopo.observe(statsToggle);
+  }
   window.addEventListener('resize', () => { medirTopo(); aplicarProjecao(); });
   window.addEventListener('orientationchange', () => setTimeout(() => { medirTopo(); aplicarProjecao(); resizeAnnotateCanvas(); }, 250));
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { cacheRotulos.forEach(v => { v.mat.map.dispose(); v.mat.dispose(); }); cacheRotulos.clear(); medirTopo(); rebuild(); });

@@ -206,6 +206,19 @@
   input.slider-typein:focus { border-color: var(--red); background: rgba(224,72,62,0.22); }
   @media (pointer: coarse) { input.slider-typein { font-size: 16px; padding: 6px 8px; width: 72px; } }
   input.slider-typein::-webkit-outer-spin-button, input.slider-typein::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  /* Fase 4b: a caixa aceita qualquer número; número que não serve fica marcado por borda tracejada,
+     texto sublinhado e o aviso com ⚠ logo abaixo (não só pela cor). */
+  @supports (field-sizing: content) { input.slider-typein { field-sizing: content; width: auto; min-width: 64px; max-width: 132px; } }
+  input.slider-typein.invalido {
+    border: 2px dashed #ff8a65; background: rgba(255,138,101,0.22); color: #ffd0c2;
+    text-decoration: underline wavy #ff8a65;
+  }
+  input.slider-typein.com-aviso { border: 2px dashed #ffc72c; color: #ffe08a; }
+  .campo-aviso {
+    margin-top: 6px; padding: 6px 8px; border-radius: 8px; font-size: 12px; font-weight: 700; line-height: 1.35;
+    color: #ffd0c2; background: rgba(255,138,101,0.14); border-left: 3px solid #ff8a65;
+  }
+  .campo-aviso.nota { color: var(--cream); background: rgba(79,195,247,0.12); border-left-color: #4fc3f7; font-weight: 600; }
 
   /* O trilho fica no pseudo-elemento; o input tem altura maior para ser fácil de pegar com o dedo. */
   input[type=range] {
@@ -483,7 +496,7 @@
     body.modo-aula #viewBar { bottom: calc(var(--drawer-cur) + var(--aula-barra-h) + 12px); }
   }
 </style>
-<link rel="stylesheet" href="css/aula.css?v=2026-12-fase2">
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase4b">
 </head>
 <body>
 
@@ -510,7 +523,7 @@
     <div>
       <h1>Laboratório de Álgebra 3D</h1>
       <div class="subtitle" id="topSubtitle">y = ax + b · retas no plano cartesiano · verificação de pontos</div>
-      <div class="credit">Roosevelt A. Aguiar <b>·</b> Coordenador Pedagógico</div>
+      <div class="credit">Prof. Roosevelt Aguiar</div>
     </div>
   </div>
   <div class="tabbar" role="group" aria-label="Atividades">
@@ -742,6 +755,10 @@
         <button type="button" class="ctrl-btn tap-count-btn" data-n="5" aria-pressed="false" aria-label="5 torneiras">5</button>
         <button type="button" class="ctrl-btn tap-count-btn" data-n="6" aria-pressed="false" aria-label="6 torneiras">6</button>
       </div>
+      <div class="row" style="margin-top:10px;">
+        <div class="row-label"><label for="propInversaXInput">Ou digite quantas torneiras (x)</label> <input type="text" inputmode="numeric" autocomplete="off" class="slider-typein" id="propInversaXInput" value="3" aria-describedby="propInversaXAviso"></div>
+        <div class="campo-aviso hidden" id="propInversaXAviso" role="status" aria-live="polite"></div>
+      </div>
       <div style="font-size:11px; color:var(--ink-soft); font-weight:700; margin: 10px 0 6px;">Ou toque (ou clique) numa torneira da cena para abrir/fechar só ela. Relógio da história: 1 minuto = 1 segundo na tela.</div>
       <button class="ctrl-btn" id="propSimularBtn" style="width:100%; margin-top:6px; background: rgba(255,90,54,0.15); border-color: rgba(255,90,54,0.5); color: #ff5a36;">🔄 Esvaziar e encher de novo</button>
     </div>
@@ -875,8 +892,8 @@
 
 <script src="vendor/three.r128.min.js?v=2026-12-fase1"></script>
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
-<script src="js/comum.js?v=2026-12-fase2"></script>
-<script src="js/aula.js?v=2026-12-fase2"></script>
-<script src="js/algebra.js?v=2026-12-fase2"></script>
+<script src="js/comum.js?v=2026-12-fase4b"></script>
+<script src="js/aula.js?v=2026-12-fase4b"></script>
+<script src="js/algebra.js?v=2026-12-fase4b"></script>
 </body>
 </html>

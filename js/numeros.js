@@ -466,6 +466,59 @@
     group.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: cor, transparent: true, opacity: opacidade })));
   }
 
+  // ---------------- Fase 4b: caixas com valor que não serve ----------------
+  // Borda tracejada + aria-invalid + aviso escrito (não só cor). O laboratório guarda o último valor
+  // válido: a figura nunca mostra um valor errado.
+  function marcar(inp, erro) {
+    if (!inp) return;
+    inp.classList.toggle('campo-invalido', !!erro);
+    inp.setAttribute('aria-invalid', erro ? 'true' : 'false');
+    inp.dataset.erro = erro || '';
+  }
+  // Aviso de um grupo de caixas: os erros das caixas marcadas; sem erro, a informação (se houver).
+  function mostrarAvisos(aviso, inputs, info) {
+    if (!aviso) return;
+    const erros = [...new Set(Array.from(inputs).map(i => i.dataset.erro).filter(Boolean))];
+    aviso.textContent = erros.length ? '⚠ ' + erros.join(' ') : (info || '');
+    aviso.classList.toggle('aviso-erro', erros.length > 0);
+  }
+  function marcarCampo(inp, aviso, erro, info) { marcar(inp, erro); mostrarAvisos(aviso, inp ? [inp] : [], info); }
+  // Texto no lugar da figura (valor acima do teto do desenho): linhas de rótulo empilhadas, a 1ª
+  // em destaque. Engrenagens (vista 2D de cima): as linhas descem em z; nas outras abas, em y.
+  const AVISO_PASSO = 0.95;
+  function estiloLinhaAviso(k) { return k === 0 ? { fontSize: 48, scale: 0.62 } : { fontSize: 34, scale: 0.44 }; }
+  function avisoNaCena(group, linhas, plano) {
+    linhas.forEach((t, k) => {
+      const e = estiloLinhaAviso(k);
+      const lbl = makeTextSprite(t, { color: k === 0 ? '#3a2900' : '#ffffff', bg: k === 0 ? 'rgba(255,217,61,0.97)' : 'rgba(22,58,114,0.94)', fontSize: e.fontSize, bold: true, scale: e.scale });
+      if (plano === 'cima') lbl.position.set(0, 0.3, k * AVISO_PASSO);
+      else lbl.position.set(0, 1.2 - k * AVISO_PASSO, 0.5);
+      group.add(lbl);
+    });
+  }
+  // Câmera (3D padrão e vista 2D) para o aviso inteiro caber na área livre.
+  function enquadrarAvisoNaCena(linhas, plano) {
+    const larg = Math.max(...linhas.map((t, k) => { const e = estiloLinhaAviso(k); return larguraRotuloMundo(t, e.fontSize, e.scale); }));
+    const alto = (linhas.length - 1) * AVISO_PASSO + 0.8;
+    const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const meiaX = larg / 2 + 0.8, meiaV = alto / 2 + 0.6;
+    const dist = Math.max(8, meiaX / (tan * REF_ASPECTO) * 1.1, meiaV / tan * 1.25);
+    if (plano === 'cima') {
+      const cz = (linhas.length - 1) * AVISO_PASSO / 2;
+      vista.caixaCima = { cx: 0, cz, meiaX, meiaZ: meiaV };
+      const dir = new THREE.Vector3(0, 6.5, 10.5).normalize();
+      posicionarCamera(dir.x * dist, 0.3 + dir.y * dist, cz + dir.z * dist, 0, 0.3, cz);
+    } else {
+      const cy = 1.2 - (linhas.length - 1) * AVISO_PASSO / 2;
+      posicionarCamera(0, cy + dist * 0.2, dist * 0.98, 0, cy, 0.5);
+    }
+  }
+  // Largura (unidades do mundo) que um rótulo de makeTextSprite terá: para dar espaço a números longos.
+  function larguraRotuloMundo(text, fontSize, scale) {
+    ctxMedida.font = 'bold ' + fontSize + 'px Manrope, sans-serif';
+    return (Math.ceil(ctxMedida.measureText(String(text)).width + 44) / Math.ceil(fontSize + 28)) * 0.012 * scale * 28;
+  }
+
   function updateShapeNameBanner(text) {
     const el = document.getElementById('shapeNameBanner');
     if (!text) { el.classList.add('hidden-banner'); return; }
@@ -536,10 +589,19 @@
 
   // ======== FUNÇÕES PURAS — início (testadas em node: revisao/testes-numeros) ========
   function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) { [a, b] = [b, a % b]; } return a || 1; }
-  function lcm(a, b) { return Math.abs(a * b) / gcd(a, b); }
+  function lcm(a, b) { return Math.abs(a / gcd(a, b) * b); }
   function lcmArray(arr) { return arr.reduce((acc, v) => lcm(acc, v), 1); }
   function gcdArray(arr) { return arr.reduce((a, b) => gcd(a, b)); }
-  function divisoresDe(n) { const d = []; for (let k = 1; k <= n; k++) if (n % k === 0) d.push(k); return d; }
+  // Divisores em ordem crescente, testando só até √n (rápido também para números grandes); o último
+  // resultado fica guardado (o painel pede os divisores do mesmo número mais de uma vez).
+  const ultimosDivisores = { n: 0, lista: [] };
+  function divisoresDe(n) {
+    if (n === ultimosDivisores.n) return ultimosDivisores.lista.slice();
+    const baixos = [], altos = [];
+    for (let k = 1; k * k <= n; k++) if (n % k === 0) { baixos.push(k); if (k * k !== n) altos.push(n / k); }
+    ultimosDivisores.n = n; ultimosDivisores.lista = baixos.concat(altos.reverse());
+    return ultimosDivisores.lista.slice();
+  }
 
   function fmtNum(v, decimals) { return Lab.fmt(v, decimals); }
 
@@ -587,7 +649,7 @@
     const g = gcd(num, den);
     const n = num / g, d = den / g;
     if (d === 1) return alvoInteiro(n);
-    return { kind: 'racional', value: n / d, num: n, den: d, label: Lab.fracao(n, d), tol: Math.min(0.5 / d, 0.06) };
+    return { kind: 'racional', value: n / d, num: n, den: d, label: fracaoBR(n, d), tol: Math.min(0.5 / d, 0.06) };
   }
 
   function generateRandomTarget(mode) {
@@ -628,29 +690,30 @@
     return { kind: 'irracional', value: pick.value, label: pick.label, note: pick.note, tol: 0.05 };
   }
 
-  // Lê o que o professor digita: "5", "−12", "3,75", "3.75", "7/4", "−7/4", "7/−4".
-  // Devolve o alvo ou { erro: mensagem }.
+  // Lê o que o professor digita: "5", "−12", "3,75", "3.75", "1.250,5", "7/4", "−7/4", "7/−4".
+  // Devolve o alvo ou { erro: mensagem }. A régua vai de −1 bilhão a 1 bilhão, até 0,0001.
   function parseCustomNumber(raw) {
     const original = String(raw == null ? '' : raw).trim();
-    const s = original.replace(/\s+/g, '').replace(/[−–]/g, '-');
+    const s = original.replace(/\s+/g, '').replace(/[\u2212\u2013\u2014]/g, '-');
     if (!s) return { erro: 'Digite um número.' };
+    const invalido = { erro: `"${original}" não é um número válido. Use inteiro (${MENOS}12), decimal (3,75) ou fração (7/4).` };
     let m, t;
-    if ((m = s.match(/^([+-]?)(\d+)\/([+-]?)(\d+)$/))) {
-      const num = parseInt(m[2], 10), den = parseInt(m[4], 10);
+    if ((m = s.match(/^([+-]?[\d.]+)\/([+-]?[\d.]+)$/))) {
+      const num = lerNumeroBR(m[1]), den = lerNumeroBR(m[2]);
+      if (!Number.isInteger(num) || !Number.isInteger(den)) return invalido;
+      if (!Number.isSafeInteger(num) || !Number.isSafeInteger(den)) return { erro: ERRO_ALGARISMOS };
       if (den === 0) return { erro: 'O denominador não pode ser 0: não existe divisão por zero.' };
-      const neg = (m[1] === '-') !== (m[3] === '-');
-      t = alvoRacional(neg ? -num : num, den);
-    } else if ((m = s.match(/^([+-]?)(\d*)[.,](\d+)$/))) {
-      if (m[3].length > 4) return { erro: 'Use no máximo 4 casas decimais.' };
-      const v = parseFloat(m[1] + (m[2] || '0') + '.' + m[3]);
-      const casas = m[3].replace(/0+$/, '').length;
-      t = casas === 0 ? alvoInteiro(Math.round(v)) : alvoDecimal(v, casas);
-    } else if ((m = s.match(/^([+-]?)(\d+)$/))) {
-      t = alvoInteiro(parseInt(m[1] + m[2], 10));
+      t = alvoRacional(num, den);
     } else {
-      return { erro: `"${original}" não é um número válido. Use inteiro (${MENOS}12), decimal (3,75) ou fração (7/4).` };
+      const js = numeroBRparaJS(s);
+      if (js === null) return invalido;
+      const v = Number(js);
+      const casas = (js.split('.')[1] || '').replace(/0+$/, '').length;
+      if (casas > 4) return { erro: 'Use no máximo 4 casas decimais (a menor divisão da régua é 0,0001).' };
+      if (Math.abs(v) > TETO_RETA) return { erro: ERRO_RETA };
+      t = casas === 0 ? alvoInteiro(Math.round(v)) : alvoDecimal(v, casas);
     }
-    if (Math.abs(t.value) > MAX_RANGE) return { erro: `Escolha um número entre ${MENOS}100 e 100 (é o tamanho da reta).` };
+    if (Math.abs(t.value) > TETO_RETA) return { erro: ERRO_RETA };
     if (Object.is(t.value, -0)) t = alvoInteiro(0);
     return t;
   }
@@ -725,25 +788,190 @@
     return null;
   }
 
-  function saoEquivalentes(f1, f2) { return f1.num * f2.den === f2.num * f1.den; }
+  // n1·d2 = n2·d1, exato também quando os produtos passam do maior inteiro exato (BigInt).
+  function saoEquivalentes(f1, f2) {
+    const p = f1.num * f2.den, q = f2.num * f1.den;
+    if (Number.isSafeInteger(p) && Number.isSafeInteger(q)) return p === q;
+    return BigInt(f1.num) * BigInt(f2.den) === BigInt(f2.num) * BigInt(f1.den);
+  }
   // a ÷ b = a × (inverso de b). Se b vale 0, não existe divisão (erro).
   function resultadoDivisao(a, b) {
     if (b.num === 0) return { erro: 'divisao-por-zero' };
     const num = a.num * b.den, den = a.den * b.num;
-    return { num, den, texto: Lab.fracao(num, den) };
+    return { num, den, texto: fracaoBR(num, den) };
   }
-  // Balança: só números naturais, a de 1 a 10, b e c de 0 a 30 e c ≥ b (prato nunca negativo).
-  function normalizarBalanca(a, b, c, campoAlterado) {
-    const avisos = [];
-    const lim = (v, mn, mx, padrao) => { v = parseInt(v, 10); if (isNaN(v)) v = padrao; return Math.max(mn, Math.min(mx, v)); };
-    const a2 = lim(a, 1, 10, 1), b2 = lim(b, 0, 30, 0);
-    let c2 = lim(c, 0, 30, 0), b3 = b2;
-    if (a2 !== parseInt(a, 10) || b2 !== parseInt(b, 10) || c2 !== parseInt(c, 10)) avisos.push('Use a de 1 a 10 e b, c de 0 a 30.');
-    if (c2 < b3) {
-      if (campoAlterado === 'balB') { b3 = c2; avisos.push(`b não pode ser maior que c (o prato da direita ficaria negativo); b foi ajustado para ${b3}.`); }
-      else { c2 = b3; avisos.push(`c precisa ser maior ou igual a b (senão o prato da direita ficaria negativo); c foi ajustado para ${c2}.`); }
+
+  // ---------- Fase 4b: caixas que aceitam qualquer número ----------
+  // Tetos (todos justificados no relatório da fase): onde o número vira QUANTIDADE de objetos na
+  // cena, acima do teto o laboratório avisa e mostra a conta, sem desenhar milhares de peças.
+  const TETO_RETA = 1e9;            // régua de −1 bilhão a 1 bilhão (rótulos ainda cabem legíveis)
+  const LIMITE_INTEIRO = 999999999999999; // 15 algarismos: inteiro exato no computador
+  const TETO_DINHEIRO = 1e13;       // R$ 10 trilhões: centavos ainda exatos nas contas
+  const TETO_DENTES = 120;          // engrenagem desenhada: dentes ainda visíveis um a um
+  const TETO_TORRE = 200;           // torre desenhada: até 10 colunas de 20 cubinhos
+  const TETO_PEDACOS = 200;         // barra de fração: pedaços desenhados (inteiros × denominador)
+  const TETO_INTEIROS = 20;         // barra de fração: inteiros lado a lado
+  const TETO_X = 12, TETO_UNIDADES = 30; // balança: blocos por prato (acima, um peso com o número)
+  const TETO_COLUNAS = 24;          // juros: colunas desenhadas além da do período 0
+  const TETO_BOTOES = 48;           // MDC: botões de divisores
+  const LISTA_DIVISORES_ATE = 1e10; // MDC: acima disso, não procura todos os divisores (demoraria)
+  const ERRO_ALGARISMOS = 'Use no máximo 15 algarismos: acima disso o computador não guarda o número inteiro com exatidão.';
+  const ERRO_RETA = `Escolha um número entre ${MENOS}1.000.000.000 e 1.000.000.000 (com números maiores, os rótulos da régua não cabem legíveis na tela).`;
+  const ERRO_DINHEIRO = 'Use até R$ 10 trilhões: acima disso o computador já não garante os centavos exatos.';
+
+  function fmtInt(n) { return Lab.fmtE(n, 0); }
+  // BigInt com ponto de milhar: 12345678901234567890 → "12.345.678.901.234.567.890".
+  function fmtBig(b) {
+    const neg = b < 0n, t = (neg ? -b : b).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    return (neg ? MENOS : '') + t;
+  }
+  // Termo de fração: ponto de milhar só a partir de 5 algarismos ("1175/12", mas "12.500/3"), para
+  // "1.175/12" não parecer um decimal.
+  function fmtTermo(n) { return Math.abs(n) >= 10000 ? fmtInt(n) : (n < 0 ? MENOS : '') + Math.abs(n); }
+  // Como Lab.fracao, com ponto de milhar nos termos grandes: "12.500/3", "−7/4", "2".
+  function fracaoBR(num, den) {
+    if (den === 0) return 'indefinido';
+    if (den < 0) { num = -num; den = -den; }
+    const g = gcd(num, den);
+    num /= g; den /= g;
+    const sinal = num < 0 ? MENOS : '';
+    return den === 1 ? sinal + fmtInt(Math.abs(num)) : sinal + fmtTermo(Math.abs(num)) + '/' + fmtTermo(den);
+  }
+  // Texto digitado → número em JS (texto) ou null. Aceita vírgula ou ponto decimal, ponto de milhar
+  // ("1.250,90", "1.000"), sinal "−" ou "-", "R$" na frente e "%" no fim.
+  function numeroBRparaJS(txt) {
+    let s = String(txt == null ? '' : txt).trim().replace(/^R\$\s*/i, '').replace(/\s+/g, '').replace(/%$/, '').replace(/[\u2212\u2013\u2014]/g, '-');
+    if (!s) return null;
+    if (/^[+-]?[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^[+-]?(\d+,?\d*|,\d+)$/.test(s)) s = s.replace(',', '.');
+    else if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+    if (s.endsWith('.')) s = s.slice(0, -1);
+    if (/^[+-]?\./.test(s)) s = s.replace('.', '0.');
+    return isFinite(Number(s)) ? s : null;
+  }
+  function lerNumeroBR(txt) { const s = numeroBRparaJS(txt); return s === null ? NaN : Number(s); }
+  // Inteiro digitado: { v } ou { erro: 'vazio' | 'nan' | 'decimal' | 'grande' }.
+  function lerInteiroBR(txt) {
+    if (String(txt == null ? '' : txt).trim() === '') return { erro: 'vazio' };
+    const v = lerNumeroBR(txt);
+    if (isNaN(v)) return { erro: 'nan' };
+    if (!Number.isInteger(v)) return { erro: 'decimal', v };
+    if (Math.abs(v) > LIMITE_INTEIRO) return { erro: 'grande', v };
+    return { v: v === 0 ? 0 : v };
+  }
+  // Cada validador devolve { v } (valor real, pode passar do teto do desenho) ou { erro: texto }.
+  function validarDentes(txt) {
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite o número de dentes com algarismos (ex.: 12).' };
+    if (r.erro === 'decimal') return { erro: 'O número de dentes é uma contagem: use um número inteiro, sem vírgula.' };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v < 2) return { erro: 'Uma engrenagem precisa de pelo menos 2 dentes.' };
+    return { v: r.v };
+  }
+  function validarTorre(txt) {
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite quantos blocos a torre tem, com algarismos (ex.: 24).' };
+    if (r.erro === 'decimal') return { erro: 'Uma torre tem um número inteiro de blocos: use um número sem vírgula.' };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v < 1) return { erro: 'Cada torre precisa de pelo menos 1 bloco: use um número natural a partir de 1.' };
+    return { v: r.v };
+  }
+  // N maior que o menor valor é aceito (é uma conta certa: a torre menor fica toda de resto).
+  function validarDivisor(txt) {
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite o número N com algarismos (ex.: 6).' };
+    if (r.erro === 'decimal') return { erro: 'Os blocos têm um número inteiro de cubinhos: use N sem vírgula.' };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v === 0) return { erro: 'Não existe bloco de 0 cubinhos: não dá para dividir por zero. Use N a partir de 1.' };
+    if (r.v < 0) return { erro: 'Use um número natural a partir de 1 (não existe bloco com quantidade negativa).' };
+    return { v: r.v };
+  }
+  function notaDivisorMaior(N, valores) {
+    const menor = Math.min(...valores);
+    if (N <= menor) return '';
+    const i = valores.indexOf(menor);
+    return `N = ${fmtInt(N)} é maior que ${fmtInt(menor)}: nenhum bloco de ${fmtInt(N)} cabe na Torre ${'ABCD'[i]}, que fica inteira de resto. Um divisor comum nunca é maior que o menor número.`;
+  }
+  function validarTermoFracao(txt, qual, comSinal) {
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: `Digite o ${qual} com algarismos (ex.: 3).` };
+    if (r.erro === 'decimal') return { erro: 'Numerador e denominador são números inteiros: use um número sem vírgula.' };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v < 0) return { erro: comSinal ? 'Use um número natural (0, 1, 2…); para subtrair, toque no botão de sinal da fração.' : 'Aqui as frações são positivas: use um número natural (0, 1, 2…).' };
+    if (qual === 'denominador' && r.v === 0) return { erro: 'O denominador não pode ser 0: não existe divisão por zero.' };
+    return { v: r.v };
+  }
+  function validarDinheiro(txt, nome, exemplo) {
+    const v = lerNumeroBR(txt);
+    if (isNaN(v)) return { erro: `Digite o ${nome} com algarismos (ex.: ${exemplo}).` };
+    if (v < 0) return { erro: `O ${nome} não pode ser negativo.` };
+    if (v > TETO_DINHEIRO) return { erro: ERRO_DINHEIRO };
+    const c = Lab.arred(v, 2);
+    if (c < 0.01) return { erro: `O ${nome} precisa ser maior que zero (pelo menos R$ 0,01).` };
+    return { v: c };
+  }
+  function validarPreco(txt) { return validarDinheiro(txt, 'preço', '200 ou 1.250,90'); }
+  function validarCapital(txt) { return validarDinheiro(txt, 'capital', '1.000'); }
+  function validarPercentual(txt) {
+    const v = lerNumeroBR(txt);
+    if (isNaN(v)) return { erro: 'Digite o desconto com algarismos (ex.: 10 ou 12,5).' };
+    if (v < 0) return { erro: 'Desconto negativo seria aumento de preço: use de 0% a 100%.' };
+    if (v > 100) return { erro: `Um desconto de ${Lab.pct(v, 2)} é maior que o preço todo: o preço ficaria negativo. Use de 0% a 100%.` };
+    return { v: Lab.arred(v, 2) };
+  }
+  function validarTaxa(txt) {
+    const v = lerNumeroBR(txt);
+    if (isNaN(v)) return { erro: 'Digite a taxa com algarismos (ex.: 2 ou 0,15).' };
+    if (v < 0) return { erro: 'Taxa negativa não é juro: use 0% ou mais.' };
+    if (v > 1e9) return { erro: 'Use uma taxa de até 1.000.000.000% (acima disso as contas perdem a exatidão).' };
+    return { v: Lab.arred(v, 4) };
+  }
+  function validarTempo(txt) {
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite o tempo com algarismos (ex.: 6).' };
+    if (r.erro === 'decimal') return { erro: 'O tempo é contado em períodos inteiros (uma coluna por período): use um número sem vírgula.' };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v < 0) return { erro: 'O tempo não pode ser negativo.' };
+    return { v: r.v };
+  }
+  // Montante dentro do teto do dinheiro (senão os centavos deixam de ser exatos).
+  function montanteCabe(C, taxa, t) { return C * (1 + taxa / 100 * t) <= TETO_DINHEIRO; }
+  const ERRO_MONTANTE = 'Com esses valores o montante passa de R$ 10 trilhões: acima disso o computador já não garante os centavos exatos.';
+  // Juros: no máximo TETO_COLUNAS + 1 colunas; com mais períodos, uma coluna a cada k (k = 1, 2, 5,
+  // 10, 20, 50…), sempre com a última (período t).
+  function passoBonito(x) {
+    const mag = Math.pow(10, Math.floor(Math.log10(x)));
+    for (const m of [1, 2, 5, 10]) if (m * mag >= x - 1e-9) return m * mag;
+    return 10 * mag;
+  }
+  function periodosJuros(t) {
+    if (t <= TETO_COLUNAS) return Array.from({ length: t + 1 }, (_, p) => p);
+    const k = passoBonito(t / TETO_COLUNAS);
+    const lista = [];
+    for (let p = 0; p <= t; p += k) lista.push(p);
+    if (lista[lista.length - 1] !== t) lista.push(t);
+    return lista;
+  }
+  // Balança: a natural ≥ 1, b e c naturais, c ≥ b (nenhum prato com peso negativo).
+  // Devolve { a, b, c } ou { erros: { balA?, balB?, balC? } } (texto de cada campo errado).
+  function validarBalanca(ta, tb, tc, campoAlterado) {
+    const erros = {};
+    const um = (txt, nome, id) => {
+      const r = lerInteiroBR(txt);
+      if (r.erro === 'vazio' || r.erro === 'nan') { erros[id] = `Digite ${nome} com algarismos (ex.: ${id === 'balA' ? 2 : 3}).`; return null; }
+      if (r.erro === 'decimal') { erros[id] = `A balança usa blocos inteiros: digite ${nome} sem vírgula (número natural).`; return null; }
+      if (r.erro === 'grande') { erros[id] = ERRO_ALGARISMOS; return null; }
+      if (id === 'balA' && r.v === 0) { erros[id] = 'Com a = 0 não sobra x na equação (0 · x = 0): use a a partir de 1.'; return null; }
+      if (r.v < 0) { erros[id] = `A balança não tem pesos negativos: use ${nome} ${id === 'balA' ? 'a partir de 1' : 'de 0 para cima'}.`; return null; }
+      return r.v;
+    };
+    const a = um(ta, 'a', 'balA'), b = um(tb, 'b', 'balB'), c = um(tc, 'c', 'balC');
+    if (b !== null && c !== null && c < b && !erros.balB && !erros.balC) {
+      const id = campoAlterado === 'balB' ? 'balB' : 'balC';
+      erros[id] = `Com b = ${fmtInt(b)} e c = ${fmtInt(c)}, ao tirar ${fmtInt(b)} dos dois pratos o da direita ficaria com ${fmtInt(c)} ${MENOS} ${fmtInt(b)} = ${MENOS}${fmtInt(b - c)}: a balança não tem pesos negativos. Use c maior ou igual a b.`;
     }
-    return { a: a2, b: b3, c: c2, avisos };
+    if (Object.keys(erros).length) return { erros };
+    return { a, b, c };
   }
 
   function computeBalancaSteps(a, b, c) {
@@ -751,11 +979,11 @@
     let curRight = c;
     if (b !== 0) {
       curRight = c - b;
-      steps.push({ leftX: a, leftConst: 0, rightConst: curRight, opLabel: `Subtraia ${b} dos dois lados`, isFinal: false });
+      steps.push({ leftX: a, leftConst: 0, rightConst: curRight, opLabel: `Subtraia ${fmtInt(b)} dos dois lados`, isFinal: false });
     }
     if (a !== 1) {
       const finalRight = curRight / a;
-      steps.push({ leftX: 1, leftConst: 0, rightConst: finalRight, opLabel: `Divida os dois lados por ${a}`, isFinal: true });
+      steps.push({ leftX: 1, leftConst: 0, rightConst: finalRight, opLabel: `Divida os dois lados por ${fmtInt(a)}`, isFinal: true });
     } else {
       steps[steps.length - 1].isFinal = true;
     }
@@ -767,14 +995,33 @@
     return { num: step.rightConst, den: 1 };
   }
   function textoValor(num, den) {
-    if (num % den === 0) return Lab.fmtE(num / den, 0);
+    if (num % den === 0) return fmtInt(num / den);
     // decimal exato com até 2 casas (5/2 = 2,5): '='; dízima (8/3 ≈ 2,67): '≈'
-    if ((num * 100) % den === 0) return `${Lab.fracao(num, den)} = ${Lab.fmtE(num / den, 2)}`;
-    return `${Lab.fracao(num, den)} ≈ ${Lab.fmt(num / den, 2)}`;
+    const exato2 = Number.isSafeInteger(num * 100) ? (num * 100) % den === 0 : (BigInt(num) * 100n) % BigInt(den) === 0n;
+    if (exato2) return `${fracaoBR(num, den)} = ${Lab.fmtE(num / den, 2)}`;
+    return `${fracaoBR(num, den)} ≈ ${Lab.fmt(num / den, 2)}`;
   }
   function textoLadoEsquerdo(leftX, leftConst) {
-    if (leftX === 0) return Lab.fmtE(leftConst, 0);
-    return (leftX === 1 ? 'x' : leftX + 'x') + (leftConst > 0 ? ' + ' + leftConst : '');
+    if (leftX === 0) return fmtInt(leftConst);
+    return (leftX === 1 ? 'x' : fmtInt(leftX) + 'x') + (leftConst > 0 ? ' + ' + fmtInt(leftConst) : '');
+  }
+  // MMC exato de qualquer lista de naturais (BigInt): { big, num } (num = null se passar do exato).
+  function mmcExato(lista) {
+    const g = (x, y) => { while (y) { const t = x % y; x = y; y = t; } return x; };
+    const big = lista.reduce((acc, v) => { const b = BigInt(v); return acc / g(acc, b) * b; }, 1n);
+    return { big, num: big <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(big) : null };
+  }
+  // Régua: vai de −limite a +limite; 100 para números até 100, senão 1, 2 ou 5 × 10^k acima do número.
+  function limiteRetaPara(valor) {
+    const v = Math.abs(valor || 0);
+    return v <= MAX_RANGE ? MAX_RANGE : passoBonito(v * 1.05);
+  }
+  // Modelo do rótulo mais largo da régua (para calcular quantas marcas cabem sem encostar).
+  function modeloRotuloReta(limite, target) {
+    if (limite <= MAX_RANGE) return MENOS + '00,0000';
+    const casas = target ? decimalsNeededFor(target) : 0;
+    const a = Lab.fmt(limite, 0), b = Lab.fmt(Math.floor(Math.abs(target ? target.value : 0)), 0) + (casas ? ',' + '0'.repeat(casas) : '');
+    return MENOS + (a.length >= b.length ? a : b).replace(/\d/g, '0');
   }
   // ======== FUNÇÕES PURAS — fim ========
 
@@ -786,11 +1033,19 @@
     const meiaVisivel = tanMeio * d * (r.W / r.H) * ((r.x1 - r.x0) / r.W);
     const pxPorUnidade = r.H / (2 * tanMeio * d);
     // rótulo com pelo menos ~20 px de altura na tela (celular), sem ficar maior que o dobro do original
-    const escala = Math.min(1.9, Math.max(0.86, 20 / (pxPorUnidade * 0.336)));
+    let escala = Math.min(1.9, Math.max(0.86, 20 / (pxPorUnidade * 0.336)));
     ctxMedida.font = 'bold 40px Manrope, sans-serif';
-    const proporcao = (ctxMedida.measureText(MENOS + '00,0000').width + 44) / 68;
-    const larguraRotulo = proporcao * 0.336 * escala;
-    const meia = Math.max(2.5, Math.min(8.5, meiaVisivel * 0.92 - larguraRotulo / 2));
+    // Fase 4b: com números grandes (régua além de ±100) o rótulo mais largo cresce ("−2.000.000");
+    // se nem 4 marcas couberem, os rótulos encolhem (até 0,5) para não encostar uns nos outros.
+    const limite = limiteReta();
+    const proporcao = (ctxMedida.measureText(modeloRotuloReta(limite, state.target)).width + 44) / 68;
+    let larguraRotulo = proporcao * 0.336 * escala;
+    let meia = Math.max(2.5, Math.min(8.5, meiaVisivel * 0.92 - larguraRotulo / 2));
+    if (limite > MAX_RANGE && (2 * meia) / (larguraRotulo * 1.1) < 4) {
+      escala = Math.max(0.5, Math.min(escala, (2 * meia) / (4 * 1.1 * proporcao * 0.336)));
+      larguraRotulo = proporcao * 0.336 * escala;
+      meia = Math.max(2.5, Math.min(8.5, meiaVisivel * 0.92 - larguraRotulo / 2));
+    }
     const divisoes = Math.max(4, Math.min(9, Math.floor((2 * meia) / (larguraRotulo * 1.1))));
     if (meia !== R.meia || divisoes !== R.divisoes || escala !== R.rotuloEscala) {
       R.meia = meia; R.divisoes = divisoes; R.rotuloEscala = escala;
@@ -807,7 +1062,9 @@
     if (state.recentLabels.length > 15) state.recentLabels.shift();
   }
 
-  function resetView() { state.view.center = 0; state.view.halfWidth = MAX_RANGE; }
+  // Até onde a régua vai: ±100, ou mais quando o número pedido é maior (Fase 4b).
+  function limiteReta() { return limiteRetaPara(state.target ? state.target.value : 0); }
+  function resetView() { state.view.center = 0; state.view.halfWidth = limiteReta(); }
 
   function marcarBotoesModo() {
     document.querySelectorAll('.reta-mode-btn').forEach(b => {
@@ -829,6 +1086,7 @@
     state.moveu = false;
     state.genToken++;
     document.getElementById('retaVerificarBtn').disabled = false;
+    if (ultimaRegiao.W > 1) ajustarReta(ultimaRegiao); // rótulos e marcas para o tamanho deste número
     resetView();
     document.getElementById('retaFeedbackMsg').classList.add('hidden');
     document.getElementById('retaFormulaBox').innerHTML = 'Arraste a bolinha amarela pela reta (ou use as setas ← →) até a posição pedida, depois toque em <b>Verificar</b>.';
@@ -848,7 +1106,23 @@
   // ================= Coordinate mapping (the "semantic zoom") =================
   function valueToWorld(v) { return (v - state.view.center) / state.view.halfWidth * R.meia; }
   function worldToValue(x) { return state.view.center + (x / R.meia) * state.view.halfWidth; }
-  function passoAtual() { return niceTickStep(state.view.halfWidth, R.divisoes); }
+  function passoAtual() {
+    let step = niceTickStep(state.view.halfWidth, R.divisoes);
+    // Fase 4b: com números grandes os rótulos são longos ("−1.500.000.000"); o passo "bonito" pode
+    // arredondar para baixo e pôr mais marcas que as divisões calculadas. Se os rótulos fossem se
+    // encostar, sobe para o próximo passo (1 → 2 → 5 → 10). Na régua de ±100 nada muda.
+    if (limiteReta() > MAX_RANGE) {
+      ctxMedida.font = 'bold 40px Manrope, sans-serif';
+      const v = state.view, maior = Math.max(Math.abs(v.center - v.halfWidth), Math.abs(v.center + v.halfWidth));
+      for (let k = 0; k < 6; k++) {
+        const larg = (ctxMedida.measureText(MENOS + fmtNum(maior, decimalsForStep(step))).width + 44) / 68 * 0.336 * R.rotuloEscala;
+        if (larg * 1.08 <= step / v.halfWidth * R.meia) break;
+        const mag = Math.pow(10, Math.floor(Math.log10(step) + 1e-9)), norm = Math.round(step / mag);
+        step = (norm === 1 ? 2 : (norm === 2 ? 5 : 10)) * mag;
+      }
+    }
+    return step;
+  }
 
   // ================= Building the scene =================
   let vertexMeshes = [];
@@ -911,6 +1185,8 @@
     }
 
     document.getElementById('retaTargetDisplay').textContent = st.target.label;
+    const lim = limiteReta();
+    document.getElementById('retaZoomOutBtn').textContent = `🔭 Ver tudo (${Lab.fmtE(-lim, 0)} a ${Lab.fmtE(lim, 0)})`;
     document.getElementById('retaScoreDisplay').textContent = `${st.score.correct} / ${st.score.total}`;
     document.getElementById('retaZoomInfo').textContent = `Vendo: ${fmtNum(lo, decimals)} até ${fmtNum(hi, decimals)}  (passo ${fmtNum(step, decimals)})`;
     updateShapeNameBanner(`Posicione: ${st.target.label}`);
@@ -984,17 +1260,20 @@
 
   function frameEngrenagens() {
     const lay = gearLayout(state.mmcmdc.mmc.teeth);
-    let hw = 0, maxOuter = 0;
-    lay.positions.forEach((p, i) => { hw = Math.max(hw, Math.abs(p) + Math.max(lay.outers[i], 3.7)); maxOuter = Math.max(maxOuter, lay.outers[i]); });
+    // Fase 4b: centra no meio das engrenagens de verdade (uma grande de um lado e uma pequena do
+    // outro deixavam a figura torta) e afasta um pouco mais: na vista 3D a borda da frente cresce.
+    let x0 = Infinity, x1 = -Infinity, maxOuter = 0;
+    lay.positions.forEach((p, i) => { const r = Math.max(lay.outers[i], 3.7); x0 = Math.min(x0, p - r); x1 = Math.max(x1, p + r); maxOuter = Math.max(maxOuter, lay.outers[i]); });
+    const cx = (x0 + x1) / 2, hw = (x1 - x0) / 2;
     const tanMeio = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const dist = Math.max(12.35, hw / (tanMeio * REF_ASPECTO) * 1.05, (2 * maxOuter + 3.2) * 0.62);
+    const dist = Math.max(12.35, hw / (tanMeio * REF_ASPECTO) * 1.18, (2 * maxOuter + 3.2) * 0.62);
     // Vista 2D (de cima): engrenagens de −contorno a +contorno em z; a fileira de múltiplos fica à frente.
     let zMax = 0;
     lay.outers.forEach(o => { zMax = Math.max(zMax, o + 1.15 + 0.6); });
-    vista.caixaCima = { cx: 0, cz: (zMax - maxOuter) / 2, meiaX: hw, meiaZ: (zMax + maxOuter) / 2 };
+    vista.caixaCima = { cx, cz: (zMax - maxOuter) / 2, meiaX: hw, meiaZ: (zMax + maxOuter) / 2 };
     const dir = new THREE.Vector3(0, 6.5, 10.5).normalize();
     const tz = 0.7;
-    posicionarCamera(dir.x * dist, 0.3 + dir.y * dist, tz + dir.z * dist, 0, 0.3, tz);
+    posicionarCamera(cx + dir.x * dist, 0.3 + dir.y * dist, tz + dir.z * dist, cx, 0.3, tz);
   }
 
   function makeGear(teeth, radius, thickness, bodyColor, markColor) {
@@ -1033,6 +1312,16 @@
   function buildEngrenagensGroup() {
     const group = new THREE.Group();
     const st = state.mmcmdc.mmc;
+    if (mmcAcimaDoTeto()) {
+      // Fase 4b: nada de centenas de dentes na cena; o aviso e a conta com os números digitados.
+      gearGroups = []; gearLayoutAtual = null;
+      const lista = st.teeth.map(fmtInt).join(', ');
+      const linhas = [`MMC(${lista}) = ${mmcTexto(st.teeth)}`, `Desenho engrenagens de até ${TETO_DENTES} dentes:`, 'com mais, os dentes ficam finos demais para contar.'];
+      avisoNaCena(group, linhas, 'cima');
+      if (st.needsReframe) { st.needsReframe = false; enquadrarAvisoNaCena(linhas, 'cima'); }
+      atualizarTextosMmc();
+      return group;
+    }
     if (st.needsReframe) { st.needsReframe = false; frameEngrenagens(); }
     const lay = gearLayout(st.teeth);
     gearLayoutAtual = lay;
@@ -1099,7 +1388,14 @@
 
   function atualizarTextosMmc() {
     const st = state.mmcmdc.mmc;
-    const teethLinesHtml = st.teeth.map((t, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(GEAR_COLORS[i % GEAR_COLORS.length], 1)};">Engrenagem ${i + 1}</span><span class="num">${t} dentes</span></div>`).join('');
+    if (mmcAcimaDoTeto()) {
+      document.getElementById('mmcStatTeethLines').innerHTML = st.teeth.map((t, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(GEAR_COLORS[i % GEAR_COLORS.length], 1)};">Engrenagem ${i + 1}</span><span class="num">${fmtInt(t)} dentes</span></div>`).join('');
+      document.getElementById('mmcStatLcm').textContent = mmcTexto(st.teeth);
+      document.getElementById('mmcFormulaBox').innerHTML = `Com engrenagens de mais de ${TETO_DENTES} dentes o desenho não ajuda a contar; a conta continua valendo: o MMC(${st.teeth.map(fmtInt).join(', ')}) é <b style="color:#3ecf8e;">${mmcTexto(st.teeth)}</b>, o menor número que é múltiplo de todos eles.`;
+      updateShapeNameBanner(`MMC(${st.teeth.map(fmtInt).join(', ')}) = ${mmcTexto(st.teeth)}`);
+      return;
+    }
+    const teethLinesHtml = st.teeth.map((t, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(GEAR_COLORS[i % GEAR_COLORS.length], 1)};">Engrenagem ${i + 1}</span><span class="num">${fmtInt(t)} dentes</span></div>`).join('');
     document.getElementById('mmcStatTeethLines').innerHTML = teethLinesHtml;
     document.getElementById('mmcStatLcm').textContent = st.solved ? Lab.fmtE(st.lcmValue, 0) : '—';
     if (st.solved) {
@@ -1118,6 +1414,7 @@
 
   function startGearAnimation() {
     const st = state.mmcmdc.mmc;
+    if (mmcAcimaDoTeto()) return; // sem engrenagens desenhadas: a conta já está na tela
     const lcmVal = lcmArray(st.teeth);
     st.lcmValue = lcmVal;
     st.targetRevs = st.teeth.map(t => lcmVal / t);
@@ -1144,32 +1441,40 @@
     const st = state.mmcmdc.mmc;
     container.innerHTML = st.teeth.map((t, i) => `
       <div class="row">
-        <label class="row-label" for="mmcDentes${i}" style="color:${gearColorCss(GEAR_COLORS[i % GEAR_COLORS.length], 1)};">Engrenagem ${i + 1} (2 a ${MAX_DENTES} dentes)</label>
-        <input type="number" id="mmcDentes${i}" class="mmc-teeth-input campo" inputmode="numeric" data-index="${i}" min="2" max="${MAX_DENTES}" value="${t}" style="padding:8px 10px;">
+        <label class="row-label" for="mmcDentes${i}" style="color:${gearColorCss(GEAR_COLORS[i % GEAR_COLORS.length], 1)};">Engrenagem ${i + 1} (dentes)</label>
+        <input type="text" id="mmcDentes${i}" class="mmc-teeth-input campo" inputmode="numeric" autocomplete="off" data-index="${i}" value="${fmtInt(t)}" style="padding:8px 10px;">
       </div>
     `).join('') + '<div class="aviso" id="mmcAviso" aria-live="polite"></div>';
-    container.querySelectorAll('.mmc-teeth-input').forEach(inp => {
+    const inputs = container.querySelectorAll('.mmc-teeth-input');
+    inputs.forEach(inp => {
+      // Enquanto digita, só aplica valores que servem; ao sair da caixa (change), marca o que não serve.
       const aplicar = (final) => {
         const idx = parseInt(inp.dataset.index, 10);
-        let v = parseInt(inp.value, 10);
-        if (isNaN(v)) { if (final) inp.value = state.mmcmdc.mmc.teeth[idx]; return; }
-        const aviso = document.getElementById('mmcAviso');
-        if (v < 2 || v > MAX_DENTES) {
-          aviso.textContent = `Use de 2 a ${MAX_DENTES} dentes por engrenagem.`;
-          v = Math.max(2, Math.min(MAX_DENTES, v));
-          if (final) inp.value = v;
-        } else aviso.textContent = '';
+        const r = validarDentes(inp.value);
+        if (r.erro) { if (final) { marcar(inp, r.erro); mostrarAvisos(document.getElementById('mmcAviso'), inputs, avisoTetoMmc()); } return; }
+        marcar(inp, '');
+        if (final) inp.value = fmtInt(r.v);
         const st2 = state.mmcmdc.mmc;
-        if (st2.teeth[idx] === v) return;
-        st2.teeth[idx] = v;
-        zerarEngrenagens();
-        st2.needsReframe = true;
-        rebuildNoQuadro();
+        if (st2.teeth[idx] !== r.v) {
+          st2.teeth[idx] = r.v;
+          zerarEngrenagens();
+          st2.needsReframe = true;
+          rebuildNoQuadro();
+        }
+        mostrarAvisos(document.getElementById('mmcAviso'), inputs, avisoTetoMmc());
       };
       inp.addEventListener('input', () => aplicar(false));
       inp.addEventListener('change', () => aplicar(true));
     });
+    mostrarAvisos(document.getElementById('mmcAviso'), inputs, avisoTetoMmc());
   }
+  function mmcAcimaDoTeto() { return state.mmcmdc.mmc.teeth.some(t => t > TETO_DENTES); }
+  function avisoTetoMmc() {
+    if (!mmcAcimaDoTeto()) return '';
+    const st = state.mmcmdc.mmc;
+    return `Desenho engrenagens de até ${TETO_DENTES} dentes (com mais, os dentes ficam finos demais para ver e contar). A conta vale para os números digitados: MMC(${st.teeth.map(fmtInt).join(', ')}) = ${mmcTexto(st.teeth)}.`;
+  }
+  function mmcTexto(teeth) { const m = mmcExato(teeth); return m.num !== null ? fmtInt(m.num) : fmtBig(m.big); }
 
   // ---- Torres (MDC) — 2 a 4 números ----
   const MDC_LABELS = ['A', 'B', 'C', 'D'];
@@ -1217,14 +1522,18 @@
     let maxHeight = 0;
     const results = [];
     const posA = [], posB = [], posAlerta = [];
+    // Fase 4b: acima do teto, as contas (restos e MDC) valem para os números digitados, mas a cena
+    // mostra o aviso no lugar das torres (milhares de cubinhos travariam o celular).
+    const desenhar = !mdcAcimaDoTeto();
     for (let i = 0; i < st.count; i++) {
       const V = activeValues[i];
+      const remainder = V % N;
+      results.push({ label: MDC_LABELS[i], value: V, remainder });
+      if (!desenhar) continue;
       const numCols = colsPerTower[i];
       const firstColHeight = Math.min(V, MDC_MAX_COL); // the first column is always the tallest
       maxHeight = Math.max(maxHeight, firstColHeight);
-      const fullBlocksEnd = Math.floor(V / N) * N;
-      const remainder = V - fullBlocksEnd;
-      results.push({ label: MDC_LABELS[i], value: V, remainder });
+      const fullBlocksEnd = V - remainder;
 
       for (let k = 0; k < V; k++) {
         const col = Math.floor(k / MDC_MAX_COL);
@@ -1237,42 +1546,48 @@
         else posB.push(p);
       }
 
-      const lbl = makeTextSprite(`Torre ${MDC_LABELS[i]}: ${V}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 62, bold: true, scale: 0.88 });
+      const lbl = makeTextSprite(`Torre ${MDC_LABELS[i]}: ${fmtInt(V)}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 62, bold: true, scale: 0.88 });
       lbl.position.set(positions[i], firstColHeight * MDC_CUBE + 0.8, 0);
       group.add(lbl);
     }
-    const lado = MDC_CUBE * 0.9;
-    cubosInstanciados(group, posA, lado, colorA);
-    cubosInstanciados(group, posB, lado, colorB);
-    cubosInstanciados(group, posAlerta, lado, colorAlert);
-    arestasCubos(group, posA.concat(posB, posAlerta), lado, 0x0a1c3a, 0.4);
-
-    if (st.needsReframe) {
-      const totalWidth = positions[positions.length - 1] - positions[0] + towerSlotWidth;
-      autoFrameMdcCamera(maxHeight * MDC_CUBE + 1.7, totalWidth);
-      st.needsReframe = false;
-    }
-
     const trueGcd = gcdArray(activeValues.slice());
     const failed = results.filter(r => r.remainder > 0);
     const isGcdMatch = failed.length === 0 && N === trueGcd;
-    const lista = activeValues.join(', ');
+    const lista = activeValues.map(fmtInt).join(', ');
+    if (desenhar) {
+      const lado = MDC_CUBE * 0.9;
+      cubosInstanciados(group, posA, lado, colorA);
+      cubosInstanciados(group, posB, lado, colorB);
+      cubosInstanciados(group, posAlerta, lado, colorAlert);
+      arestasCubos(group, posA.concat(posB, posAlerta), lado, 0x0a1c3a, 0.4);
+      if (st.needsReframe) {
+        const totalWidth = positions[positions.length - 1] - positions[0] + towerSlotWidth;
+        autoFrameMdcCamera(maxHeight * MDC_CUBE + 1.7, totalWidth);
+        st.needsReframe = false;
+      }
+    } else {
+      const linhas = [`Blocos de ${fmtInt(N)} em ${lista}: ${failed.length === 0 ? 'sem resto' : 'sobra resto'}`,
+        ...results.map(r => `Torre ${r.label}: ${fmtInt(r.value)} = ${fmtInt((r.value - r.remainder) / N)} × ${fmtInt(N)} + ${fmtInt(r.remainder)}`),
+        `Desenho torres de até ${TETO_TORRE} blocos.`];
+      avisoNaCena(group, linhas, 'frente');
+      if (st.needsReframe) { enquadrarAvisoNaCena(linhas, 'frente'); st.needsReframe = false; }
+    }
 
-    const towerLinesHtml = results.map(r => `<div class="stat-line"><span class="lab">Torre ${r.label}</span><span class="num">${r.value} ${r.remainder === 0 ? '<span style="color:#3ecf8e;">(resto 0 ✓)</span>' : `<span style="color:#e0483e;">(resto ${r.remainder})</span>`}</span></div>`).join('');
+    const towerLinesHtml = results.map(r => `<div class="stat-line"><span class="lab">Torre ${r.label}</span><span class="num">${fmtInt(r.value)} ${r.remainder === 0 ? '<span style="color:#3ecf8e;">(resto 0 ✓)</span>' : `<span style="color:#e0483e;">(resto ${fmtInt(r.remainder)})</span>`}</span></div>`).join('');
     document.getElementById('mdcStatTowerLines').innerHTML = towerLinesHtml;
-    document.getElementById('mdcStatDivisor').textContent = N;
+    document.getElementById('mdcStatDivisor').textContent = fmtInt(N);
 
     const el = document.getElementById('mdcFitInfo');
     if (isGcdMatch) {
       el.textContent = trueGcd === 1
         ? `🎉 Isso é o MDC! MDC(${lista}) = 1 — o único divisor comum é 1: esses números são primos entre si.`
-        : `🎉 Isso é o MDC! MDC(${lista}) = ${N} — o maior divisor comum de todos.`;
+        : `🎉 Isso é o MDC! MDC(${lista}) = ${fmtInt(N)} — o maior divisor comum de todos.`;
       el.style.color = '#3ecf8e';
     } else if (failed.length === 0) {
-      el.textContent = `✓ Blocos de ${N} servem para todas as torres (${N} é divisor comum) — mas veja se existe um MAIOR ainda sem sobra.`;
+      el.textContent = `✓ Blocos de ${fmtInt(N)} servem para todas as torres (${fmtInt(N)} é divisor comum) — mas veja se existe um MAIOR ainda sem sobra.`;
       el.style.color = '#ffc72c';
     } else {
-      el.textContent = `✗ Blocos de ${N} não servem para todas: sobrou resto na ${failed.map(f => `Torre ${f.label} (+${f.remainder})`).join(' e na ')}.`;
+      el.textContent = `✗ Blocos de ${fmtInt(N)} não servem para todas: sobrou resto na ${failed.map(f => `Torre ${f.label} (+${fmtInt(f.remainder)})`).join(' e na ')}.`;
       el.style.color = '#ffc72c';
     }
 
@@ -1281,12 +1596,12 @@
       revealEl.classList.remove('hidden');
       revealEl.innerHTML = trueGcd === 1
         ? `<b style="color:#3ecf8e;">MDC(${lista}) = 1</b> — só o 1 divide todas as torres: os números são primos entre si.`
-        : `<b style="color:#3ecf8e;">MDC(${lista}) = ${trueGcd}</b> — o maior número que divide todas as torres exatamente.`;
+        : `<b style="color:#3ecf8e;">MDC(${lista}) = ${fmtInt(trueGcd)}</b> — o maior número que divide todas as torres exatamente.`;
     } else {
       revealEl.classList.add('hidden');
     }
 
-    updateShapeNameBanner(isGcdMatch ? `✓ MDC(${lista}) = ${N} encontrado!` : `Testando N = ${N} em ${lista} → ${failed.length === 0 ? 'divisor comum' : failed.length + ' torre(s) com resto'}`);
+    updateShapeNameBanner(isGcdMatch ? `✓ MDC(${lista}) = ${fmtInt(N)} encontrado!` : `Testando N = ${fmtInt(N)} em ${lista} → ${failed.length === 0 ? 'divisor comum' : failed.length + ' torre(s) com resto'}`);
     return group;
   }
 
@@ -1295,32 +1610,45 @@
     const container = document.getElementById('mdcValueInputs');
     container.innerHTML = MDC_LABELS.slice(0, st.count).map((lab, i) => `
       <div class="row">
-        <label class="row-label" for="mdcValor${i}">Torre ${lab} (1 a 60)</label>
-        <input type="number" id="mdcValor${i}" class="mdc-value-input campo" inputmode="numeric" data-index="${i}" min="1" max="60" value="${st.values[i]}" style="padding:8px 10px;">
+        <label class="row-label" for="mdcValor${i}">Torre ${lab} (blocos)</label>
+        <input type="text" id="mdcValor${i}" class="mdc-value-input campo" inputmode="numeric" autocomplete="off" data-index="${i}" value="${fmtInt(st.values[i])}" style="padding:8px 10px;">
       </div>
-    `).join('');
-    container.querySelectorAll('.mdc-value-input').forEach(inp => {
+    `).join('') + '<div class="aviso" id="mdcValorAviso" aria-live="polite"></div>';
+    const inputs = container.querySelectorAll('.mdc-value-input');
+    inputs.forEach(inp => {
       inp.addEventListener('change', () => {
         const idx = parseInt(inp.dataset.index, 10);
-        let v = parseInt(inp.value, 10);
-        if (isNaN(v)) v = 1;
-        v = Math.max(1, Math.min(60, v));
-        inp.value = v;
-        state.mmcmdc.mdc.values[idx] = v;
-        state.mmcmdc.mdc.needsReframe = true;
-        state.mmcmdc.mdc.revealed = false;
-        ajustarDivisorMdc();
-        renderMdcDivisorButtons();
-        rebuild();
+        const r = validarTorre(inp.value);
+        marcar(inp, r.erro || '');
+        if (!r.erro) {
+          inp.value = fmtInt(r.v);
+          state.mmcmdc.mdc.values[idx] = r.v;
+          state.mmcmdc.mdc.needsReframe = true;
+          state.mmcmdc.mdc.revealed = false;
+          ajustarDivisorMdc();
+          renderMdcDivisorButtons();
+          rebuild();
+        }
+        mostrarAvisos(document.getElementById('mdcValorAviso'), inputs, avisoTetoMdc());
       });
     });
+    mostrarAvisos(document.getElementById('mdcValorAviso'), inputs, avisoTetoMdc());
+  }
+  function valoresMdc() { const st = state.mmcmdc.mdc; return st.values.slice(0, st.count); }
+  function mdcAcimaDoTeto() { return valoresMdc().some(v => v > TETO_TORRE); }
+  function avisoTetoMdc() {
+    return mdcAcimaDoTeto() ? `Desenho torres de até ${TETO_TORRE} blocos (com mais, os cubinhos ficam pequenos demais e a cena pesa no celular). As contas valem para os números digitados.` : '';
   }
 
-  // N pode ser qualquer número de 1 até o menor valor (inclusive 1: números primos entre si).
+  // Ao mudar os valores: N continua se ainda couber no menor valor; senão volta ao menor divisor > 1.
+  // (Digitado, N pode ser maior que o menor valor: a conta mostra a torre toda de resto.)
   function ajustarDivisorMdc() {
     const st = state.mmcmdc.mdc;
     const menor = menorValorMdc();
-    if (st.divisor > menor || st.divisor < 1) st.divisor = divisoresDe(menor).length > 1 ? divisoresDe(menor)[1] : 1;
+    if (st.divisor > menor || st.divisor < 1) {
+      if (menor > LISTA_DIVISORES_ATE) { let k = 2; while (k <= 100000 && menor % k !== 0) k++; st.divisor = k <= 100000 ? k : 1; }
+      else { const d = divisoresDe(menor); st.divisor = d.length > 1 ? d[1] : 1; }
+    }
   }
   function escolherDivisor(n) {
     state.mmcmdc.mdc.divisor = n;
@@ -1329,32 +1657,45 @@
       b.classList.toggle('active', ativo);
       b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
     });
-    document.getElementById('mdcDivisorInput').value = n;
-    document.getElementById('mdcDivisorAviso').textContent = '';
+    const inp = document.getElementById('mdcDivisorInput');
+    inp.value = fmtInt(n);
+    marcarCampo(inp, document.getElementById('mdcDivisorAviso'), '', notaDivisorMaior(n, valoresMdc()));
     rebuild();
   }
   function renderMdcDivisorButtons() {
     const container = document.getElementById('mdcDivisorBtns');
     const menor = menorValorMdc();
+    const titulo = document.getElementById('mdcDivisorTitulo');
+    if (menor > LISTA_DIVISORES_ATE) {
+      // Achar todos os divisores de um número tão grande demoraria no celular: N é digitado.
+      container.innerHTML = '';
+      if (titulo) titulo.textContent = `${fmtInt(menor)} tem mais de 10 algarismos (procurar todos os divisores demoraria): digite N abaixo.`;
+      const inp0 = document.getElementById('mdcDivisorInput');
+      inp0.value = fmtInt(state.mmcmdc.mdc.divisor);
+      marcarCampo(inp0, document.getElementById('mdcDivisorAviso'), '', notaDivisorMaior(state.mmcmdc.mdc.divisor, valoresMdc()));
+      return;
+    }
     const divs = divisoresDe(menor);
-    container.innerHTML = divs.map(n => `<button class="ctrl-btn mdc-divisor-btn${n === state.mmcmdc.mdc.divisor ? ' active' : ''}" data-n="${n}" aria-pressed="${n === state.mmcmdc.mdc.divisor}" aria-label="Testar blocos de ${n}" style="flex:1 1 18%; min-width:44px; min-height:44px; padding:8px 0;">${n}</button>`).join('');
-    container.querySelectorAll('.mdc-divisor-btn').forEach(btn => {
-      btn.addEventListener('click', () => escolherDivisor(parseInt(btn.dataset.n, 10)));
-    });
+    if (divs.length > TETO_BOTOES) {
+      // Número com muitos divisores: um botão para cada não caberia no painel.
+      container.innerHTML = '';
+      if (titulo) titulo.textContent = `${fmtInt(menor)} tem ${fmtInt(divs.length)} divisores (muitos para botões): digite N abaixo.`;
+    } else {
+      if (titulo) titulo.textContent = 'Divisores do menor número (toque para testar):';
+      container.innerHTML = divs.map(n => `<button class="ctrl-btn mdc-divisor-btn${n === state.mmcmdc.mdc.divisor ? ' active' : ''}" data-n="${n}" aria-pressed="${n === state.mmcmdc.mdc.divisor}" aria-label="Testar blocos de ${fmtInt(n)}" style="flex:1 1 18%; min-width:44px; min-height:44px; padding:8px 0;">${fmtInt(n)}</button>`).join('');
+      container.querySelectorAll('.mdc-divisor-btn').forEach(btn => {
+        btn.addEventListener('click', () => escolherDivisor(parseInt(btn.dataset.n, 10)));
+      });
+    }
     const inp = document.getElementById('mdcDivisorInput');
-    inp.max = menor;
-    inp.value = state.mmcmdc.mdc.divisor;
+    inp.value = fmtInt(state.mmcmdc.mdc.divisor);
+    marcarCampo(inp, document.getElementById('mdcDivisorAviso'), '', notaDivisorMaior(state.mmcmdc.mdc.divisor, valoresMdc()));
   }
   function testarDivisorDigitado() {
     const inp = document.getElementById('mdcDivisorInput');
-    const aviso = document.getElementById('mdcDivisorAviso');
-    const menor = menorValorMdc();
-    const n = parseInt(inp.value, 10);
-    if (isNaN(n) || n < 1 || n > menor || String(n) !== String(inp.value).trim()) {
-      aviso.textContent = `Digite um número inteiro de 1 a ${menor} (um divisor comum nunca é maior que o menor número).`;
-      return;
-    }
-    escolherDivisor(n);
+    const r = validarDivisor(inp.value);
+    if (r.erro) { marcarCampo(inp, document.getElementById('mdcDivisorAviso'), r.erro); return; }
+    escolherDivisor(r.v);
   }
 
   function renderMdcGuide() {
@@ -1365,19 +1706,25 @@
   // ================= Top-level tab switching =================
   function resetFracoesCamera() {
     const st = state.fracoes;
+    if (fracoesAcimaDoTeto() || (st.mode === 'operar' && !contaFracoesSegura(st))) {
+      st.precisaEnquadrarAviso = true; // o aviso no lugar da figura se enquadra ao ser desenhado
+      controls.update();
+      return;
+    }
 
     if (st.mode === 'comparar') {
       const n = st.compareCount;
-      const topY = 1.3 * n * 0.5 + 1.2 + 1.3 + 1.2;
-      const botY = 1.3 * n * 0.5 + 1.2 - (n - 1) * 1.3 - 1.1;
-      const targetY = (topY + botY) / 2;
-      const heightSpan = topY - botY;
       // Width must also account for improper fractions, which push the "Inteiro" reference (and
       // every bar) out past 1 whole — without this, a fraction like 7/4 would render wider than
       // the camera was framed for and spill past the edge of the screen.
       const activeBars = st.bars.slice(0, n);
       const maxValue = Math.max(1, ...activeBars.map(b => b.num / b.den));
       const numWholes = Math.max(1, Math.ceil(maxValue - 1e-9));
+      const kv = escalaComparar(numWholes); // a parte vertical cresce junto (ver buildFracoesGroup)
+      const topY = (1.3 * n * 0.5 + 1.2 + 1.3 + 1.2) * kv;
+      const botY = (1.3 * n * 0.5 + 1.2 - (n - 1) * 1.3 - 1.1) * kv;
+      const targetY = (topY + botY) / 2;
+      const heightSpan = topY - botY;
       const widthSpan = numWholes * 8 + 3;
       const dist = Math.max(heightSpan * 1.75, widthSpan * 1.05, 15);
       posicionarCamera(0, targetY + dist * 0.22, dist * 0.97, 0, targetY, 0);
@@ -1385,7 +1732,7 @@
       // A horizontal chain of stacked fractions — width scales with how many terms are being
       // multiplied, height stays fixed (numerator/arrow/denominator only needs so much room).
       const n = st.opCount;
-      const widthSpan = (n + 1) * 2.5 + 3;
+      const widthSpan = (n + 1) * layoutMultiplicar(st).cellW + 3;
       const dist = Math.max(widthSpan * 0.95, 10);
       posicionarCamera(0, dist * 0.42, dist * 0.95, 0, 0, 0);
     } else if (st.opOperation === 'dividir') {
@@ -1400,7 +1747,7 @@
       const n = st.opCount;
       const BLOCK_H = 7.2; // must match renderStepBlock's spacing
       const currentTitleY = 3.1 - st.stepIndex * BLOCK_H;
-      const widthSpan = n * 2.35 + 5.5;
+      const widthSpan = layoutSomar(st).widthSpan;
       const heightSpan = 7.6; // enough for one step's tallest case (the extra equivalent-
       // fractions row in Step 3), not the whole accumulated stack
       const targetY = currentTitleY - 2.3;
@@ -1644,6 +1991,19 @@
       group.add(lbl);
     }
 
+    if (st.mode === 'comparar' && fracoesAcimaDoTeto()) {
+      // Fase 4b: barras com pedaços demais (ou inteiros demais) não são desenhadas; a comparação
+      // exata (n1·d2 = n2·d1) continua valendo para as frações digitadas.
+      const n = st.compareCount;
+      const activeBars = st.bars.slice(0, n);
+      const grupos = gruposEquivalentes(activeBars);
+      const linhas = [grupos.length ? `Equivalentes: ${grupos.map(g => g.map(i => frTxt(activeBars[i])).join(' = ')).join(' · ')}` : `Nenhuma equivalente: ${activeBars.map(frTxt).join(', ')}`,
+        `Desenho barras de até ${TETO_PEDACOS} pedaços e até ${TETO_INTEIROS} inteiros:`, 'com mais, os pedaços ficam finos demais para ver.'];
+      avisoNaCena(group, linhas, 'frente');
+      if (st.precisaEnquadrarAviso) { st.precisaEnquadrarAviso = false; enquadrarAvisoNaCena(linhas, 'frente'); }
+      mensagemComparar(activeBars, grupos);
+      return group;
+    }
     if (st.mode === 'comparar') {
       const n = st.compareCount;
       const activeBars = st.bars.slice(0, n);
@@ -1651,25 +2011,29 @@
       const numWholes = Math.max(1, Math.ceil(maxValue - 1e-9));
       const totalLen = numWholes * BAR_LEN;
       const startX = -totalLen / 2;
-      const topY = 1.3 * n * 0.5 + 1.2;
+      // Fase 4b: com muitos inteiros a figura fica larga; tudo o que é vertical (altura das barras,
+      // espaço entre elas, rótulos) cresce junto (kv), para os rótulos continuarem legíveis.
+      const kv = escalaComparar(numWholes);
+      const BH = BAR_H * kv, BD = BAR_D * kv, ROW = 1.3 * kv;
+      const topY = (1.3 * n * 0.5 + 1.2) * kv;
 
       // The "Inteiro" reference is now `numWholes` whole-blocks side by side (not just one) —
       // enough to give an improper fraction (bigger than 1) something to measure itself against,
       // with each boundary numbered so it's obvious how many wholes have gone by.
-      const refY = topY + 1.3;
+      const refY = topY + ROW;
       for (let w = 0; w < numWholes; w++) {
-        const box = new THREE.Mesh(new THREE.BoxGeometry(BAR_LEN * 0.96, BAR_H, BAR_D), new THREE.MeshStandardMaterial({ color: colorWhole, roughness: 0.6, metalness: 0.1 }));
+        const box = new THREE.Mesh(new THREE.BoxGeometry(BAR_LEN * 0.96, BH, BD), new THREE.MeshStandardMaterial({ color: colorWhole, roughness: 0.6, metalness: 0.1 }));
         box.position.set(startX + BAR_LEN * (w + 0.5), refY, 0);
         group.add(box);
         const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color: 0x0a1c3a, transparent: true, opacity: 0.6 }));
         edges.position.copy(box.position);
         group.add(edges);
-        const markLbl = makeTextSprite(`${w + 1}`, { color: '#0a1c3a', bg: 'rgba(255,255,255,0.92)', fontSize: 38, bold: true, scale: 0.4 });
-        markLbl.position.set(startX + BAR_LEN * (w + 1), refY, 0.55);
+        const markLbl = makeTextSprite(`${w + 1}`, { color: '#0a1c3a', bg: 'rgba(255,255,255,0.92)', fontSize: 38, bold: true, scale: 0.4 * kv });
+        markLbl.position.set(startX + BAR_LEN * (w + 1), refY, 0.55 * kv);
         group.add(markLbl);
       }
-      const refLbl = makeTextSprite(numWholes > 1 ? `Inteiros (até ${numWholes})` : 'Inteiro (1)', { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 60, bold: true, scale: 0.85 });
-      refLbl.position.set(0, refY + 0.85, 0.5);
+      const refLbl = makeTextSprite(numWholes > 1 ? `Inteiros (até ${numWholes})` : 'Inteiro (1)', { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 60, bold: true, scale: 0.85 * kv });
+      refLbl.position.set(0, refY + 0.85 * kv, 0.5 * kv);
       group.add(refLbl);
 
       // Each fraction bar's segments always represent exactly 1/den of ONE whole, so a bar simply
@@ -1682,7 +2046,7 @@
         // Pedaços cheios e vazios: uma malha instanciada para cada tipo (e não uma por pedaço).
         const cheios = [], vazios = [];
         for (let i = 0; i < totalSegments; i++) (i < num ? cheios : vazios).push({ x: startX + segLen * (i + 0.5), y, z: 0 });
-        const geo = new THREE.BoxGeometry(segLen * 0.94, BAR_H, BAR_D);
+        const geo = new THREE.BoxGeometry(segLen * 0.94, BH, BD);
         [[cheios, matCor(color, { roughness: 0.6, metalness: 0.1 })], [vazios, matCor(emptyColor, { roughness: 0.6, metalness: 0.1, transparent: true, opacity: 0.4 })]].forEach(([lista, mat]) => {
           if (!lista.length) return;
           const im = new THREE.InstancedMesh(geo, mat, lista.length);
@@ -1692,9 +2056,9 @@
           im.frustumCulled = false;
           group.add(im);
         });
-        arestasCubos(group, cheios.concat(vazios), segLen * 0.94, 0x0a1c3a, 0.6, BAR_H, BAR_D);
-        const lbl = makeTextSprite(label, { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 68, bold: true, scale: 0.95 });
-        lbl.position.set(0, y + 0.85, 0.5);
+        arestasCubos(group, cheios.concat(vazios), segLen * 0.94, 0x0a1c3a, 0.6, BH, BD);
+        const lbl = makeTextSprite(label, { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 68, bold: true, scale: 0.95 * kv });
+        lbl.position.set(0, y + 0.85 * kv, 0.5 * kv);
         group.add(lbl);
       }
 
@@ -1702,44 +2066,23 @@
       activeBars.forEach((b, i) => {
         const isImproper = b.num > b.den;
         const inteiros = Math.floor(b.num / b.den), resto = b.num % b.den;
-        const mixedNote = isImproper ? `  =  ${inteiros} inteiro${inteiros > 1 ? 's' : ''}${resto ? ` e ${resto}/${b.den}` : ''}` : '';
-        drawFractionBar(topY - i * 1.3, b.den, b.num, FRAC_COLORS[i], `${FRAC_LABELS[i]}: ${b.num}/${b.den}${mixedNote}`);
+        const mixedNote = isImproper ? `  =  ${fmtTermo(inteiros)} inteiro${inteiros > 1 ? 's' : ''}${resto ? ` e ${fmtTermo(resto)}/${fmtTermo(b.den)}` : ''}` : '';
+        drawFractionBar(topY - i * ROW, b.den, b.num, FRAC_COLORS[i], `${FRAC_LABELS[i]}: ${frTxt(b)}${mixedNote}`);
       });
 
-      // Group bars whose fill lengths match (within a small tolerance) — each group of 2+ gets
-      // its own vertical marker line spanning the full stack, so it's obvious at a glance which
-      // ones line up, even with several fractions on screen at once.
-      const groups = [];
-      const used = new Array(n).fill(false);
-      for (let i = 0; i < n; i++) {
-        if (used[i]) continue;
-        const grp = [i];
-        for (let j = i + 1; j < n; j++) {
-          if (!used[j] && saoEquivalentes(activeBars[i], activeBars[j])) { grp.push(j); used[j] = true; } // exato: n1·d2 = n2·d1
-        }
-        if (grp.length > 1) { groups.push(grp); grp.forEach(idx => used[idx] = true); }
-      }
+      // Barras equivalentes (conta exata n1·d2 = n2·d1): cada grupo de 2 ou mais ganha a sua linha
+      // vertical por toda a pilha, para ver de relance quais terminam no mesmo ponto.
+      const groups = gruposEquivalentes(activeBars);
 
-      const spanTop = refY + 0.9, spanBottom = topY - (n - 1) * 1.3 - 0.5;
+      const spanTop = refY + 0.9 * kv, spanBottom = topY - (n - 1) * ROW - 0.5 * kv;
       groups.forEach(grp => {
         const lineX = startX + fills[grp[0]];
-        const line = new THREE.Mesh(new THREE.BoxGeometry(0.07, spanTop - spanBottom, 0.07), new THREE.MeshStandardMaterial({ color: 0x3ecf8e, emissive: 0x3ecf8e, emissiveIntensity: 0.6 }));
+        const line = new THREE.Mesh(new THREE.BoxGeometry(0.07 * Math.sqrt(kv), spanTop - spanBottom, 0.07 * kv), new THREE.MeshStandardMaterial({ color: 0x3ecf8e, emissive: 0x3ecf8e, emissiveIntensity: 0.6 }));
         line.position.set(lineX, (spanTop + spanBottom) / 2, 0);
         group.add(line);
       });
 
-      const msg = document.getElementById('fracResultMsg');
-      if (groups.length > 0) {
-        const lines = groups.map(grp => `${grp.map(i => `${FRAC_LABELS[i]} (${activeBars[i].num}/${activeBars[i].den})`).join(' = ')}`);
-        msg.innerHTML = `✓ Equivalentes: ${lines.join('  •  ')}`;
-        msg.style.background = 'rgba(62,207,142,0.18)'; msg.style.color = '#3ecf8e'; msg.style.border = '1px solid #3ecf8e';
-      } else {
-        msg.textContent = `✗ Nenhuma fração é equivalente a outra — todas terminam em pontos diferentes da barra.`;
-        // (equivalência conferida pela conta exata n1·d2 = n2·d1, não pela medida da barra)
-        msg.style.background = 'rgba(224,72,62,0.18)'; msg.style.color = '#e0483e'; msg.style.border = '1px solid #e0483e';
-      }
-      document.getElementById('fracStatLines').innerHTML = activeBars.map((b, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Barra ${FRAC_LABELS[i]}</span><span class="num">${b.num}/${b.den}</span></div>`).join('');
-      updateShapeNameBanner(groups.length > 0 ? `Equivalência encontrada entre ${groups.map(g => g.map(i => FRAC_LABELS[i]).join('=')).join(', ')}` : `Comparando ${activeBars.map(b => `${b.num}/${b.den}`).join(', ')}`);
+      mensagemComparar(activeBars, groups);
     } else {
       buildOperacoesDisplay(group, st);
     }
@@ -1747,8 +2090,44 @@
     return group;
   }
 
+  // Comparar: com mais de um inteiro, a figura alarga (8 por inteiro); a parte vertical acompanha.
+  function escalaComparar(numWholes) { return Math.max(1, (numWholes * 8 + 3) * 1.05 / 15); }
+  function frTxt(f) { return `${fmtTermo(f.num)}/${fmtTermo(f.den)}`; }
+  function fracoesAcimaDoTeto() {
+    const st = state.fracoes;
+    if (st.mode !== 'comparar') return false;
+    return st.bars.slice(0, st.compareCount).some(b => { const w = Math.max(1, Math.ceil(b.num / b.den - 1e-9)); return w > TETO_INTEIROS || w * b.den > TETO_PEDACOS; });
+  }
+  function avisoTetoFracoes() {
+    return fracoesAcimaDoTeto() ? `Desenho barras de até ${TETO_PEDACOS} pedaços e até ${TETO_INTEIROS} inteiros (com mais, os pedaços ficam finos demais para ver). A comparação vale para as frações digitadas.` : '';
+  }
+  function gruposEquivalentes(barras) {
+    const groups = [], used = new Array(barras.length).fill(false);
+    for (let i = 0; i < barras.length; i++) {
+      if (used[i]) continue;
+      const grp = [i];
+      for (let j = i + 1; j < barras.length; j++) if (!used[j] && saoEquivalentes(barras[i], barras[j])) { grp.push(j); used[j] = true; }
+      if (grp.length > 1) { groups.push(grp); grp.forEach(idx => used[idx] = true); }
+    }
+    return groups;
+  }
+  function mensagemComparar(activeBars, groups) {
+    const msg = document.getElementById('fracResultMsg');
+    if (groups.length > 0) {
+      const lines = groups.map(grp => `${grp.map(i => `${FRAC_LABELS[i]} (${frTxt(activeBars[i])})`).join(' = ')}`);
+      msg.innerHTML = `✓ Equivalentes: ${lines.join('  •  ')}`;
+      msg.style.background = 'rgba(62,207,142,0.18)'; msg.style.color = '#3ecf8e'; msg.style.border = '1px solid #3ecf8e';
+    } else {
+      msg.textContent = fracoesAcimaDoTeto() ? '✗ Nenhuma fração é equivalente a outra (conta exata: n1 × d2 é diferente de n2 × d1).' : `✗ Nenhuma fração é equivalente a outra — todas terminam em pontos diferentes da barra.`;
+      // (equivalência conferida pela conta exata n1·d2 = n2·d1, não pela medida da barra)
+      msg.style.background = 'rgba(224,72,62,0.18)'; msg.style.color = '#e0483e'; msg.style.border = '1px solid #e0483e';
+    }
+    document.getElementById('fracStatLines').innerHTML = activeBars.map((b, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Barra ${FRAC_LABELS[i]}</span><span class="num">${frTxt(b)}</span></div>`).join('');
+    updateShapeNameBanner(groups.length > 0 ? `Equivalência encontrada entre ${groups.map(g => g.map(i => FRAC_LABELS[i]).join('=')).join(', ')}` : `Comparando ${activeBars.map(frTxt).join(', ')}`);
+  }
+
   function exprString(fracs) {
-    return fracs.map((f, i) => `${i === 0 ? '' : (f.sign >= 0 ? ' + ' : ' − ')}${f.num}/${f.den}`).join('');
+    return fracs.map((f, i) => `${i === 0 ? '' : (f.sign >= 0 ? ' + ' : ' − ')}${frTxt(f)}`).join('');
   }
 
   // ---- Somar / Subtrair — walks through the exact 5-step path the teacher described ----
@@ -1758,7 +2137,7 @@
   // near the general area.
   // Texto escuro sobre fundo claro (amarelo, ciano, verde…), branco só sobre azul-marinho.
   function corTextoPara(bg) { return /^rgba\((22,58,114|10,28,58)/.test(bg) ? '#ffffff' : '#0a1c3a'; }
-  function txtNum(v) { return typeof v === 'number' ? Lab.fmtE(v, 0) : String(v); }
+  function txtNum(v) { return typeof v === 'number' ? fmtTermo(v) : String(v); }
   function addFractionStack(group, x, y, num, den, bg, scale) {
     scale = scale || 1;
     if (den === 1 && typeof num === 'number') {
@@ -1774,7 +2153,8 @@
     const denLbl = makeTextSprite(txtNum(den), { color: corTextoPara(bg), bg, fontSize: 62 * scale, bold: true, scale: 0.68 * scale });
     denLbl.position.set(x, y - 0.62 * scale, 0.4);
     group.add(denLbl);
-    const lineBar = new THREE.Mesh(new THREE.BoxGeometry(1.3 * scale, 0.05, 0.35), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+    const largura = Math.max(1.3 * scale, larguraRotuloMundo(txtNum(num), 62 * scale, 0.68 * scale), larguraRotuloMundo(txtNum(den), 62 * scale, 0.68 * scale));
+    const lineBar = new THREE.Mesh(new THREE.BoxGeometry(largura, 0.05, 0.35), new THREE.MeshStandardMaterial({ color: 0xffffff }));
     lineBar.position.set(x, y, 0.2);
     group.add(lineBar);
     return { num: new THREE.Vector3(x, y + 0.62 * scale, 0.4), den: new THREE.Vector3(x, y - 0.62 * scale, 0.4) };
@@ -1813,13 +2193,8 @@
   }
 
   function buildSomarSubtrairDisplay(group, st) {
-    const fracs = st.opFracs.slice(0, st.opCount);
+    const { fracs, dens, M, ks, ns, combinedNum } = contaSomar(st);
     const n = fracs.length;
-    const dens = fracs.map(f => f.den);
-    const M = dens.reduce((a, b) => lcm(a, b));
-    const ks = dens.map(d => M / d);
-    const ns = fracs.map((f, i) => f.num * ks[i]);
-    const combinedNum = ns.reduce((acc, num, i) => (i === 0 ? num : acc + fracs[i].sign * num), 0);
     const g = gcd(Math.abs(combinedNum), M);
     const simpNum = combinedNum / g, simpDen = M / g;
     const exprTxt = exprString(fracs);
@@ -1833,7 +2208,7 @@
       'Passo 5 — Resultado final',
     ];
 
-    const cellW = 2.35;
+    const cellW = layoutSomar(st).cellW; // 2,35, ou mais com números longos
     const colors = fracs.map((f, i) => gearColorCss(FRAC_COLORS[i], 0.92));
     const BLOCK_H = 7.2; // vertical gap between one step's title and the next step's title —
     // generous enough that even Step 3 (the tallest, with its extra "frações equivalentes" row)
@@ -1876,7 +2251,7 @@
         addCurvedArrow(group, new THREE.Vector3(rightEdge + 0.85, rowY, 0.4), new THREE.Vector3(rightEdge + 1.75, rowY, 0.4));
 
         const boxY = rowY - 2.1;
-        const mmcBox = makeTextSprite(`MMC(${dens.join(', ')}) = ${M}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 58, bold: true, scale: 0.7 });
+        const mmcBox = makeTextSprite(`MMC(${dens.map(fmtTermo).join(', ')}) = ${fmtTermo(M)}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 58, bold: true, scale: 0.7 });
         mmcBox.position.set(0, boxY, 0.5);
         group.add(mmcBox);
         anchors.forEach(a => addCurvedArrow(group, a.den, new THREE.Vector3(0, boxY + 0.5, 0.3)));
@@ -1891,10 +2266,10 @@
         const boxY = rowY - 2.15;
         anchors.forEach((a, i) => {
           const boxX = -(n * cellW) / 2 + cellW / 2 + i * cellW - 1.4;
-          const box = makeTextSprite(`${M} ÷ ${dens[i]} = ${ks[i]}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.95)', fontSize: 44, bold: true, scale: 0.52 });
+          const box = makeTextSprite(`${fmtTermo(M)} ÷ ${fmtTermo(dens[i])} = ${fmtTermo(ks[i])}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.95)', fontSize: 44, bold: true, scale: 0.52 });
           box.position.set(boxX, boxY, 0.5);
           group.add(box);
-          addCurvedArrow(group, a.den, new THREE.Vector3(boxX, boxY + 0.4, 0.3), `×${ks[i]}`);
+          addCurvedArrow(group, a.den, new THREE.Vector3(boxX, boxY + 0.4, 0.3), `×${fmtTermo(ks[i])}`);
         });
       } else if (stepNum === 2) {
         const { anchors, rightEdge } = layoutRow(rowY, fracs.map(f => f.num), dens, 1, -1.4);
@@ -1904,10 +2279,10 @@
         const boxY = rowY - 2.15;
         anchors.forEach((a, i) => {
           const boxX = -(n * cellW) / 2 + cellW / 2 + i * cellW - 1.4;
-          const box = makeTextSprite(`${fracs[i].num} × ${ks[i]} = ${ns[i]}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.95)', fontSize: 44, bold: true, scale: 0.52 });
+          const box = makeTextSprite(`${fmtTermo(fracs[i].num)} × ${fmtTermo(ks[i])} = ${fmtTermo(ns[i])}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.95)', fontSize: 44, bold: true, scale: 0.52 });
           box.position.set(boxX, boxY, 0.5);
           group.add(box);
-          addCurvedArrow(group, a.num, new THREE.Vector3(boxX, boxY + 0.4, 0.3), `×${ks[i]}`);
+          addCurvedArrow(group, a.num, new THREE.Vector3(boxX, boxY + 0.4, 0.3), `×${fmtTermo(ks[i])}`);
         });
 
         const equivY = boxY - 1.7;
@@ -1921,16 +2296,18 @@
         addFractionStack(group, rightEdge + 1.5, rowY, combinedNum, M, 'rgba(255,217,61,0.95)');
 
         const boxY = rowY - 2.1;
-        const combExpr = ns.map((num, i) => `${i === 0 ? '' : (fracs[i].sign >= 0 ? '+' : '−')}${num}`).join('');
+        const combExpr = ns.map((num, i) => `${i === 0 ? '' : (fracs[i].sign >= 0 ? '+' : '−')}${fmtTermo(num)}`).join('');
         const box = makeTextSprite(`${combExpr}  =  ${txtNum(combinedNum)}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 52, bold: true, scale: 0.64 });
         box.position.set(0, boxY, 0.5);
         group.add(box);
         anchors.forEach(a => addCurvedArrow(group, a.num, new THREE.Vector3(0, boxY + 0.5, 0.3)));
       } else {
-        addFractionStack(group, simpDen !== M ? -1.6 : 0, rowY, combinedNum, M, 'rgba(255,217,61,0.97)', 1.25);
+        const w1 = Math.max(larguraRotuloMundo(txtNum(combinedNum), 77.5, 0.85), larguraRotuloMundo(txtNum(M), 77.5, 0.85));
+        const w2 = Math.max(larguraRotuloMundo(txtNum(simpNum), 77.5, 0.85), larguraRotuloMundo(txtNum(simpDen), 77.5, 0.85));
+        addFractionStack(group, simpDen !== M ? -Math.max(1.6, w1 / 2 + 0.55) : 0, rowY, combinedNum, M, 'rgba(255,217,61,0.97)', 1.25);
         if (simpDen !== M) {
           addOpSymbol(group, 0.1, rowY, '=', '#0a1c3a', 'transparent');
-          addFractionStack(group, 1.9, rowY, simpNum, simpDen, 'rgba(62,207,142,0.95)', 1.25);
+          addFractionStack(group, Math.max(1.9, w2 / 2 + 0.75), rowY, simpNum, simpDen, 'rgba(62,207,142,0.95)', 1.25);
         }
       }
     }
@@ -1940,10 +2317,10 @@
     }
 
     document.getElementById('fracStepIndicator').textContent = `Passo ${stepIdx + 1} de 5`;
-    document.getElementById('fracStatLines').innerHTML = fracs.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${i === 0 ? '' : (f.sign >= 0 ? '+ ' : '− ')}${f.num}/${f.den}</span></div>`).join('');
+    document.getElementById('fracStatLines').innerHTML = fracs.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${i === 0 ? '' : (f.sign >= 0 ? '+ ' : '− ')}${frTxt(f)}</span></div>`).join('');
     const msg = document.getElementById('fracResultMsg');
-    const brutoTxt = `${txtNum(combinedNum)}/${M}`;
-    const simpTxt = Lab.fracao(combinedNum, M);
+    const brutoTxt = `${fmtTermo(combinedNum)}/${fmtTermo(M)}`;
+    const simpTxt = fracaoBR(combinedNum, M);
     msg.textContent = `${exprTxt}  =  ${brutoTxt}${simpTxt !== brutoTxt ? `  =  ${simpTxt}` : ''}`;
     msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
     updateShapeNameBanner(`${exprTxt}  =  ${simpTxt}`);
@@ -1956,7 +2333,8 @@
     const resultNum = fracs.reduce((a, f) => a * f.num, 1);
     const resultDen = fracs.reduce((a, f) => a * f.den, 1);
     
-    const cellW = 2.5;
+    const lay = layoutMultiplicar(st);
+    const cellW = lay.cellW; // 2,5, ou mais com números longos
     const totalW = (n + 1) * cellW;
     const startX = -totalW / 2 + cellW / 2;
     const numY = 1.0, denY = -1.0;
@@ -1965,24 +2343,24 @@
     fracs.forEach((f, i) => {
       const x = startX + i * cellW;
       positions.push(x);
-      const numLbl = makeTextSprite(`${f.num}`, { color: '#0a1c3a', bg: gearColorCss(FRAC_COLORS[i], 0.92), fontSize: 58, bold: true, scale: 0.66 });
+      const numLbl = makeTextSprite(fmtTermo(f.num), { color: '#0a1c3a', bg: gearColorCss(FRAC_COLORS[i], 0.92), fontSize: 58, bold: true, scale: 0.66 });
       numLbl.position.set(x, numY, 0.4);
       group.add(numLbl);
-      const denLbl = makeTextSprite(`${f.den}`, { color: '#0a1c3a', bg: gearColorCss(FRAC_COLORS[i], 0.92), fontSize: 58, bold: true, scale: 0.66 });
+      const denLbl = makeTextSprite(fmtTermo(f.den), { color: '#0a1c3a', bg: gearColorCss(FRAC_COLORS[i], 0.92), fontSize: 58, bold: true, scale: 0.66 });
       denLbl.position.set(x, denY, 0.4);
       group.add(denLbl);
-      const lineBar = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.05, 0.4), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+      const lineBar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.35, lay.colW), 0.05, 0.4), new THREE.MeshStandardMaterial({ color: 0xffffff }));
       lineBar.position.set(x, 0, 0.2);
       group.add(lineBar);
     });
     const resultX = startX + n * cellW;
-    const resNumLbl = makeTextSprite(`${resultNum}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 60, bold: true, scale: 0.7 });
+    const resNumLbl = makeTextSprite(fmtTermo(resultNum), { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 60, bold: true, scale: 0.7 });
     resNumLbl.position.set(resultX, numY, 0.4);
     group.add(resNumLbl);
-    const resDenLbl = makeTextSprite(`${resultDen}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 60, bold: true, scale: 0.7 });
+    const resDenLbl = makeTextSprite(fmtTermo(resultDen), { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 60, bold: true, scale: 0.7 });
     resDenLbl.position.set(resultX, denY, 0.4);
     group.add(resDenLbl);
-    const resLineBar = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.05, 0.4), new THREE.MeshStandardMaterial({ color: 0xffd93d }));
+    const resLineBar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.35, lay.colW), 0.05, 0.4), new THREE.MeshStandardMaterial({ color: 0xffd93d }));
     resLineBar.position.set(resultX, 0, 0.2);
     group.add(resLineBar);
 
@@ -2020,16 +2398,76 @@
     addArrowChain(numY, 1);
     addArrowChain(denY, -1);
 
-    const exprTxt = fracs.map(f => `${f.num}/${f.den}`).join(' × ');
-    document.getElementById('fracStatLines').innerHTML = fracs.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${f.num}/${f.den}</span></div>`).join('');
+    const exprTxt = fracs.map(frTxt).join(' × ');
+    document.getElementById('fracStatLines').innerHTML = fracs.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${frTxt(f)}</span></div>`).join('');
     const msg = document.getElementById('fracResultMsg');
-    const simpMul = Lab.fracao(resultNum, resultDen);
-    msg.textContent = `${exprTxt}  =  ${resultNum}/${resultDen}${simpMul !== `${resultNum}/${resultDen}` ? `  =  ${simpMul}` : ''}`;
+    const simpMul = fracaoBR(resultNum, resultDen);
+    const brutoMul = `${fmtTermo(resultNum)}/${fmtTermo(resultDen)}`;
+    msg.textContent = `${exprTxt}  =  ${brutoMul}${simpMul !== brutoMul ? `  =  ${simpMul}` : ''}`;
     msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
     updateShapeNameBanner(`${exprTxt}  =  ${simpMul}`);
   }
 
+  // Fase 4b: as contas com frações usam inteiros exatos; se algum resultado passar do maior inteiro
+  // exato do computador (9.007.199.254.740.991), o laboratório avisa em vez de mostrar conta errada.
+  function contaSomar(st) {
+    const fracs = st.opFracs.slice(0, st.opCount);
+    const dens = fracs.map(f => f.den);
+    const M = dens.reduce((a, b) => lcm(a, b));
+    const ks = dens.map(d => M / d);
+    const ns = fracs.map((f, i) => f.num * ks[i]);
+    const combinedNum = ns.reduce((acc, num, i) => (i === 0 ? num : acc + fracs[i].sign * num), 0);
+    const soma = ns.reduce((a, b) => a + b, 0);
+    return { fracs, dens, M, ks, ns, combinedNum, segura: [M, soma].concat(ns).every(Number.isSafeInteger) };
+  }
+  function contaFracoesSegura(st) {
+    if (st.opOperation === 'multiplicar') {
+      const fr = st.opFracs.slice(0, st.opCount);
+      return Number.isSafeInteger(fr.reduce((a, f) => a * f.num, 1)) && Number.isSafeInteger(fr.reduce((a, f) => a * f.den, 1));
+    }
+    if (st.opOperation === 'dividir') {
+      const a = st.opFracs[0], b = st.opFracs[1];
+      return Number.isSafeInteger(a.num * b.den) && Number.isSafeInteger(a.den * b.num);
+    }
+    return contaSomar(st).segura;
+  }
+  const LINHAS_CONTA_GRANDE = ['Conta grande demais para o computador', 'Um resultado passa de 9.007.199.254.740.991, o maior inteiro', 'que o computador guarda com exatidão: use números menores.'];
+  // Largura das colunas: números longos ganham espaço (os rótulos não se encostam).
+  function layoutSomar(st) {
+    const c = contaSomar(st);
+    let w = 0;
+    c.fracs.forEach((f, i) => {
+      w = Math.max(w, larguraRotuloMundo(`${fmtTermo(c.M)} ÷ ${fmtTermo(f.den)} = ${fmtTermo(c.ks[i])}`, 44, 0.52),
+        larguraRotuloMundo(`${fmtTermo(f.num)} × ${fmtTermo(c.ks[i])} = ${fmtTermo(c.ns[i])}`, 44, 0.52),
+        larguraRotuloMundo(fmtTermo(c.ns[i]), 62, 0.68) + 0.9, larguraRotuloMundo(fmtTermo(c.M), 62, 0.68) + 0.9,
+        larguraRotuloMundo(fmtTermo(f.num), 62, 0.68) + 0.9, larguraRotuloMundo(fmtTermo(f.den), 62, 0.68) + 0.9);
+    });
+    const cellW = Math.max(2.35, w + 0.35);
+    const n = c.fracs.length;
+    const extraM = Math.max(0, larguraRotuloMundo(fmtTermo(c.M), 62, 0.68) - 1.3);
+    const caixaMmc = larguraRotuloMundo(`MMC(${c.dens.map(fmtTermo).join(', ')}) = ${fmtTermo(c.M)}`, 58, 0.7);
+    return { cellW, widthSpan: Math.max(n * cellW + 5.5 + extraM, caixaMmc + 2) };
+  }
+  function layoutMultiplicar(st) {
+    const fr = st.opFracs.slice(0, st.opCount);
+    const rn = fr.reduce((a, f) => a * f.num, 1), rd = fr.reduce((a, f) => a * f.den, 1);
+    let w = Math.max(larguraRotuloMundo(fmtTermo(rn), 60, 0.7), larguraRotuloMundo(fmtTermo(rd), 60, 0.7));
+    fr.forEach(f => { w = Math.max(w, larguraRotuloMundo(fmtTermo(f.num), 58, 0.66), larguraRotuloMundo(fmtTermo(f.den), 58, 0.66)); });
+    return { cellW: Math.max(2.5, w + 1.0), colW: w };
+  }
+
   function buildOperacoesDisplay(group, st) {
+    if (!contaFracoesSegura(st)) {
+      avisoNaCena(group, LINHAS_CONTA_GRANDE, 'frente');
+      if (st.precisaEnquadrarAviso) { st.precisaEnquadrarAviso = false; enquadrarAvisoNaCena(LINHAS_CONTA_GRANDE, 'frente'); }
+      const msg = document.getElementById('fracResultMsg');
+      msg.textContent = `⚠ ${LINHAS_CONTA_GRANDE[1]} ${LINHAS_CONTA_GRANDE[2]}`;
+      msg.style.background = 'rgba(224,72,62,0.18)'; msg.style.color = '#ff7a70'; msg.style.border = '1px solid #e0483e';
+      const fr = st.opOperation === 'dividir' ? st.opFracs.slice(0, 2) : st.opFracs.slice(0, st.opCount);
+      document.getElementById('fracStatLines').innerHTML = fr.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${frTxt(f)}</span></div>`).join('');
+      updateShapeNameBanner('Conta grande demais para o computador');
+      return;
+    }
     if (st.opOperation === 'multiplicar') buildMultiplicarDisplay(group, st);
     else if (st.opOperation === 'dividir') buildDividirDisplay(group, st);
     else buildSomarSubtrairDisplay(group, st);
@@ -2079,10 +2517,10 @@
     function drawDivStack(x, y, num, den, bg, flip, tag) {
       const numY = y + 0.62 * (1 - 2 * flip);
       const denY = y - 0.62 * (1 - 2 * flip);
-      const numLbl = makeTextSprite(`${num}`, { color: corTextoPara(bg), bg, fontSize: 62, bold: true, scale: 0.68 });
+      const numLbl = makeTextSprite(fmtTermo(num), { color: corTextoPara(bg), bg, fontSize: 62, bold: true, scale: 0.68 });
       numLbl.position.set(x, numY, 0.4);
       group.add(numLbl);
-      const denLbl = makeTextSprite(`${den}`, { color: corTextoPara(bg), bg, fontSize: 62, bold: true, scale: 0.68 });
+      const denLbl = makeTextSprite(fmtTermo(den), { color: corTextoPara(bg), bg, fontSize: 62, bold: true, scale: 0.68 });
       denLbl.position.set(x, denY, 0.4);
       group.add(denLbl);
       const lineBar = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.05, 0.35), new THREE.MeshStandardMaterial({ color: 0xffffff }));
@@ -2115,24 +2553,25 @@
       addFractionStack(group, eqX + 1.4, DIV_TGT_A.y, simpNum, simpDen, 'rgba(255,217,61,0.97)', 1.15);
 
       const msg = document.getElementById('fracResultMsg');
-      msg.textContent = `${barA.num}/${barA.den} ÷ ${barB.num}/${barB.den}  =  ${barA.num}/${barA.den} × ${barB.den}/${barB.num}  =  ${resNum}/${resDen}${simpDiv !== `${resNum}/${resDen}` ? `  =  ${simpDiv}` : ''}`;
+      const brutoDiv = `${fmtTermo(resNum)}/${fmtTermo(resDen)}`;
+      msg.textContent = `${frTxt(barA)} ÷ ${frTxt(barB)}  =  ${frTxt(barA)} × ${fmtTermo(barB.den)}/${fmtTermo(barB.num)}  =  ${brutoDiv}${simpDiv !== brutoDiv ? `  =  ${simpDiv}` : ''}`;
       msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
-      updateShapeNameBanner(`${barA.num}/${barA.den} ÷ ${barB.num}/${barB.den} = ${simpDiv}`);
+      updateShapeNameBanner(`${frTxt(barA)} ÷ ${frTxt(barB)} = ${simpDiv}`);
     } else {
       const msg = document.getElementById('fracResultMsg');
       msg.textContent = d.aPlaced
         ? 'Agora arraste a Fração B para o segundo espaço — repare que ela vai invertendo enquanto você arrasta.'
         : 'Arraste a Fração A para o primeiro espaço (ela mantém o mesmo valor).';
       msg.style.background = 'rgba(255,217,61,0.12)'; msg.style.color = '#ffd93d'; msg.style.border = '1px dashed #ffd93d';
-      updateShapeNameBanner(`${barA.num}/${barA.den} ÷ ${barB.num}/${barB.den} = ?`);
+      updateShapeNameBanner(`${frTxt(barA)} ÷ ${frTxt(barB)} = ?`);
     }
-    document.getElementById('fracStatLines').innerHTML = `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[0], 1)};">Fração A</span><span class="num">${barA.num}/${barA.den}</span></div><div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[1], 1)};">Fração B</span><span class="num">${barB.num}/${barB.den}</span></div>`;
+    document.getElementById('fracStatLines').innerHTML = `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[0], 1)};">Fração A</span><span class="num">${frTxt(barA)}</span></div><div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[1], 1)};">Fração B</span><span class="num">${frTxt(barB)}</span></div>`;
   }
 
   function mostrarDivisaoPorZero() {
     const barB = state.fracoes.opFracs[1];
     const msg = document.getElementById('fracResultMsg');
-    msg.textContent = `Não dá para dividir por ${barB.num}/${barB.den}: essa fração vale 0, e não existe divisão por zero (o 0 não tem inverso — virar ${barB.num}/${barB.den} de cabeça para baixo daria ${barB.den}/0, que não é um número). Troque o numerador da Fração B.`;
+    msg.textContent = `Não dá para dividir por ${frTxt(barB)}: essa fração vale 0, e não existe divisão por zero (o 0 não tem inverso — virar ${frTxt(barB)} de cabeça para baixo daria ${fmtTermo(barB.den)}/0, que não é um número). Troque o numerador da Fração B.`;
     msg.style.background = 'rgba(224,72,62,0.18)'; msg.style.color = '#ff7a70'; msg.style.border = '1px solid #e0483e';
     updateShapeNameBanner('Não existe divisão por zero');
   }
@@ -2159,16 +2598,16 @@
           </div>` : ''}
           <div style="flex:1;">
             <label for="fracNum${i}" style="display:block; font-size:11px; color:var(--ink-soft); margin-bottom:3px;">Numerador</label>
-            <input type="number" id="fracNum${i}" inputmode="numeric" class="frac-num-input" data-index="${i}" min="0" max="99" value="${source[i].num}" style="width:100%; padding:8px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,0.06); color:var(--cream); font-family:'Manrope',sans-serif;">
+            <input type="text" id="fracNum${i}" inputmode="numeric" autocomplete="off" class="frac-num-input" data-index="${i}" value="${fmtTermo(source[i].num)}" style="width:100%; padding:8px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,0.06); color:var(--cream); font-family:'Manrope',sans-serif;">
           </div>
           <div style="font-size:24px; color:var(--ink-soft); padding-bottom:6px;">/</div>
           <div style="flex:1;">
             <label for="fracDen${i}" style="display:block; font-size:11px; color:var(--ink-soft); margin-bottom:3px;">Denominador</label>
-            <input type="number" id="fracDen${i}" inputmode="numeric" class="frac-den-input" data-index="${i}" min="1" max="99" value="${source[i].den}" style="width:100%; padding:8px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,0.06); color:var(--cream); font-family:'Manrope',sans-serif;">
+            <input type="text" id="fracDen${i}" inputmode="numeric" autocomplete="off" class="frac-den-input" data-index="${i}" value="${fmtTermo(source[i].den)}" style="width:100%; padding:8px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,0.06); color:var(--cream); font-family:'Manrope',sans-serif;">
           </div>
         </div>
       </div>
-    `).join('');
+    `).join('') + '<div class="aviso" id="fracAviso" aria-live="polite"></div>';
     function afterChange() {
       if (isOperar) state.fracoes.stepIndex = 0; // a changed value invalidates whatever step was
       // being shown, so restart the walkthrough from "find the MMC" rather than showing a step
@@ -2179,28 +2618,25 @@
       // terms, can widen or heighten the scene beyond what the camera was framed for.
       rebuild();
     }
-    container.querySelectorAll('.frac-num-input').forEach(inp => {
+    // Fase 4b: qualquer natural (o denominador, a partir de 1); valor que não serve fica marcado e a
+    // figura continua com o último valor válido.
+    const caixas = Array.from(container.querySelectorAll('.frac-num-input')).concat(Array.from(container.querySelectorAll('.frac-den-input')));
+    const avisar = () => mostrarAvisos(document.getElementById('fracAviso'), caixas, avisoTetoFracoes());
+    caixas.forEach(inp => {
+      const ehNum = inp.classList.contains('frac-num-input');
       inp.addEventListener('change', () => {
         const idx = parseInt(inp.dataset.index, 10);
-        let v = parseInt(inp.value, 10);
-        if (isNaN(v) || v < 0) v = 0;
-        v = Math.min(99, v);
-        inp.value = v;
-        source[idx].num = v;
-        afterChange();
+        const r = validarTermoFracao(inp.value, ehNum ? 'numerador' : 'denominador', showSign);
+        marcar(inp, r.erro || '');
+        if (!r.erro) {
+          inp.value = fmtTermo(r.v);
+          if (ehNum) source[idx].num = r.v; else source[idx].den = r.v;
+          afterChange();
+        }
+        avisar();
       });
     });
-    container.querySelectorAll('.frac-den-input').forEach(inp => {
-      inp.addEventListener('change', () => {
-        const idx = parseInt(inp.dataset.index, 10);
-        let v = parseInt(inp.value, 10);
-        if (isNaN(v) || v < 1) v = 1;
-        v = Math.min(99, v);
-        inp.value = v;
-        source[idx].den = v;
-        afterChange();
-      });
-    });
+    avisar();
     container.querySelectorAll('.frac-sign-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         const idx = parseInt(btn.dataset.index, 10);
@@ -2303,8 +2739,7 @@
       const dist = Math.max(heightSpan * 1.05, 13);
       posicionarCamera(0, targetY + dist * 0.2, dist * 0.98, 0, targetY, 0);
     } else {
-      const t = st.juros.tempo;
-      const widthSpan = (t + 1) * 1.55 + 4;
+      const widthSpan = periodosJuros(st.juros.tempo).length * 1.55 + 4;
       const dist = Math.max(widthSpan * 0.72, 13);
       posicionarCamera(0, 2.6 + dist * 0.32, dist * 0.92, 0, 2.6, 0);
     }
@@ -2319,11 +2754,11 @@
     const BAR_LEN = 8;
     const BAR_H = 0.75, BAR_D = 0.55;
     let price = st.preco;
-    const rows = [{ label: `Preço original`, value: price, cutFrac: 0 }];
+    const rows = [{ label: `Preço original`, value: price }];
     for (let i = 0; i < st.count; i++) {
       const pct = st.percentuais[i];
       const newPrice = price * (1 - pct / 100);
-      rows.push({ label: `Após ${Lab.pct(pct, 2)} de desconto`, value: newPrice, cutFrac: (price - newPrice) / price, fromLen: (newPrice / price) });
+      rows.push({ label: `Após ${Lab.pct(pct, 2)} de desconto`, value: newPrice });
       price = newPrice;
     }
 
@@ -2334,12 +2769,14 @@
       const len = BAR_LEN * (row.value / st.preco);
       // kept portion
       const keptColor = i === rows.length - 1 ? MONEY_COLORS.kept : MONEY_COLORS.base;
-      const kept = new THREE.Mesh(new THREE.BoxGeometry(len * 0.985, BAR_H, BAR_D), new THREE.MeshStandardMaterial({ color: keptColor, roughness: 0.6, metalness: 0.1 }));
-      kept.position.set(-BAR_LEN / 2 + len / 2, y, 0.2);
-      group.add(kept);
-      const keptEdge = new THREE.LineSegments(new THREE.EdgesGeometry(kept.geometry), new THREE.LineBasicMaterial({ color: 0x0a1c3a, transparent: true, opacity: 0.5 }));
-      keptEdge.position.copy(kept.position);
-      group.add(keptEdge);
+      if (len > 0.001) { // desconto de 100%: não sobra barra (preço final R$ 0,00)
+        const kept = new THREE.Mesh(new THREE.BoxGeometry(len * 0.985, BAR_H, BAR_D), new THREE.MeshStandardMaterial({ color: keptColor, roughness: 0.6, metalness: 0.1 }));
+        kept.position.set(-BAR_LEN / 2 + len / 2, y, 0.2);
+        group.add(kept);
+        const keptEdge = new THREE.LineSegments(new THREE.EdgesGeometry(kept.geometry), new THREE.LineBasicMaterial({ color: 0x0a1c3a, transparent: true, opacity: 0.5 }));
+        keptEdge.position.copy(kept.position);
+        group.add(keptEdge);
+      }
       // the newly-cut sliver, shown as a red ghost of what was JUST removed this step (from
       // this bar's length out to the PREVIOUS row's length), so successive discounts read as
       // "a bite taken out of what was left", not "a bite out of the original".
@@ -2379,11 +2816,14 @@
     const st = state.dinheiro.juros;
     const jurosPerPeriod = st.capital * (st.taxa / 100);
     const CUBE_W = 1.05, CUBE_D = 0.55;
-    const SCALE = 3.4 / Math.max(st.capital + jurosPerPeriod * st.tempo, 1); // world-units per real
+    const SCALE = 3.4 / Math.max(st.capital + jurosPerPeriod * st.tempo, 1e-9); // world-units per real
 
-    const startX = -(st.tempo + 1) * CUBE_W / 2 + CUBE_W / 2;
-    for (let p = 0; p <= st.tempo; p++) {
-      const x = startX + p * CUBE_W;
+    // Fase 4b: até TETO_COLUNAS + 1 colunas; com mais períodos, uma coluna a cada k (periodosJuros).
+    const periodos = periodosJuros(st.tempo);
+    const ultima = periodos.length - 1, cadaRotulo = Math.max(1, Math.ceil(ultima / 6));
+    const startX = -periodos.length * CUBE_W / 2 + CUBE_W / 2;
+    periodos.forEach((p, j) => {
+      const x = startX + j * CUBE_W;
       const capH = st.capital * SCALE;
       const jurosH = jurosPerPeriod * p * SCALE;
       const capBox = new THREE.Mesh(new THREE.BoxGeometry(CUBE_W * 0.88, capH, CUBE_D), new THREE.MeshStandardMaterial({ color: MONEY_COLORS.base, roughness: 0.6, metalness: 0.1 }));
@@ -2400,30 +2840,30 @@
         jurosEdge.position.copy(jurosBox.position);
         group.add(jurosEdge);
       }
-      const periodLbl = makeTextSprite(`${p}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.85)', fontSize: 26, bold: true, scale: 0.3 });
+      const periodLbl = makeTextSprite(fmtInt(p), { color: '#ffffff', bg: 'rgba(22,58,114,0.85)', fontSize: 26, bold: true, scale: 0.3 });
       periodLbl.position.set(x, -0.45, 0.4);
       group.add(periodLbl);
-      if (p === 0 || p === st.tempo || p % Math.max(1, Math.ceil(st.tempo / 6)) === 0) {
+      if (j === 0 || j === ultima || j % cadaRotulo === 0) {
         const totalLbl = makeTextSprite(`${fmtMoney(st.capital + jurosPerPeriod * p)}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.95)', fontSize: 24, bold: true, scale: 0.28 });
         totalLbl.position.set(x, capH + jurosH + 0.5, 0.4);
         group.add(totalLbl);
       }
-    }
+    });
 
     const totalJuros = jurosPerPeriod * st.tempo;
     const montante = st.capital + totalJuros;
-    const titleLbl = makeTextSprite(`J = C × i × t = ${fmtMoney(st.capital)} × ${Lab.fmtE(st.taxa / 100, 6)} × ${st.tempo} = ${fmtMoney(totalJuros)}`, { color: '#ffd93d', bg: 'rgba(10,28,58,0.92)', fontSize: 28, bold: true, scale: 0.36 });
+    const titleLbl = makeTextSprite(`J = C × i × t = ${fmtMoney(st.capital)} × ${Lab.fmtE(st.taxa / 100, 6)} × ${fmtInt(st.tempo)} = ${fmtMoney(totalJuros)}`, { color: '#ffd93d', bg: 'rgba(10,28,58,0.92)', fontSize: 28, bold: true, scale: 0.36 });
     titleLbl.position.set(0, (st.capital + jurosPerPeriod * st.tempo) * SCALE + 1.3, 0.5);
     group.add(titleLbl);
     const resultLbl = makeTextSprite(`Montante final (M = C + J): ${fmtMoney(montante)}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 30, bold: true, scale: 0.4 });
     resultLbl.position.set(0, (st.capital + jurosPerPeriod * st.tempo) * SCALE + 0.55, 0.5);
     group.add(resultLbl);
 
-    document.getElementById('dinheiroStatLines').innerHTML = `<div class="stat-line"><span class="lab">Capital (C)</span><span class="num">${fmtMoney(st.capital)}</span></div><div class="stat-line"><span class="lab">Taxa (i)</span><span class="num">${Lab.pct(st.taxa, 4)} ao período</span></div><div class="stat-line"><span class="lab">Tempo (t)</span><span class="num">${st.tempo} período${st.tempo === 1 ? '' : 's'}</span></div><div class="stat-line"><span class="lab">Juros (J)</span><span class="num orange">${fmtMoney(totalJuros)}</span></div>`;
+    document.getElementById('dinheiroStatLines').innerHTML = `<div class="stat-line"><span class="lab">Capital (C)</span><span class="num">${fmtMoney(st.capital)}</span></div><div class="stat-line"><span class="lab">Taxa (i)</span><span class="num">${Lab.pct(st.taxa, 4)} ao período</span></div><div class="stat-line"><span class="lab">Tempo (t)</span><span class="num">${fmtInt(st.tempo)} período${st.tempo === 1 ? '' : 's'}</span></div><div class="stat-line"><span class="lab">Juros (J)</span><span class="num orange">${fmtMoney(totalJuros)}</span></div>`;
     const msg = document.getElementById('dinheiroResultMsg');
-    msg.textContent = `J = ${fmtMoney(st.capital)} × ${Lab.pct(st.taxa, 4)} × ${st.tempo} = ${fmtMoney(totalJuros)}  →  Montante = ${fmtMoney(montante)}`;
+    msg.textContent = `J = ${fmtMoney(st.capital)} × ${Lab.pct(st.taxa, 4)} × ${fmtInt(st.tempo)} = ${fmtMoney(totalJuros)}  →  Montante = ${fmtMoney(montante)}`;
     msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
-    updateShapeNameBanner(`Juros simples: ${fmtMoney(st.capital)} → ${fmtMoney(montante)} em ${st.tempo} período${st.tempo === 1 ? '' : 's'}`);
+    updateShapeNameBanner(`Juros simples: ${fmtMoney(st.capital)} → ${fmtMoney(montante)} em ${fmtInt(st.tempo)} período${st.tempo === 1 ? '' : 's'}`);
   }
 
   function buildDinheiroGroup() {
@@ -2438,23 +2878,22 @@
     const container = document.getElementById('descPercInputs');
     container.innerHTML = Array.from({ length: st.count }).map((_, i) => `
       <div style="margin-bottom:8px;">
-        <label for="descPerc${i}" style="display:block; font-size:11px; color:var(--ink-soft); margin-bottom:3px;">Desconto ${i + 1} (%, de 0 a 95)</label>
+        <label for="descPerc${i}" style="display:block; font-size:11px; color:var(--ink-soft); margin-bottom:3px;">Desconto ${i + 1} (%, de 0 a 100)</label>
         <input type="text" id="descPerc${i}" inputmode="decimal" autocomplete="off" class="desc-perc-input campo" data-index="${i}" value="${Lab.fmtE(st.percentuais[i], 2)}" style="padding:8px;">
       </div>
     `).join('');
-    container.querySelectorAll('.desc-perc-input').forEach(inp => {
+    const caixas = container.querySelectorAll('.desc-perc-input');
+    caixas.forEach(inp => {
       inp.addEventListener('change', () => {
         const idx = parseInt(inp.dataset.index, 10);
-        let v = lerDecimal(inp.value);
-        const aviso = document.getElementById('descAviso');
-        if (isNaN(v) || v < 0 || v > 95) {
-          aviso.textContent = 'Cada desconto deve ser um número de 0 a 95 (use vírgula ou ponto para decimais).';
-          v = isNaN(v) ? st.percentuais[idx] : Math.max(0, Math.min(95, v));
-        } else aviso.textContent = '';
-        v = Lab.arred(v, 2);
-        inp.value = Lab.fmtE(v, 2);
-        st.percentuais[idx] = v;
-        rebuild();
+        const r = validarPercentual(inp.value);
+        marcar(inp, r.erro || '');
+        if (!r.erro) {
+          inp.value = Lab.fmtE(r.v, 2);
+          st.percentuais[idx] = r.v;
+          rebuild();
+        }
+        mostrarAvisos(document.getElementById('descAviso'), [document.getElementById('descPrecoInput')].concat(Array.from(caixas)));
       });
     });
   }
@@ -2470,16 +2909,14 @@
     });
   });
   document.getElementById('descPrecoInput').addEventListener('change', (e) => {
-    let v = lerDecimal(e.target.value);
-    const aviso = document.getElementById('descAviso');
-    if (isNaN(v) || v < 1 || v > 99999) {
-      aviso.textContent = 'O preço deve ser de R$ 1,00 a R$ 99.999,00.';
-      v = isNaN(v) ? state.dinheiro.desconto.preco : Math.max(1, Math.min(99999, v));
-    } else aviso.textContent = '';
-    v = Lab.arred(v, 2);
-    e.target.value = Lab.fmtE(v, 2);
-    state.dinheiro.desconto.preco = v;
-    rebuild();
+    const r = validarPreco(e.target.value);
+    marcar(e.target, r.erro || '');
+    if (!r.erro) {
+      e.target.value = Lab.fmtE(r.v, 2);
+      state.dinheiro.desconto.preco = r.v;
+      rebuild();
+    }
+    mostrarAvisos(document.getElementById('descAviso'), [e.target].concat(Array.from(document.querySelectorAll('.desc-perc-input'))));
   });
   document.querySelectorAll('.desc-count-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -2492,43 +2929,33 @@
   });
   document.querySelector('.desc-count-btn[data-count="1"]').classList.add('active');
   renderDescPercInputs();
-  document.getElementById('jurosCapitalInput').addEventListener('change', (e) => {
-    let v = lerDecimal(e.target.value);
-    const aviso = document.getElementById('jurosAviso');
-    if (isNaN(v) || v < 1 || v > 999999) {
-      aviso.textContent = 'O capital deve ser de R$ 1,00 a R$ 999.999,00.';
-      v = isNaN(v) ? state.dinheiro.juros.capital : Math.max(1, Math.min(999999, v));
-    } else aviso.textContent = '';
-    v = Lab.arred(v, 2);
-    e.target.value = Lab.fmtE(v, 2);
-    state.dinheiro.juros.capital = v;
-    if (state.tab === 'dinheiro') resetDinheiroCamera();
-    rebuild();
+  // Juros: cada caixa é conferida sozinha; o montante também precisa caber no teto do dinheiro.
+  const CAMPOS_JUROS = { jurosCapitalInput: ['capital', validarCapital, v => Lab.fmtE(v, 2)], jurosTaxaInput: ['taxa', validarTaxa, v => Lab.fmtE(v, 4)], jurosTempoInput: ['tempo', validarTempo, v => fmtInt(v)] };
+  Object.keys(CAMPOS_JUROS).forEach(id => {
+    document.getElementById(id).addEventListener('change', (e) => {
+      const [chave, validar, mostrar] = CAMPOS_JUROS[id];
+      const st = state.dinheiro.juros;
+      let r = validar(e.target.value);
+      if (!r.erro) {
+        const novo = Object.assign({}, st, { [chave]: r.v });
+        if (!montanteCabe(novo.capital, novo.taxa, novo.tempo)) r = { erro: ERRO_MONTANTE };
+      }
+      marcar(e.target, r.erro || '');
+      if (!r.erro) {
+        e.target.value = mostrar(r.v);
+        st[chave] = r.v;
+        if (state.tab === 'dinheiro') resetDinheiroCamera();
+        rebuild();
+      }
+      mostrarAvisos(document.getElementById('jurosAviso'), Object.keys(CAMPOS_JUROS).map(k => document.getElementById(k)), avisoColunasJuros());
+    });
   });
-  document.getElementById('jurosTaxaInput').addEventListener('change', (e) => {
-    let v = lerDecimal(e.target.value);
-    const aviso = document.getElementById('jurosAviso');
-    if (isNaN(v) || v < 0.01 || v > 100) {
-      aviso.textContent = 'A taxa deve ser de 0,01% a 100% (use vírgula ou ponto: 0,15).';
-      v = isNaN(v) ? state.dinheiro.juros.taxa : Math.max(0.01, Math.min(100, v));
-    } else aviso.textContent = '';
-    v = Lab.arred(v, 4);
-    e.target.value = Lab.fmtE(v, 4);
-    state.dinheiro.juros.taxa = v;
-    if (state.tab === 'dinheiro') resetDinheiroCamera();
-    rebuild();
-  });
-  document.getElementById('jurosTempoInput').addEventListener('change', (e) => {
-    let v = parseInt(e.target.value, 10);
-    const aviso = document.getElementById('jurosAviso');
-    if (isNaN(v) || v < 1 || v > 24) aviso.textContent = 'O tempo deve ser de 1 a 24 períodos.'; else aviso.textContent = '';
-    if (isNaN(v) || v < 1) v = 1;
-    v = Math.min(24, v);
-    e.target.value = v;
-    state.dinheiro.juros.tempo = v;
-    if (state.tab === 'dinheiro') resetDinheiroCamera();
-    rebuild();
-  });
+  function avisoColunasJuros() {
+    const t = state.dinheiro.juros.tempo;
+    if (t <= TETO_COLUNAS) return '';
+    const p = periodosJuros(t);
+    return `Com ${fmtInt(t)} períodos, mostro uma coluna a cada ${fmtInt(p[1])} período${p[1] === 1 ? '' : 's'} (todas não caberiam na tela); as contas usam t = ${fmtInt(t)}.`;
+  }
 
   // ================= Balança de Operações =================
   // Números naturais: a de 1 a 10, b e c de 0 a 30, com c ≥ b — assim nenhum prato fica com
@@ -2557,7 +2984,7 @@
     group.add(titleLbl);
 
     const leftExpr = textoLadoEsquerdo(step.leftX, step.leftConst);
-    const dirCurto = dirInteiro ? dirTexto : Lab.fracao(dir.num, dir.den);
+    const dirCurto = dirInteiro ? dirTexto : fracaoBR(dir.num, dir.den);
     const eqLbl = makeTextSprite(`${leftExpr}  =  ${dirCurto}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.94)', fontSize: 44, bold: true, scale: 0.56 });
     eqLbl.position.set(0, 3.8, 0.5);
     group.add(eqLbl);
@@ -2581,7 +3008,35 @@
 
     // "x" blocks (unknowns) and unit blocks (knowns) side by side on one pan, in rows, using
     // one instanced mesh per kind (at most 10 + 30 blocks per pan).
+    // Fase 4b: acima de TETO_X blocos x ou TETO_UNIDADES unidades, um peso só, com o número escrito.
+    function pesoNumerado(cx, larg, alt, cor, texto, corTexto, fundo) {
+      const peso = new THREE.Mesh(new THREE.BoxGeometry(larg, alt, 0.5), matCor(cor, { roughness: 0.5 }));
+      peso.position.set(cx, panY + 0.08 + alt / 2, 0);
+      group.add(peso);
+      const lbl = makeTextSprite(texto, { color: corTexto, bg: fundo, fontSize: 40, bold: true, scale: 0.4 });
+      lbl.position.set(cx, panY + 0.08 + alt / 2, 0.45);
+      group.add(lbl);
+    }
     function addBlocks(centerX, xCount, constCount) {
+      const muitosX = xCount > TETO_X, muitasU = constCount > TETO_UNIDADES;
+      if (muitosX || muitasU) {
+        const wx = xCount > 0 ? (muitosX ? 1.1 : Math.min(xCount, 4) * 0.44) : 0;
+        const wu = constCount > 0 ? (muitasU ? 1.25 : Math.min(constCount, 6) * 0.44) : 0;
+        const gap = xCount > 0 && constCount > 0 ? 0.3 : 0;
+        const x0 = centerX - (wx + gap + wu) / 2;
+        if (xCount > 0) {
+          if (muitosX) pesoNumerado(x0 + wx / 2, wx, 0.8, 0xe0483e, fmtInt(xCount) + 'x', '#ffffff', 'rgba(140,30,24,0.92)');
+          else addBlocksNormais(x0 + wx / 2, xCount, 0);
+        }
+        if (constCount > 0) {
+          if (muitasU) pesoNumerado(x0 + wx + gap + wu / 2, wu, 0.8, 0x4fc3f7, fmtInt(constCount), '#0a1c3a', 'rgba(216,240,252,0.95)');
+          else addBlocksNormais(x0 + wx + gap + wu / 2, 0, constCount);
+        }
+        return;
+      }
+      addBlocksNormais(centerX, xCount, constCount);
+    }
+    function addBlocksNormais(centerX, xCount, constCount) {
       const BLOCK = 0.44, PER_ROW = 6, X_PER_ROW = 4, GROUP_GAP = 0.35;
       const xGroupW = xCount > 0 ? Math.min(xCount, X_PER_ROW) * BLOCK : 0;
       const constGroupW = constCount > 0 ? Math.min(constCount, PER_ROW) * BLOCK : 0;
@@ -2626,7 +3081,7 @@
       group.add(finalLbl);
     }
 
-    const equacao = `${textoLadoEsquerdo(st.a, st.b)} = ${st.c}`;
+    const equacao = `${textoLadoEsquerdo(st.a, st.b)} = ${fmtInt(st.c)}`;
     document.getElementById('balStepIndicator').textContent = `Passo ${stepIdx + 1} de ${steps.length}`;
     document.getElementById('balStatLines').innerHTML = `<div class="stat-line"><span class="lab">Equação</span><span class="num">${equacao}</span></div><div class="stat-line"><span class="lab">Passo atual</span><span class="num">${step.opLabel}</span></div>`;
     const msg = document.getElementById('balResultMsg');
@@ -2642,16 +3097,25 @@
     return group;
   }
 
+  // Fase 4b: a, b e c conferidos juntos; o que não serve fica marcado e a balança continua com a
+  // última equação válida.
   function aplicarEntradasBalanca(campoAlterado) {
     const st = state.balanca;
-    const n = normalizarBalanca(document.getElementById('balA').value, document.getElementById('balB').value, document.getElementById('balC').value, campoAlterado);
-    const a = n.a, b = n.b, c = n.c, aviso = n.avisos;
-    document.getElementById('balA').value = a;
-    document.getElementById('balB').value = b;
-    document.getElementById('balC').value = c;
-    document.getElementById('balAviso').textContent = aviso.join(' ');
-    st.a = a; st.b = b; st.c = c; st.stepIndex = 0;
-    rebuild();
+    const ids = ['balA', 'balB', 'balC'];
+    const caixas = ids.map(id => document.getElementById(id));
+    const r = validarBalanca(caixas[0].value, caixas[1].value, caixas[2].value, campoAlterado);
+    ids.forEach((id, k) => marcar(caixas[k], r.erros ? (r.erros[id] || '') : ''));
+    if (!r.erros) {
+      caixas[0].value = fmtInt(r.a); caixas[1].value = fmtInt(r.b); caixas[2].value = fmtInt(r.c);
+      st.a = r.a; st.b = r.b; st.c = r.c; st.stepIndex = 0;
+      rebuild();
+    }
+    mostrarAvisos(document.getElementById('balAviso'), caixas, avisoTetoBalanca());
+  }
+  function avisoTetoBalanca() {
+    const st = state.balanca;
+    if (st.a <= TETO_X && st.b <= TETO_UNIDADES && st.c <= TETO_UNIDADES) return '';
+    return `Com mais de ${TETO_UNIDADES} unidades (ou mais de ${TETO_X} blocos x) num prato, mostro um peso com o número em vez dos blocos, que não caberiam. As contas usam os valores digitados.`;
   }
   ['balA', 'balB', 'balC'].forEach(id => document.getElementById(id).addEventListener('change', () => aplicarEntradasBalanca(id)));
   // Sorteia a·x + b = c com x natural e c ≤ 30.
@@ -2784,7 +3248,7 @@
   // Zoom da reta: o valor `ancora` fica parado na mesma posição da tela (ancoraX, em unidades do mundo).
   function zoomReta(fator, ancora, ancoraX) {
     const minHW = state.target ? minHalfWidthFor(state.target, R.divisoes) : PASSO_MINIMO * R.divisoes / 2;
-    const novo = THREE.MathUtils.clamp(state.view.halfWidth * fator, minHW, MAX_RANGE);
+    const novo = THREE.MathUtils.clamp(state.view.halfWidth * fator, minHW, limiteReta());
     state.view.center = ancora - (ancoraX / R.meia) * novo;
     state.view.halfWidth = novo;
     rebuildNoQuadro();
@@ -2802,9 +3266,8 @@
     const input = document.getElementById('retaCustomInput');
     const aviso = document.getElementById('retaCustomAviso');
     const target = parseCustomNumber(input.value);
-    if (target.erro) { input.style.borderColor = '#e0483e'; aviso.textContent = target.erro; return; }
-    input.style.borderColor = '';
-    aviso.textContent = '';
+    if (target.erro) { marcarCampo(input, aviso, target.erro); return; }
+    marcarCampo(input, aviso, '');
     input.value = '';
     // O modo de sorteio (state.mode) não muda: depois deste número, as perguntas seguem a fila
     // do professor ou voltam ao modo que estava escolhido.
@@ -2821,7 +3284,7 @@
     parts.forEach(p => { const t = parseCustomNumber(p); if (t.erro) ruins.push(p); else ok.push(t); });
     state.customQueue = state.customQueue.concat(ok);
     let info = `${state.customQueue.length} número(s) na fila`;
-    if (ruins.length) info += ` · não entendi: ${ruins.join('; ')} (use inteiros, decimais de até 4 casas ou frações, de ${MENOS}100 a 100)`;
+    if (ruins.length) info += ` · não entendi: ${ruins.join('; ')} (use inteiros, decimais de até 4 casas ou frações, entre ${MENOS}1 bilhão e 1 bilhão)`;
     document.getElementById('retaQueueInfo').textContent = info;
     document.getElementById('retaListInput').value = ruins.join('; ');
   });
@@ -2932,7 +3395,7 @@
       const p = floorHitEm((a.x + b.x) / 2, (a.y + b.y) / 2);
       if (!p) return;
       const minHW = minHalfWidthFor(state.target, R.divisoes);
-      const novo = THREE.MathUtils.clamp(pinca.hw0 * pinca.dist0 / dist, minHW, MAX_RANGE);
+      const novo = THREE.MathUtils.clamp(pinca.hw0 * pinca.dist0 / dist, minHW, limiteReta());
       state.view.halfWidth = novo;
       state.view.center = pinca.ancora - (p.x / R.meia) * novo;
       rebuildNoQuadro();
@@ -2969,7 +3432,7 @@
     const p = floorHit();
     if (!p) return;
     if (dragMode === 'numberMarker') {
-      marcadorMovido(THREE.MathUtils.clamp(worldToValue(p.x), -MAX_RANGE, MAX_RANGE));
+      marcadorMovido(THREE.MathUtils.clamp(worldToValue(p.x), -limiteReta(), limiteReta()));
     } else if (dragMode === 'pan') {
       state.view.center = panGrabValue - (p.x / R.meia) * state.view.halfWidth;
       rebuildNoQuadro();
@@ -3061,7 +3524,7 @@
       const step = passoAtual();
       const idx = state.markerValue / step;
       const novoIdx = e.key === 'ArrowRight' ? Math.floor(idx + 1e-6) + 1 : Math.ceil(idx - 1e-6) - 1;
-      const v = THREE.MathUtils.clamp(Math.round(novoIdx * step * 1e8) / 1e8, -MAX_RANGE, MAX_RANGE);
+      const v = THREE.MathUtils.clamp(Math.round(novoIdx * step * 1e8) / 1e8, -limiteReta(), limiteReta());
       marcadorMovido(v);
       const view = state.view;
       if (Math.abs(v - view.center) > view.halfWidth * 0.92) { view.center = v; rebuildNoQuadro(); }
@@ -3347,7 +3810,7 @@
     const st = state.dinheiro.desconto;
     st.preco = preco;
     document.getElementById('descPrecoInput').value = Lab.fmtE(preco, 2);
-    document.getElementById('descAviso').textContent = '';
+    marcarCampo(document.getElementById('descPrecoInput'), document.getElementById('descAviso'), ''); // tira marca de valor inválido
     percs.forEach((p, i) => { st.percentuais[i] = p; });
     clicar(`.desc-count-btn[data-count="${percs.length}"]`); // campos, câmera e cena
   }
@@ -3357,8 +3820,9 @@
     st.capital = capital; st.taxa = taxa; st.tempo = tempo;
     document.getElementById('jurosCapitalInput').value = Lab.fmtE(capital, 2);
     document.getElementById('jurosTaxaInput').value = Lab.fmtE(taxa, 4);
-    document.getElementById('jurosTempoInput').value = tempo;
-    document.getElementById('jurosAviso').textContent = '';
+    document.getElementById('jurosTempoInput').value = fmtInt(tempo);
+    ['jurosCapitalInput', 'jurosTaxaInput', 'jurosTempoInput'].forEach(id => marcar(document.getElementById(id), ''));
+    marcarCampo(null, document.getElementById('jurosAviso'), ''); // tira marcas de valor inválido
     if (state.tab === 'dinheiro') resetDinheiroCamera();
     rebuild();
   }

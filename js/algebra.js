@@ -22,7 +22,7 @@
   // Polinômio a partir de [coeficiente, símbolo]: omite termos nulos e o coeficiente 1
   // ("x² − 3x", "−x + 2", "0"), com sinal tipográfico.
   function poly(terms, casas) {
-    if (casas === undefined) casas = 3;
+    if (casas === undefined) casas = 6; // coeficientes digitados têm até 6 casas (Fase 4b)
     let s = '';
     terms.forEach(([c, sym]) => {
       if (Lab.arred(Math.abs(c), casas) === 0) return;
@@ -44,13 +44,52 @@
     if (q === 0) return 'x' + binomio(p);
     return binomio(p) + binomio(q);
   }
-  // Lê um número digitado com vírgula ou ponto (e aceita o sinal "−").
+  // Lê um número digitado com vírgula ou ponto (e aceita o sinal "−" ou "-"). Com vírgula, os
+  // pontos são de milhar ("1.234,5"); sem vírgula, um ponto só é decimal ("2.5") e vários pontos
+  // são de milhar ("1.000.000"). Texto que não é número (ex.: "2a", "") dá NaN.
   function lerNumero(txt) {
-    let t = String(txt).trim().replace(/[\u2212\u2013]/g, '-').replace(/\s/g, '');
-    if (t.indexOf(',') >= 0) t = t.replace(/\./g, '').replace(',', '.');
-    const v = parseFloat(t);
+    let t = String(txt).trim().replace(/[\u2212\u2013\u2012\u2014\uFE63\uFF0D]/g, '-').replace(/[\s\u00a0]/g, '').replace(/^\+/, '');
+    if (t.indexOf(',') >= 0) {
+      if (t.indexOf(',') !== t.lastIndexOf(',')) return NaN;
+      t = t.replace(/\./g, '').replace(',', '.');
+    } else if ((t.match(/\./g) || []).length > 1) t = t.replace(/\./g, '');
+    if (!/^-?(\d+\.?\d*|\.\d+)$/.test(t)) return NaN;
+    const v = Number(t);
     return isFinite(v) ? v : NaN;
   }
+
+  // ---------------- Fase 4b: números "bonitos" e formatação de qualquer tamanho ----------------
+  // Série 1–2–5 (passos de grade, marcações) e série 1–1,5–2–3–4–5–6–8 (janela dos eixos).
+  function potencia10(v) { return Math.pow(10, Math.floor(Math.log10(v))); }
+  function limpo(v) { return Number(v.toPrecision(12)); }
+  function passoBonito(v) {            // menor 1, 2 ou 5 × 10ⁿ que é ≥ v
+    const p = potencia10(v);
+    for (const m of [1, 2, 5, 10]) if (m * p >= v * (1 - 1e-12)) return limpo(m * p);
+    return limpo(10 * p);
+  }
+  function passoBonitoAbaixo(v) {      // maior 1, 2 ou 5 × 10ⁿ que é ≤ v
+    const p = potencia10(v);
+    for (const m of [5, 2, 1]) if (m * p <= v * (1 + 1e-12)) return limpo(m * p);
+    return limpo(p / 2);
+  }
+  function janelaBonita(v) {           // menor 1; 1,5; 2; 3; 4; 5; 6 ou 8 × 10ⁿ que é ≥ v
+    const p = potencia10(v);
+    for (const m of [1, 1.5, 2, 3, 4, 5, 6, 8, 10]) if (m * p >= v * (1 - 1e-12)) return limpo(m * p);
+    return limpo(10 * p);
+  }
+  function mantissa(v) { return Math.round(v / potencia10(v)); }
+  // Casas decimais que o computador ainda garante para um número desse tamanho (15 algarismos).
+  function casasSeguras(v, max) {
+    const a = Math.abs(v);
+    const inteiros = a >= 1 ? Math.floor(Math.log10(a)) + 1 : 1;
+    return Math.max(0, Math.min(max === undefined ? 6 : max, 15 - inteiros));
+  }
+  // Valor digitado ou calculado, sem arredondar o que o aluno vê: até 6 casas (as que existirem).
+  function num(v, max) { return fmtE(v, casasSeguras(v, max)); }
+  // Igual a num, com "≈ " quando o valor tem mais casas do que as mostradas.
+  function numAprox(v, max) { const c = casasSeguras(v, max); return (exato(v, c) ? '' : '≈ ') + fmtE(v, c); }
+  // (−2,5) com parênteses quando negativo, sem cortar casas.
+  function parN(v) { return v < 0 ? '(' + num(v) + ')' : num(v); }
   function casasDoPasso(step) {
     const s = String(step || '1');
     return s.indexOf('.') >= 0 ? s.split('.')[1].length : 0;
@@ -278,6 +317,7 @@
     const sprite = new THREE.Sprite(mat);
     const baseH = 0.62 * scale;
     sprite.userData.bw = baseH * entry.aspect; sprite.userData.bh = baseH; // tamanho-base (a vista 2D pode ampliar)
+    sprite.userData.texto = text; // o texto do rótulo (os testes em node leem daqui)
     sprite.scale.set(sprite.userData.bw * spriteBoost, baseH * spriteBoost, 1);
     return sprite;
   }
@@ -449,7 +489,7 @@
       },
       // Enchimento linear: cada torneira despeja 1 unidade por minuto da história; a piscina tem k
       // unidades (torneira × minuto). Relógio: 1 minuto da história = 1 segundo na tela.
-      inversa: { k: 12, taps: [true, true, true, false, false, false], filled: 0, elapsed: 0, tapsChanged: false, done: false, lastUpdate: 0 }
+      inversa: { k: 12, taps: [true, true, true, false, false, false], xDigitado: null, filled: 0, elapsed: 0, tapsChanged: false, done: false, lastUpdate: 0 }
     }
   };
 
@@ -484,6 +524,72 @@
     if (Math.abs(disc) < 1e-9) return [-p.b / (2 * p.a)];
     const sq = Math.sqrt(disc);
     return [(-p.b - sq) / (2 * p.a), (-p.b + sq) / (2 * p.a)].sort((x, y) => x - y);
+  }
+
+  // ---------------- Janela dos eixos (Fase 4b) ----------------
+  // O aluno escolhe o alcance (state.range, qualquer número > 0). Se uma reta, parábola ou ponto
+  // tiver o ponto que importa (corte no eixo y, vértice, raízes, ponto do aluno) fora dele, a janela
+  // se amplia sozinha para o próximo valor "bonito" (1; 1,5; 2; 3; 4; 5; 6; 8 × 10ⁿ) e volta ao
+  // alcance escolhido quando os números voltam a caber. Durante um arraste ela fica parada.
+  //   W   = meia largura da janela, em unidades do gráfico;
+  //   esc = unidades do mundo 3D por unidade do gráfico (1 com W de 5 a 20, como sempre foi;
+  //         fora disso, a grade ocupa de 5 a 20 unidades do mundo e os números da grade mudam);
+  //   G   = W·esc, meia largura da grade no mundo.
+  const JANELA_MAX = 1e9, LIMITE = 1e6;
+  let janela = { W: 10, esc: 1, G: 10, escolhido: 10, ampliada: false, foraDeAlcance: false };
+  function escalaDaJanela(W) { return W < 5 ? 5 / W : (W > 20 ? 20 / W : 1); }
+  function pontosDaJanela() {
+    const f = [];
+    const add = v => { if (isFinite(v)) f.push(Math.abs(v)); };
+    if (state.mode === 'linear') {
+      state.linear.lines.filter(l => l.show).forEach(l => add(l.b));
+      state.linear.points.forEach(p => { add(p.x); add(p.z); });
+    } else if (state.mode === 'quad') {
+      state.quad.parabolas.filter(p => p.show).forEach(p => {
+        add(p.c);
+        const v = parabolaVertex(p);
+        // vértice que abre para longe da origem (a > 0 com k > 0, ou a < 0 com k < 0): 25% a mais
+        // de folga, para a alça da abertura caber entre o vértice e a borda
+        if (v) { add(v.h); add(v.k * (p.a * v.k > 0 ? 1.25 : 1)); computeRoots(p).forEach(add); }
+      });
+      state.quad.points.forEach(p => { add(p.x); add(p.z); });
+    }
+    return f;
+  }
+  function calcularJanela() {
+    const W0 = state.range;
+    const pts = pontosDaJanela();
+    const dentro = pts.filter(v => v <= JANELA_MAX);
+    const need = dentro.length ? Math.max(...dentro) : 0;
+    const W = need > W0 * (1 + 1e-9) ? Math.min(janelaBonita(need * 1.15), JANELA_MAX) : W0;
+    const esc = escalaDaJanela(W);
+    return { W, esc, G: W * esc, escolhido: W0, ampliada: W !== W0, foraDeAlcance: dentro.length < pts.length };
+  }
+  // Passos que acompanham a janela: com W de 5 a 20, os de sempre (pontos de 0,5 em 0,5, alça da
+  // inclinação em x = 1); fora disso, proporcionais a W.
+  function janelaPadrao() { return janela.W >= 5 && janela.W <= 20; }
+  function passoPonto() { return janelaPadrao() ? 0.5 : passoBonito(janela.W > 20 ? janela.W / 40 : janela.W / 10); }
+  function unidadeAlca() { return janelaPadrao() ? 1 : passoBonito(janela.W > 20 ? janela.W / 10 : janela.W / 5); }
+  // x da alça de inclinação (x = u, y = a·u + b): a alça tem de ficar dentro da janela também em
+  // retas íngremes ou com b grande. Primeiro x = u0 (1 na janela de sempre); se ela sair, x = −u0;
+  // se ainda sair, um u menor do lado em que a reta volta para o centro.
+  function alcaReta(line) {
+    const W = janela.W, u0 = unidadeAlca(), a = line.a, b = line.b, lim = 0.9 * W;
+    if (Math.abs(a * u0 + b) <= lim) return u0;
+    if (Math.abs(-a * u0 + b) <= lim) return -u0;
+    const s = a * b > 0 ? -1 : 1;
+    return s * passoBonitoAbaixo(Math.min(u0, 0.8 * W / Math.abs(a)));
+  }
+  // Alça da abertura em x = h + u (y = k + a·u²): u diminui até a alça caber acima (a > 0) ou
+  // abaixo (a < 0) do vértice; fica à esquerda do vértice quando à direita ela sairia da janela.
+  function alcaParabola(p) {
+    const W = janela.W, u0 = unidadeAlca(), v = parabolaVertex(p);
+    if (!v) return u0;
+    const aa = Math.abs(p.a);
+    const folga = p.a > 0 ? 0.92 * W - v.k : v.k + 0.92 * W; // até a borda, do lado em que a parábola abre
+    let m = u0;
+    if (aa * m * m > folga) m = Math.min(u0, passoBonitoAbaixo(Math.sqrt((folga > 0.05 * W ? folga : 0.8 * W) / aa)));
+    return v.h + m <= 0.92 * W ? m : -m;
   }
 
   // ---------------- Global drag bookkeeping (mirrors the geometry lab's approach) ----------------
@@ -563,9 +669,26 @@
     sp.position.set(a.x + al[0] * hw, a.y + al[1] * hh, a.z + al[2] * hh);
   }
 
-  function buildGrid(range) {
+  // Passos da grade para a janela W (unidades do gráfico): linhas finas a cada g, fortes a cada
+  // `forte` e números a cada L. Com W de 5 a 20: g = 1, fortes de 5 em 5 e números de 1, 2 ou 5
+  // (como antes); fora disso, a mesma ideia na série 1–2–5 (…, 0,5, 1, 2, 5, 10, 20, 50, 100…).
+  function passosDaGrade(W) {
+    const g = (W >= 5 && W <= 20) ? 1 : passoBonito(W / 20);
+    const forte = mantissa(g) === 5 ? 2 * g : 5 * g;
+    let L = passoBonito(W / 6);
+    if (L < g) L = g;
+    return { g, forte, L };
+  }
+  function multiplosAte(W, passo) {
+    const out = [], n = Math.floor(W / passo + 1e-9);
+    for (let i = -n; i <= n; i++) out.push(Lab.arred(i * passo, 9));
+    return out;
+  }
+
+  function buildGrid(jan) {
     const group = new THREE.Group();
-    const R = range;
+    const W = jan.W, e = jan.esc, R = jan.G; // R: meia largura da grade no mundo
+    const { g, forte, L } = passosDaGrade(W);
     // Vista 3D: o chão (plano X-Z, como um tampo de mesa) com a grade — nunca se move, só a
     // câmera anda em volta dele. Na vista de frente ele fica de perfil, então dá lugar à grade
     // quadrada do próprio plano do gráfico (logo abaixo).
@@ -579,10 +702,13 @@
     bg.position.y = -0.05;
     floor.add(bg);
 
-    // Floor grid lines, running in both X and Z, every 1 unit (brighter every 5). Same look as
-    // before, but every line shares one of two geometries (minor/major) and one material each.
+    // Linhas da grade a cada g (mais fortes a cada `forte`), em X e em Z: no máximo 41 de cada.
+    // Every line shares one of two geometries (minor/major) and one material each.
     const minor = [], major = [];
-    for (let i = -R; i <= R; i++) (i % 5 === 0 ? major : minor).push(i);
+    multiplosAte(W, g).forEach(v => {
+      const ehForte = Math.abs(v / forte - Math.round(v / forte)) < 1e-6;
+      (ehForte ? major : minor).push(v * e);
+    });
     floor.add(makeGridLines(minor, 2 * R, 0.008, COLORS.grid, 0));
     floor.add(makeGridLines(major, 2 * R, 0.018, 0x3a5a94, 0));
 
@@ -619,12 +745,14 @@
     group.add(yLabel);
 
     // Tick number labels — bigger, solid white background, black text, so they read clearly from
-    // across the room even while the camera is orbiting around the scene.
-    const step = R > 12 ? 5 : (R > 6 ? 2 : 1);
-    const tick = txt => makeTextSprite(txt, { color: '#000000', bg: '#ffffff', fontSize: 44, bold: true, scale: 0.56, pinned: true });
-    for (let i = -R; i <= R; i += step) {
-      if (i === 0) continue;
-      const txt = fmtE(i, 0);
+    // across the room even while the camera is orbiting around the scene. Números brasileiros nos
+    // múltiplos de L (1.000, 0,05…); números longos encolhem um pouco para não se encostarem.
+    const casasL = casasSeguras(L, 9);
+    const tick = txt => makeTextSprite(txt, { color: '#000000', bg: '#ffffff', fontSize: 44, bold: true, scale: txt.length > 6 ? 0.56 * Math.max(0.6, 6 / txt.length) : 0.56, pinned: true });
+    multiplosAte(W, L).forEach(v => {
+      if (v === 0) return;
+      const txt = fmtE(v, casasL);
+      const i = v * e;
       const lx = tick(txt);
       lx.position.set(i, 0.04, 0.75);
       floor.add(lx);
@@ -634,7 +762,7 @@
       // De frente: números do eixo x logo abaixo do eixo, os do eixo y logo à esquerda.
       front.add(anchorLabel(tick(txt), i, -0.16, 0.3, 0, -1));
       front.add(anchorLabel(tick(txt), -0.16, i, 0.3, -1, 0));
-    }
+    });
     const origin = tick('0');
     origin.position.set(-0.6, 0.04, 0.6);
     floor.add(origin);
@@ -644,37 +772,42 @@
   }
 
   // ---------------- Build a single line ----------------
+  // Posições em unidades do gráfico; no mundo, cada uma vezes janela.esc (ver "Janela dos eixos").
   function buildLineGroup(line, range, isSelected) {
     const group = new THREE.Group();
-    const R = range;
+    const R = range, e = janela.esc;
     if (line.show) {
-      // Só o trecho com |y| ≤ R + 2 (dentro da grade), para a reta não sumir muito além dos eixos.
-      const yMax = R + 2;
+      // Só o trecho com |y| ≤ R + 2 (dentro da grade, 2 unidades do mundo de folga), para a reta
+      // não sumir muito além dos eixos.
+      const yMax = R + 2 / e;
       let x1 = -R, x2 = R;
       if (Math.abs(line.a) > 1e-12) {
         const xa = (yMax - line.b) / line.a, xb = (-yMax - line.b) / line.a;
         x1 = Math.max(x1, Math.min(xa, xb)); x2 = Math.min(x2, Math.max(xa, xb));
       }
-      if (x2 > x1 && Math.abs(line.a * x1 + line.b) <= yMax + 1e-9) {
+      if (x2 > x1 && Math.abs(line.a * x1 + line.b) <= yMax * (1 + 1e-9) + 1e-9) {
         const y1 = line.a * x1 + line.b, y2 = line.a * x2 + line.b;
         // Thicker line, sitting a touch in front of the grid (small +z) so it never z-fights with it.
-        group.add(makeEdgeCylinder({ x: x1, y: y1, z: 0.03 }, { x: x2, y: y2, z: 0.03 }, isSelected ? 0.09 : 0.065, line.color));
+        group.add(makeEdgeCylinder({ x: x1 * e, y: y1 * e, z: 0.03 }, { x: x2 * e, y: y2 * e, z: 0.03 }, isSelected ? 0.09 : 0.065, line.color));
       }
 
       if (line.showLabel) {
         const eqText = eqLinha(line.a, line.b);
-        const lx = Math.min(R * 0.7, R - 1);
+        const lx = Math.min(R * 0.7, R - 1 / e);
         const ly = line.a * lx + line.b;
-        if (Math.abs(ly) <= R + 2) {
+        if (Math.abs(ly) <= R + 2 / e) {
           const lbl = makeTextSprite(eqText, { color: textoSobre(line.color), bg: colorToRgba(line.color, 0.92), fontSize: 30, scale: 0.42 });
-          lbl.position.set(lx, ly, 0.5);
+          lbl.position.set(lx * e, ly * e, 0.5);
           group.add(lbl);
         }
       }
 
       if (line.showHandles) {
-        const p0 = { x: 0, y: line.b, z: 0.08 };
-        const p1 = { x: 1, y: line.a + line.b, z: 0.08 };
+        // Alça da inclinação em x = u (u = 1 na janela de sempre; ver alcaReta): y = a·u + b.
+        const u = (dragMode === 'lineHandle' && dragLineId === line.id && dragU) ? dragU : alcaReta(line);
+        line.alcaU = u;
+        const p0 = { x: 0, y: line.b * e, z: 0.08 };
+        const p1 = { x: u * e, y: (line.a * u + line.b) * e, z: 0.08 };
         const mat = stdMat(line.color, { emissive: 0x111111, emissiveIntensity: 0.3 });
         [ [p0, 0], [p1, 1] ].forEach(([pos, idx]) => {
           const sph = new THREE.Mesh(GEO.handle, mat);
@@ -721,18 +854,19 @@
 
   function buildIntersectionsGroup(range) {
     const group = new THREE.Group();
+    const e = janela.esc;
     const visible = state.linear.lines.filter(l => l.show);
     const pts = computeIntersections(visible, range);
     const mat = stdMat(0xffffff, { emissive: 0x333333, emissiveIntensity: 0.4 });
     pts.forEach(pt => {
       const sph = new THREE.Mesh(GEO.marker, mat);
-      sph.position.set(pt.x, pt.y, 0.12);
+      sph.position.set(pt.x * e, pt.y * e, 0.12);
       group.add(sph);
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.28, 0.36, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
-      ring.position.set(pt.x, pt.y, 0.11);
+      ring.position.set(pt.x * e, pt.y * e, 0.11);
       group.add(ring);
       const lbl = makeTextSprite(pontoAprox(pt.x, pt.y, 2), { color: '#3a2900', bg: '#ffc72c', fontSize: 30, scale: 0.4 });
-      lbl.position.set(pt.x, pt.y - 0.55, 0.5);
+      lbl.position.set(pt.x * e, pt.y * e - 0.55, 0.5);
       group.add(lbl);
     });
     return group;
@@ -747,14 +881,15 @@
   function buildPointsGroup(range) {
     const group = new THREE.Group();
     const mat = stdMat(COLORS.point, { emissive: 0x4a3a00, emissiveIntensity: 0.35 });
+    const e = janela.esc;
     state.linear.points.forEach(pt => {
       const sph = new THREE.Mesh(GEO.point, mat);
-      sph.position.set(pt.x, pt.z, 0.09);
+      sph.position.set(pt.x * e, pt.z * e, 0.09);
       group.add(sph);
-      addPointHandle(group, { x: pt.x, y: pt.z, z: 0.09 }, { isFreePoint: true, pointId: pt.id }, 1);
+      addPointHandle(group, { x: pt.x * e, y: pt.z * e, z: 0.09 }, { isFreePoint: true, pointId: pt.id }, 1);
 
-      const lbl = makeTextSprite(Lab.ponto(pt.x, pt.z, 3), { color: '#4a3a00', bg: '#ffd93d', fontSize: 26, bold: false, scale: 0.34 });
-      lbl.position.set(pt.x, pt.z + 0.5, 0.5);
+      const lbl = makeTextSprite(Lab.ponto(pt.x, pt.z, 6), { color: '#4a3a00', bg: '#ffd93d', fontSize: 26, bold: false, scale: 0.34 });
+      lbl.position.set(pt.x * e, pt.z * e + 0.5, 0.5);
       group.add(lbl);
     });
     return group;
@@ -770,42 +905,43 @@
   // ---------------- Build a single parabola ----------------
   function buildParabolaGroup(parab, range, isSelected) {
     const group = new THREE.Group();
-    const R = range;
+    const R = range, e = janela.esc;
     if (parab.show) {
       // Uma única malha-tubo (moldura fixa no plano XY: não torce no vértice) — antes eram
       // 100 cilindros + 99 esferas por parábola, refeitos a cada movimento do dedo.
+      // A curva é amostrada no MUNDO (x e y vezes esc): o número de pontos não cresce com a janela.
       const tubeRadius = isSelected ? 0.09 : 0.065;
       const curveMat = stdMat(parab.color);
       const f = x => parab.a * x * x + parab.b * x + parab.c;
       const df = x => 2 * parab.a * x + parab.b;
-      sampleCurve(f, df, R, R + 2, 0.03).forEach(run => group.add(makePlanarTube(run, tubeRadius, curveMat)));
+      sampleCurve(X => f(X / e) * e, X => df(X / e), R * e, (R + 2 / e) * e, 0.03).forEach(run => group.add(makePlanarTube(run, tubeRadius, curveMat)));
 
       const isLinear = Math.abs(parab.a) < 1e-12;
       const vtx = parabolaVertex(parab);
 
       if (parab.showLabel) {
         const eqText = eqQuad(parab.a, parab.b, parab.c);
-        const lx = Math.min(R * 0.6, R - 1.5);
+        const lx = Math.min(R * 0.6, R - 1.5 / e);
         const ly = f(lx);
-        if (Math.abs(ly) <= R + 3) {
+        if (Math.abs(ly) <= R + 3 / e) {
           const lbl = makeTextSprite(eqText, { color: textoSobre(parab.color), bg: colorToRgba(parab.color, 0.92), fontSize: 28, scale: 0.4 });
-          lbl.position.set(lx, ly, 0.55);
+          lbl.position.set(lx * e, ly * e, 0.55);
           group.add(lbl);
         }
       }
 
       if (isLinear) {
         const warn = makeTextSprite('a = 0: não é função do 2º grau (o gráfico é uma reta)', { color: '#5a0f00', bg: '#ff8a65', fontSize: 28, scale: 0.4 });
-        warn.position.set(0, Math.min(R - 1, 6), 0.6);
+        warn.position.set(0, Math.min(R * e - 1, 6), 0.6);
         group.add(warn);
       }
 
       if (vtx && parab.showVertex && Math.abs(vtx.h) <= R && Math.abs(vtx.k) <= R) {
         const vSph = new THREE.Mesh(GEO.point, stdMat(0x3ecf8e, { emissive: 0x0d3a1c, emissiveIntensity: 0.4 }));
-        vSph.position.set(vtx.h, vtx.k, 0.1);
+        vSph.position.set(vtx.h * e, vtx.k * e, 0.1);
         group.add(vSph);
         const vLbl = makeTextSprite('Vértice ' + pontoAprox(vtx.h, vtx.k, 2), { color: '#0d3a1c', bg: '#3ecf8e', fontSize: 26, bold: false, scale: 0.34 });
-        vLbl.position.set(vtx.h, vtx.k - 0.55, 0.55);
+        vLbl.position.set(vtx.h * e, vtx.k * e - 0.55, 0.55);
         group.add(vLbl);
       }
 
@@ -818,10 +954,10 @@
           // white) x-axis was nearly invisible, which is why roots looked like they weren't
           // showing up at all.
           const rSph = new THREE.Mesh(GEO.root, rootMat);
-          rSph.position.set(rx, 0, 0.14);
+          rSph.position.set(rx * e, 0, 0.14);
           group.add(rSph);
           const rLbl = makeTextSprite('x = ' + aprox(rx, 2), { color: '#3a0e00', bg: '#ff5a36', fontSize: 26, bold: true, scale: 0.34 });
-          rLbl.position.set(rx, -0.6, 0.6);
+          rLbl.position.set(rx * e, -0.6, 0.6);
           group.add(rLbl);
 
           // Draggable — slide a root left/right along the x-axis and b, c recompute so the
@@ -830,16 +966,19 @@
           // Com a = 0 não há fatoração a(x − r1)(x − r2): a raiz não é arrastável.
           if (!isLinear) {
             const otherRoot = roots.length === 2 ? roots[1 - i] : rx;
-            addPointHandle(group, { x: rx, y: 0, z: 0.14 }, { isRootHandle: true, parabolaId: parab.id, otherRoot }, 0);
+            addPointHandle(group, { x: rx * e, y: 0, z: 0.14 }, { isRootHandle: true, parabolaId: parab.id, otherRoot }, 0);
           }
         });
       }
 
       if (vtx && parab.showHandles) {
         const { h, k } = vtx;
-        const shapeX = h + 1;
-        const shapeY = parab.a * (shapeX - h) * (shapeX - h) + k;
-        const handles = [ [{ x: h, y: k, z: 0.12 }, 0], [{ x: shapeX, y: shapeY, z: 0.12 }, 1] ];
+        // Alça da abertura em x = h + u (u = 1 na janela de sempre; ver alcaParabola): y = k + a·u².
+        const u = (dragMode === 'parabolaHandle' && dragLineId === parab.id && dragU) ? dragU : alcaParabola(parab);
+        parab.alcaU = u;
+        const shapeX = h + u;
+        const shapeY = parab.a * u * u + k;
+        const handles = [ [{ x: h * e, y: k * e, z: 0.12 }, 0], [{ x: shapeX * e, y: shapeY * e, z: 0.12 }, 1] ];
         const mat = stdMat(parab.color, { emissive: 0x111111, emissiveIntensity: 0.3 });
         handles.forEach(([pos, idx]) => {
           const sph = new THREE.Mesh(GEO.handle, mat);
@@ -856,14 +995,15 @@
   function buildQuadPointsGroup(range) {
     const group = new THREE.Group();
     const mat = stdMat(COLORS.point, { emissive: 0x4a3a00, emissiveIntensity: 0.35 });
+    const e = janela.esc;
     state.quad.points.forEach(pt => {
       const sph = new THREE.Mesh(GEO.point, mat);
-      sph.position.set(pt.x, pt.z, 0.09);
+      sph.position.set(pt.x * e, pt.z * e, 0.09);
       group.add(sph);
-      addPointHandle(group, { x: pt.x, y: pt.z, z: 0.09 }, { isQuadPoint: true, pointId: pt.id }, 1);
+      addPointHandle(group, { x: pt.x * e, y: pt.z * e, z: 0.09 }, { isQuadPoint: true, pointId: pt.id }, 1);
 
-      const lbl = makeTextSprite(Lab.ponto(pt.x, pt.z, 3), { color: '#4a3a00', bg: '#ffd93d', fontSize: 26, bold: false, scale: 0.34 });
-      lbl.position.set(pt.x, pt.z + 0.5, 0.5);
+      const lbl = makeTextSprite(Lab.ponto(pt.x, pt.z, 6), { color: '#4a3a00', bg: '#ffd93d', fontSize: 26, bold: false, scale: 0.34 });
+      lbl.position.set(pt.x * e, pt.z * e + 0.5, 0.5);
       group.add(lbl);
     });
     return group;
@@ -879,25 +1019,32 @@
   // ---- Valor Numérico: substitution shown as three term-bars plus a total bar ----
   // Com os passos dos controles (a, b, c, x de 0,5 em 0,5) cada termo é múltiplo de 0,125:
   // 3 casas decimais mostram tudo exatamente, e os termos exibidos sempre somam o total exibido.
+  // Fase 4b: com valores digitados (até 6 casas), cada número aparece com as casas que tem (até 6);
+  // se algum termo tiver mais casas do que isso, a linha da conta começa com "≈" em vez de "=".
   const VALOR_CASAS = 3;
   function valorTermos(a, b, c, x) {
     const t1 = a * x * x, t2 = b * x, t3 = c;
     return { t1, t2, t3, total: t1 + t2 + t3 };
   }
+  function valorNum(v) { return fmtE(v, casasSeguras(v, Math.max(VALOR_CASAS, 6))); }
+  function valorExato(a, b, c, x) {
+    const t = valorTermos(a, b, c, x);
+    return [t.t1, t.t2, t.t3, t.total].every(v => exato(v, casasSeguras(v, 6)));
+  }
   // "1·(−2)² + 2·(−2) + 3": só os termos que aparecem na expressão (coeficiente ≠ 0).
   function valorSubstituicao(a, b, c, x) {
     const parts = [];
-    if (a !== 0) parts.push({ neg: a < 0, txt: `${fmtE(Math.abs(a))}·${Lab.par(x)}²` });
-    if (b !== 0) parts.push({ neg: b < 0, txt: `${fmtE(Math.abs(b))}·${Lab.par(x)}` });
-    if (c !== 0) parts.push({ neg: c < 0, txt: fmtE(Math.abs(c)) });
+    if (a !== 0) parts.push({ neg: a < 0, txt: `${num(Math.abs(a))}·${parN(x)}²` });
+    if (b !== 0) parts.push({ neg: b < 0, txt: `${num(Math.abs(b))}·${parN(x)}` });
+    if (c !== 0) parts.push({ neg: c < 0, txt: num(Math.abs(c)) });
     return juntarParcelas(parts);
   }
   function valorParcelas(a, b, c, x) {
     const { t1, t2, t3 } = valorTermos(a, b, c, x);
     const parts = [];
-    if (a !== 0) parts.push({ neg: t1 < 0, txt: fmtE(Math.abs(t1), VALOR_CASAS) });
-    if (b !== 0) parts.push({ neg: t2 < 0, txt: fmtE(Math.abs(t2), VALOR_CASAS) });
-    if (c !== 0) parts.push({ neg: t3 < 0, txt: fmtE(Math.abs(t3), VALOR_CASAS) });
+    if (a !== 0) parts.push({ neg: t1 < 0, txt: valorNum(Math.abs(t1)) });
+    if (b !== 0) parts.push({ neg: t2 < 0, txt: valorNum(Math.abs(t2)) });
+    if (c !== 0) parts.push({ neg: t3 < 0, txt: valorNum(Math.abs(t3)) });
     return juntarParcelas(parts);
   }
   function juntarParcelas(parts) {
@@ -916,12 +1063,13 @@
     const barSize = 1.6;
     const spacing = 2.6;
     const startX = -spacing * 1.5;
-    const px = Lab.par(x);
+    const px = parN(x);
+    const ig = valorExato(a, b, c, x) ? '=' : '≈';
 
     const terms = [
-      { label: `a·x² = ${fmtE(a)}·${px}²`, value: t1, color: 0x4fc3f7 },
-      { label: `b·x = ${fmtE(b)}·${px}`, value: t2, color: 0xf0891c },
-      { label: `c = ${fmtE(c)}`, value: t3, color: 0x3ecf8e },
+      { label: `a·x² = ${num(a)}·${px}²`, value: t1, color: 0x4fc3f7 },
+      { label: `b·x = ${num(b)}·${px}`, value: t2, color: 0xf0891c },
+      { label: `c = ${num(c)}`, value: t3, color: 0x3ecf8e },
       { label: `Total`, value: total, color: 0xffc72c }
     ];
 
@@ -943,7 +1091,7 @@
       lbl.position.set(posX, topY, 0);
       group.add(lbl);
       // Valor em texto escuro sobre creme (as cores claras como texto ficavam ilegíveis).
-      const valLbl = makeTextSprite(`= ${fmtE(t.value, VALOR_CASAS)}`, { color: '#0a1c3a', bg: 'rgba(253,249,241,0.95)', fontSize: 26, bold: true, scale: 0.34 });
+      const valLbl = makeTextSprite(`${exato(t.value, casasSeguras(t.value, 6)) ? '=' : '≈'} ${valorNum(t.value)}`, { color: '#0a1c3a', bg: 'rgba(253,249,241,0.95)', fontSize: 26, bold: true, scale: 0.34 });
       valLbl.position.set(posX, topY + 0.55, 0);
       group.add(valLbl);
     });
@@ -953,23 +1101,25 @@
 
     updateValorStats(a, b, c, x, t1, t2, t3, total);
     const expr = poly([[a, 'x²'], [b, 'x'], [c, '']]);
-    updateShapeNameBanner(`${expr}, com x = ${fmtE(x)}  →  ${fmtE(total, VALOR_CASAS)}`);
+    updateShapeNameBanner(`${expr}, com x = ${num(x)}  →  ${ig === '≈' ? '≈ ' : ''}${valorNum(total)}`);
     return group;
   }
 
   function updateValorStats(a, b, c, x, t1, t2, t3, total) {
     const expr = poly([[a, 'x²'], [b, 'x'], [c, '']]);
+    const ig = valorExato(a, b, c, x) ? '=' : '≈';
     document.getElementById('valorStatExpr').textContent = expr;
-    document.getElementById('valorStatX').textContent = fmtE(x);
-    document.getElementById('valorStatT1').textContent = fmtE(t1, VALOR_CASAS);
-    document.getElementById('valorStatT2').textContent = fmtE(t2, VALOR_CASAS);
-    document.getElementById('valorStatT3').textContent = fmtE(t3, VALOR_CASAS);
-    document.getElementById('valorStatTotal').textContent = fmtE(total, VALOR_CASAS);
+    document.getElementById('valorStatX').textContent = num(x);
+    document.getElementById('valorStatT1').textContent = numAprox(t1);
+    document.getElementById('valorStatT2').textContent = numAprox(t2);
+    document.getElementById('valorStatT3').textContent = numAprox(t3);
+    document.getElementById('valorStatTotal').textContent = numAprox(total);
     document.getElementById('valorFormulaBox').innerHTML =
-      `${expr}, com x = ${fmtE(x)}<br>` +
+      `${expr}, com x = ${num(x)}<br>` +
       `= ${valorSubstituicao(a, b, c, x)}<br>` +
-      `= ${valorParcelas(a, b, c, x)}<br>` +
-      `<b style="color:#3ecf8e;">= ${fmtE(total, VALOR_CASAS)}</b>`;
+      `${ig} ${valorParcelas(a, b, c, x)}<br>` +
+      `<b style="color:#3ecf8e;">${ig} ${valorNum(total)}</b>` +
+      (ig === '≈' ? '<br><span style="color:var(--ink-soft);">(≈: os números têm mais de 6 casas decimais; mostro até 6.)</span>' : '');
   }
 
   // ---- Fatoração: classic algebra-tiles rectangle for x² + bx + c = (x+p)(x+q) ----
@@ -978,7 +1128,9 @@
     const pairs = [];
     const absC = Math.abs(cInt);
     if (absC === 0) return pairs;
-    for (let d = 1; d <= absC; d++) {
+    // Até √|c| basta (cada par aparece com o menor divisor primeiro): com |c| = 1.000.000 são
+    // 1.000 passos, não 1 milhão. A ordem dos pares é a mesma de antes.
+    for (let d = 1; d * d <= absC; d++) {
       if (absC % d !== 0) continue;
       const d2 = absC / d;
       if (cInt > 0) { pairs.push([d, d2]); pairs.push([-d, -d2]); }
@@ -1629,20 +1781,24 @@
     }
   }
 
+  // Números da conta com as casas que tiverem (até 6; "≈" quando há mais): com a e b inteiros,
+  // exatamente o texto de antes.
   function notavelFormulaHTML(mode, a, b) {
-    const ok = v => `<b style="color:#3ecf8e;">${fmtE(v)}</b>`;
+    const n = v => numAprox(v);
+    const A = num(a), B = num(b);
+    const ok = v => `<b style="color:#3ecf8e;">${n(v)}</b>`;
     switch (mode) {
-      case 'qsoma': return `(a + b)² = a² + 2ab + b²<br>= ${a}² + 2×${a}×${b} + ${b}²<br>= ${a * a} + ${2 * a * b} + ${b * b} = ${ok((a + b) ** 2)}`;
-      case 'qdif': return `(a − b)² = a² − 2ab + b²<br>= ${a}² − 2×${a}×${b} + ${b}²<br>= ${a * a} − ${2 * a * b} + ${b * b} = ${ok((a - b) ** 2)}`;
+      case 'qsoma': return `(a + b)² = a² + 2ab + b²<br>= ${A}² + 2×${A}×${B} + ${B}²<br>= ${n(a * a)} + ${n(2 * a * b)} + ${n(b * b)} = ${ok((a + b) ** 2)}`;
+      case 'qdif': return `(a − b)² = a² − 2ab + b²<br>= ${A}² − 2×${A}×${B} + ${B}²<br>= ${n(a * a)} − ${n(2 * a * b)} + ${n(b * b)} = ${ok((a - b) ** 2)}`;
       case 'sxd': return `(a + b)(a − b) = a(a − b) + b(a − b)<br>= a² − ab + ab − b² = <b>a² − b²</b><br>` +
-        `Peças: a(a − b) = ${a}×${a - b} = ${a * (a - b)} e b(a − b) = ${b}×${a - b} = ${b * (a - b)}; ${a * (a - b)} + ${b * (a - b)} = ${ok(a * a - b * b)}<br>` +
-        `= ${a}² − ${b}² = ${a * a} − ${b * b} = ${ok(a * a - b * b)}<br>` +
+        `Peças: a(a − b) = ${A}×${n(a - b)} = ${n(a * (a - b))} e b(a − b) = ${B}×${n(a - b)} = ${n(b * (a - b))}; ${n(a * (a - b))} + ${n(b * (a - b))} = ${ok(a * a - b * b)}<br>` +
+        `= ${A}² − ${B}² = ${n(a * a)} − ${n(b * b)} = ${ok(a * a - b * b)}<br>` +
         `As duas peças começam formando a² − b² (o quadrado a × a sem o canto b × b). Rearrumadas, formam o retângulo (a + b) × (a − b): a mesma área.`;
-      case 'csoma': return `(a + b)³ = a³ + 3a²b + 3ab² + b³<br>= ${a ** 3} + ${3 * a * a * b} + ${3 * a * b * b} + ${b ** 3} = ${ok((a + b) ** 3)}`;
-      case 'cdif': return `(a − b)³ = a³ − 3a²b + 3ab² − b³<br>= ${a ** 3} − ${3 * a * a * b} + ${3 * a * b * b} − ${b ** 3} = ${ok((a - b) ** 3)}`;
-      case 'dqs': return `(a − b)(a + b)² = a³ + a²b − ab² − b³<br>= ${a ** 3} + ${a * a * b} − ${a * b * b} − ${b ** 3} = ${ok((a - b) * (a + b) ** 2)}<br><span style="color:#ffd93d;">As peças douradas</span> são as que somam o resultado — as azuis fazem parte da caixa maior de apoio (a × (a+b)²), mas não entram na resposta final.`;
-      case 'sqd': return `(a + b)(a − b)² = a(a − b)² + b(a − b)²<br>= a³ − a²b − ab² + b³<br>= ${a ** 3} − ${a * a * b} − ${a * b * b} + ${b ** 3} = ${ok((a + b) * (a - b) ** 2)}<br>` +
-        `Camadas: a(a − b)² = ${a}×${a - b}² = ${a * (a - b) ** 2} e b(a − b)² = ${b}×${a - b}² = ${b * (a - b) ** 2}; ${a * (a - b) ** 2} + ${b * (a - b) ** 2} = ${ok((a + b) * (a - b) ** 2)}<br>` +
+      case 'csoma': return `(a + b)³ = a³ + 3a²b + 3ab² + b³<br>= ${n(a ** 3)} + ${n(3 * a * a * b)} + ${n(3 * a * b * b)} + ${n(b ** 3)} = ${ok((a + b) ** 3)}`;
+      case 'cdif': return `(a − b)³ = a³ − 3a²b + 3ab² − b³<br>= ${n(a ** 3)} − ${n(3 * a * a * b)} + ${n(3 * a * b * b)} − ${n(b ** 3)} = ${ok((a - b) ** 3)}`;
+      case 'dqs': return `(a − b)(a + b)² = a³ + a²b − ab² − b³<br>= ${n(a ** 3)} + ${n(a * a * b)} − ${n(a * b * b)} − ${n(b ** 3)} = ${ok((a - b) * (a + b) ** 2)}<br><span style="color:#ffd93d;">As peças douradas</span> são as que somam o resultado — as azuis fazem parte da caixa maior de apoio (a × (a+b)²), mas não entram na resposta final.`;
+      case 'sqd': return `(a + b)(a − b)² = a(a − b)² + b(a − b)²<br>= a³ − a²b − ab² + b³<br>= ${n(a ** 3)} − ${n(a * a * b)} − ${n(a * b * b)} + ${n(b ** 3)} = ${ok((a + b) * (a - b) ** 2)}<br>` +
+        `Camadas: a(a − b)² = ${A}×${n(a - b)}² = ${n(a * (a - b) ** 2)} e b(a − b)² = ${B}×${n(a - b)}² = ${n(b * (a - b) ** 2)}; ${n(a * (a - b) ** 2)} + ${n(b * (a - b) ** 2)} = ${ok((a + b) * (a - b) ** 2)}<br>` +
         `As 2 peças formam a caixa (a − b) × (a − b) × (a + b) — todas entram na soma, sem sobra.`;
     }
   }
@@ -1655,8 +1811,8 @@
 
     document.getElementById('notavelStatsTitle').innerHTML = `<span class="ico">◆</span> ${def.title}`;
     document.getElementById('notavelStatExpr').textContent = def.expr;
-    document.getElementById('notavelStatA').textContent = fmtE(a);
-    document.getElementById('notavelStatB').textContent = fmtE(b);
+    document.getElementById('notavelStatA').textContent = num(a);
+    document.getElementById('notavelStatB').textContent = num(b);
     document.getElementById('notavelSuccessMsg').classList.add('hidden');
 
     if (def.needsDiff && a <= b) {
@@ -1694,7 +1850,7 @@
     if (placed === pieces.length) {
       document.getElementById('notavelSuccessMsg').classList.remove('hidden');
       document.getElementById('notavelSuccessMsg').textContent = mode === 'sxd'
-        ? `✓ Montado! (a + b)(a − b) = a² − b² = ${fmtE(a * a - b * b)}`
+        ? `✓ Montado! (a + b)(a − b) = a² − b² = ${numAprox(a * a - b * b)}`
         : `✓ Montado! ${def.expr}`;
       if (mode === 'sxd') addResultOutline(group, 0, (a + b) * S, 0, (a - b) * S, 0.52, 'a + b', 'a − b');
     }
@@ -1709,7 +1865,15 @@
   // a fixed sun angle (direct proportion: taller pole, proportionally longer shadow) and a pool
   // with toggleable taps (inverse proportion: more taps open, less time to fill).
   const PROP_SCALE = 0.75; // world units per "meter" for the pole/shadow scene
-  const PROP_H_MIN = 1, PROP_H_MAX = 8; // mesmo limite no arraste e no controle deslizante
+  const PROP_H_MIN = 1, PROP_H_MAX = 8; // alcance do arraste e do deslizante (a caixa aceita qualquer altura > 0)
+  // Fase 4b: com uma construção mais alta que 8 m, a cena inteira (alturas e sombras) encolhe por
+  // f = 8 ÷ (altura maior), para caber no mesmo enquadramento; as contas usam as alturas reais.
+  // Durante o arraste de uma altura, f fica parado (a alça não foge do dedo).
+  function propFator() {
+    if (dragPropF !== null) return dragPropF;
+    const maxH = Math.max(...state.prop.direta.objects.map(o => Math.max(o.height, o.displayHeight)));
+    return Math.min(1, PROP_H_MAX / maxH);
+  }
   const OBJ_NOMES = { building: 'Prédio', house1: 'Casa 1', house2: 'Casa 2', tree1: 'Árvore 1', tree2: 'Árvore 2', person: 'Pessoa' };
 
   // Direção do sol a partir da elevação e do azimute, ambos em graus inteiros (assim o ângulo
@@ -1734,9 +1898,11 @@
   function fmt2(v) { return Lab.fmt(v, 2); }
 
   function buildPropInversaTableHTML(k, x) {
-    const rows = [1, 2, 3, 4, 5, 6].map(xv => {
+    const linhas = [1, 2, 3, 4, 5, 6];
+    if (x > 6) linhas.push(x); // torneiras digitadas além das 6 da cena: a linha delas no fim
+    const rows = linhas.map(xv => {
       const isCurrent = xv === x;
-      return `<tr class="${isCurrent ? 'prop-row-current' : ''}"><td>${xv}</td><td class="txt">${tempoTexto(k / xv)}</td><td>${fmtE(k)}</td></tr>`;
+      return `<tr class="${isCurrent ? 'prop-row-current' : ''}"><td>${fmtE(xv, 0)}</td><td class="txt">${tempoExato(k / xv)}</td><td>${fmtE(k)}</td></tr>`;
     }).join('');
     return `<table class="prop-table"><tr><th>torneiras x</th><th>tempo y</th><th>x × y</th></tr>${rows}</table>`;
   }
@@ -1746,18 +1912,24 @@
     const totalS = Math.round(minutos * 60);
     const m = Math.floor(totalS / 60), s = totalS % 60;
     if (m === 0) return `${s} s`;
-    return s === 0 ? `${m} min` : `${m} min ${s} s`;
+    return s === 0 ? `${fmtE(m, 0)} min` : `${fmtE(m, 0)} min ${s} s`;
+  }
+  // Tempo de uma conta (k ÷ x): com "≈" quando não dá um número inteiro de segundos (só acontece
+  // com mais de 6 torneiras digitadas, ex.: 12 ÷ 7).
+  function tempoExato(minutos) {
+    const seg = minutos * 60;
+    return (Math.abs(seg - Math.round(seg)) > 1e-6 ? '≈ ' : '') + tempoTexto(minutos);
   }
   function tempoFracao(k, x) {
     const g = Lab.mdc(k, x);
-    return x / g === 1 ? `${k / g} min` : `${Lab.fracao(k, x)} min = ${tempoTexto(k / x)}`;
+    return x / g === 1 ? `${fmtE(k / g, 0)} min` : `${Lab.fracao(k, x)} min ${Math.abs(k / x * 60 - Math.round(k / x * 60)) > 1e-6 ? '≈' : '='} ${tempoTexto(k / x)}`;
   }
 
   // ---- Direta: Poste e Sombra (Teorema de Tales) ----
   function buildPropDiretaGroup() {
     const group = new THREE.Group();
     const st = state.prop.direta;
-    const S = PROP_SCALE;
+    const S = PROP_SCALE * propFator();
     const sunDir = st.sunDir; // unit vector pointing FROM the ground TOWARD the sun
     const horizLen = Math.max(Math.sqrt(sunDir.x * sunDir.x + sunDir.z * sunDir.z), 0.001);
     const k = sunK(sunDir);
@@ -1924,7 +2096,12 @@
   const PROP_POOL = { w: 4.2, d: 2.4, h: 1.15, maxTaps: 6 };
   let inversaAnim = null;
 
-  function inversaOpenTaps() { return state.prop.inversa.taps.filter(Boolean).length; }
+  // Torneiras abertas: as da cena, ou o número digitado na caixa quando passa de 6 (a cena mostra 6
+  // abertas e a conta usa o número digitado).
+  function inversaOpenTaps() {
+    const st = state.prop.inversa;
+    return st.xDigitado ? st.xDigitado : st.taps.filter(Boolean).length;
+  }
   function inversaReset() {
     const st = state.prop.inversa;
     st.filled = 0; st.elapsed = 0; st.tapsChanged = false; st.done = false; st.lastUpdate = 0;
@@ -1981,7 +2158,7 @@
     clockLbl.position.set(0, h + 1.5, 0);
     group.add(clockLbl);
     const x = inversaOpenTaps();
-    const tapsLbl = makeTextSprite(`${x} torneira${x === 1 ? '' : 's'} aberta${x === 1 ? '' : 's'}`, { color: '#0d3a1c', bg: 'rgba(62,207,142,0.95)', fontSize: 24, bold: true, scale: 0.3 });
+    const tapsLbl = makeTextSprite(`${fmtE(x, 0)} torneira${x === 1 ? '' : 's'} aberta${x === 1 ? '' : 's'}` + (x > maxTaps ? ` (${maxTaps} desenhadas)` : ''), { color: '#0d3a1c', bg: 'rgba(62,207,142,0.95)', fontSize: 24, bold: true, scale: 0.3 });
     tapsLbl.position.set(0, h + 1.0, -d / 2 - 1.1);
     group.add(tapsLbl);
     const pctLbl = makeDynamicLabel('0%', { color: '#0a2540', bg: 'rgba(255,255,255,0.95)', fontSize: 24, scale: 0.3, minWidth: 300 });
@@ -2057,16 +2234,17 @@
     if (!force && inversaAnim && key === inversaAnim.lastStats) return;
     if (inversaAnim) inversaAnim.lastStats = key;
     document.getElementById('propStatInversaK').textContent = fmtE(k);
-    document.getElementById('propStatInversaX').textContent = x;
-    document.getElementById('propStatInversaY').textContent = x > 0 ? tempoTexto(k / x) : '∞ (nunca enche)';
+    document.getElementById('propStatInversaX').textContent = fmtE(x, 0);
+    document.getElementById('propStatInversaY').textContent = x > 0 ? tempoExato(k / x) : 'nunca enche (sem torneira aberta)';
     document.getElementById('propStatInversaProduct').textContent = x > 0
-      ? `${x} × ${exato(k / x, 3) ? fmtE(k / x, 3) : Lab.fracao(k, x)} = ${fmtE(k)}` : '—';
+      ? `${fmtE(x, 0)} × ${exato(k / x, 3) ? fmtE(k / x, 3) : Lab.fracao(k, x)} = ${fmtE(k)}` : '—';
     let html;
     if (x > 0) {
-      html = `tempo = k ÷ torneiras<br>tempo = ${fmtE(k)} ÷ ${x} = <b style="color:#3ecf8e;">${tempoFracao(k, x)}</b><br>`;
+      html = `tempo = k ÷ torneiras<br>tempo = ${fmtE(k)} ÷ ${fmtE(x, 0)} = <b style="color:#3ecf8e;">${tempoFracao(k, x)}</b><br>`;
+      if (state.prop.inversa.xDigitado) html += `<span style="color:#ffc72c;">A piscina tem lugar para ${PROP_POOL.maxTaps} torneiras: a cena mostra ${PROP_POOL.maxTaps} abertas, e a conta e o enchimento usam x = ${fmtE(x, 0)}.</span><br>`;
       html += `Relógio da história: ⏱ ${tempoTexto(st.elapsed)} (1 minuto da história = 1 segundo na tela).<br><br>`;
       if (st.done && !st.tapsChanged) {
-        html += `<b style="color:#3ecf8e;">Cheia em ${tempoTexto(st.elapsed)}!</b> Confira: ${x} torneira${x === 1 ? '' : 's'} × ${tempoTexto(st.elapsed)} = ${fmtE(k)} torneira×minuto = k.<br><br>`;
+        html += `<b style="color:#3ecf8e;">Cheia em ${tempoExato(st.elapsed)}!</b> Confira: ${fmtE(x, 0)} torneira${x === 1 ? '' : 's'} × ${tempoExato(st.elapsed)} = ${fmtE(k)} torneira×minuto = k.<br><br>`;
       } else if (st.done) {
         html += `<b>Cheia em ${tempoTexto(st.elapsed)}</b> — as torneiras mudaram no meio do caminho, então esse tempo não é k ÷ x. Toque em “Esvaziar e encher de novo” para medir com um número fixo de torneiras.<br><br>`;
       }
@@ -2076,24 +2254,28 @@
     }
     document.getElementById('propInversaFormulaBox').innerHTML = html;
     document.getElementById('propInversaTable').innerHTML = buildPropInversaTableHTML(k, x);
+    const caixaX = document.getElementById('propInversaXInput');
+    if (!caixaX || caixaX.dataset.invalido !== '1') atualizarAvisoTorneiras();
     document.querySelectorAll('.tap-count-btn').forEach(btn => {
       const on = Number(btn.dataset.n) === x;
       btn.classList.toggle('active', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     updateShapeNameBanner(x > 0
-      ? `${x} torneira${x === 1 ? '' : 's'} → ${tempoTexto(k / x)} para encher (k = ${fmtE(k)}) · ⏱ ${tempoTexto(st.elapsed)}`
+      ? `${fmtE(x, 0)} torneira${x === 1 ? '' : 's'} → ${tempoExato(k / x)} para encher (k = ${fmtE(k)}) · ⏱ ${tempoTexto(st.elapsed)}`
       : `Piscina de k = ${fmtE(k)} — abra uma torneira`);
   }
 
   // ---------------- Rebuild ----------------
   let pendingFraming = null;
+  let framedG = 10; // meia largura (no mundo) da grade com que a vista 3D foi enquadrada
+  let hintW = 10;   // janela com que a dica do topo foi escrita
 
   function ensureStaticGroup() {
-    const key = (state.mode === 'expr' || state.mode === 'prop') ? 'floor' : 'grid' + state.range;
+    const key = (state.mode === 'expr' || state.mode === 'prop') ? 'floor' : 'grid' + janela.W;
     if (key === staticKey) return;
     scene.remove(staticGroup);
     disposeTree(staticGroup);
-    staticGroup = key === 'floor' ? buildPlainFloor(20) : buildGrid(state.range);
+    staticGroup = key === 'floor' ? buildPlainFloor(20) : buildGrid(janela);
     scene.add(staticGroup);
     staticKey = key;
   }
@@ -2106,9 +2288,20 @@
     vertexMeshes = [];
     figureBodyMeshes = [];
     inversaAnim = null;
+    // Janela dos eixos: recalculada a cada reconstrução, menos durante um arraste (assim a grade
+    // não foge do dedo). Mudou o tamanho da grade no mundo: a vista 3D se afasta/aproxima para
+    // a grade nova caber (a 2D reenquadra mais abaixo).
+    if (state.mode === 'linear' || state.mode === 'quad') {
+      if (!dragMode) janela = calcularJanela();
+      if (janela.G !== framedG) {
+        framedG = janela.G;
+        if (!camAnim) frameOn(defaultFramingCenter(), defaultFramingRadius(), true);
+      }
+      if (janela.W !== hintW) { hintW = janela.W; updateHint(); }
+    }
     ensureStaticGroup();
 
-    const R = state.range;
+    const R = janela.W;
 
     if (state.mode === 'expr') {
       if (state.expr.mode === 'valor') {
@@ -2147,6 +2340,7 @@
     }
 
     scene.add(planeGroup);
+    atualizarAvisosCampos();
     evictLabelCache();
     if (reframePending) { reframePending = false; pendingFraming = null; frameActivity(); }
     else if (pendingFraming) {
@@ -2154,7 +2348,7 @@
       if (view2DKind && !camAnim) aplicarOrtho(view2DKind, caixa2D()); // peças novas: a vista 2D também reenquadra
     } else if (view === '2d' && !camAnim && !viewTouched && state.mode === 'expr' && state.expr.mode === 'valor') {
       aplicarOrtho('front', caixa2D()); // barras: a vista acompanha a altura delas até o aluno mexer no zoom
-    } else if (view2DKind === 'front' && !camAnim && (state.mode === 'linear' || state.mode === 'quad') && orthoR !== state.range) {
+    } else if (view2DKind === 'front' && !camAnim && (state.mode === 'linear' || state.mode === 'quad') && orthoR !== janela.W) {
       aplicarOrtho('front', caixa2D()); // mudou o alcance dos eixos: a grade nova cabe inteira
     }
     syncVistas();
@@ -2174,7 +2368,9 @@
   function defaultFramingRadius() {
     if (state.mode === 'expr') return state.expr.mode === 'valor' ? 6.2 : 7;
     if (state.mode === 'prop') return state.prop.mode === 'direta' ? 8.5 : 3.8;
-    return 8.1;
+    // grade maior que ±10 no mundo (alcance acima de 10 ou janela ampliada): a câmera se afasta
+    // até caber o eixo y inteiro, onde ficam os pontos que ampliaram a janela (até 0,87 de G)
+    return janela.G <= 10 ? 8.1 : Math.max(8.1, 0.97 * janela.G);
   }
   // Recentraliza na atividade atual (e, nos quebra-cabeças, no encaixe + peças espalhadas) e volta
   // para a vista padrão dela: 2D onde se lê ou mede, 3D onde o 3D é o conteúdo.
@@ -2226,7 +2422,7 @@
   // (de frente: x e y; de cima: x e z).
   function caixa2D() {
     if (state.mode === 'linear' || state.mode === 'quad') {
-      const R = state.range;
+      const R = janela.G; // meia largura da grade no mundo
       return { cx: 0.4, cy: 0.4, w: 2 * R + 2.6, h: 2 * R + 2.6 };
     }
     if (state.mode === 'expr' && state.expr.mode === 'valor') {
@@ -2261,7 +2457,8 @@
     const hl = Math.max(Math.hypot(sd.x, sd.z), 0.001), k = sunK(sd), dx = -sd.x / hl, dz = -sd.z / hl;
     let x0 = -6.7, x1 = 8.7, z0 = -1.2, z1 = 1.2;
     const inc = (x, z, m) => { x0 = Math.min(x0, x - m); x1 = Math.max(x1, x + m); z0 = Math.min(z0, z - m); z1 = Math.max(z1, z + m); };
-    st.objects.forEach(o => { const len = Math.min(o.height * k * PROP_SCALE, 12); inc(o.x + dx * len, o.z + dz * len, 0.6); });
+    const fP = propFator();
+    st.objects.forEach(o => { const len = Math.min(o.height * k * PROP_SCALE * fP, 12); inc(o.x + dx * len, o.z + dz * len, 0.6); });
     inc(sd.x * 9, sd.z * 9, 1.1);
     return { cx: (x0 + x1) / 2, cy: (z0 + z1) / 2, w: x1 - x0, h: z1 - z0 };
   }
@@ -2307,7 +2504,7 @@
     // números dos eixos (altura-base 0,347) — no celular a vista inteira fica pequena
     boost2D = THREE.MathUtils.clamp(Math.max(sc * pxRef3D(), 9 * sc / 0.347), 1, 2.2);
     viewTouched = false;
-    orthoR = state.range;
+    orthoR = janela.W;
     requestRender();
   }
   // Depois de mudar o tamanho da cena (girar o aparelho, abrir/fechar painel).
@@ -2373,6 +2570,9 @@
     if (camAnim) finishCamAnim();
     flushRebuild();
     const alvo = view === '2d' ? '3d' : '2d';
+    // Indo para a 2D sem o aluno ter mexido nela: enquadra o que a cena tem agora (ex.: o prédio
+    // mudou de altura na 3D e a sombra ficou mais comprida).
+    if (alvo === '2d' && !viewTouched) aplicarOrtho(view2DKind, caixa2D());
     if (reducedMotion()) { setActiveView(alvo); return; }
     startCamAnim(alvo);
   }
@@ -2471,9 +2671,9 @@
     const line = getSelectedLine();
     const a = line.a, b = line.b;
     document.getElementById('statEquation').textContent = eqLinha(a, b);
-    document.getElementById('statA').textContent = fmtE(a, 3);
-    document.getElementById('statB').textContent = fmtE(b, 3);
-    document.getElementById('statYIntercept').textContent = Lab.ponto(0, b, 3);
+    document.getElementById('statA').textContent = fmtE(a, 6);
+    document.getElementById('statB').textContent = fmtE(b, 6);
+    document.getElementById('statYIntercept').textContent = Lab.ponto(0, b, 6);
     let xInt;
     if (Math.abs(a) > 1e-9) xInt = pontoAprox(-b / a, 0, 2);
     else if (Math.abs(b) < 1e-9) xInt = 'em todos os pontos: y = 0 é o próprio eixo x';
@@ -2579,21 +2779,76 @@
     });
   }
 
-  // Slider values can be typed directly (see makeSliderTypeable near the end of this file) — that
-  // typeable box only refreshes on the slider's native 'input' event, so whenever we set a
-  // slider's value from code (not from the user dragging it), we must also push the number into
-  // the typeable box by hand, or it goes stale even though the slider/3D scene/stats are correct.
-  function syncTypeableBox(sliderId, value, decimals) {
+  // ================= Fase 4b: caixa de cada deslizante aceita qualquer número =================
+  // O estado do laboratório guarda o valor REAL (o digitado, o arrastado ou o do deslizante); o
+  // deslizante só mostra o valor mais próximo dentro do intervalo dele (encosta na ponta quando o
+  // valor está fora) e a caixa mostra o valor real. Cada deslizante tem um "campo" em CAMPOS:
+  //   aplicar(v)  muda o estado (e pede a reconstrução);
+  //   validar(v)  texto do aviso quando o número não serve (aí nada muda e a caixa fica marcada);
+  //   aviso()     aviso que vem do estado já aplicado (ex.: a = 0 na parábola): { msg, marca };
+  //   casas       casas decimais guardadas (o resto é arredondado).
+  const CAMPOS = {};
+  const MSG_NAO_NUMERO = 'Isso não é um número. Digite, por exemplo, 2,5 ou −3.';
+  const MSG_LIMITE = 'Use um número entre −1.000.000 e 1.000.000: acima disso as contas do laboratório perdem algarismos no computador.';
+  function campoCaixa(sliderId) {
     const slider = document.getElementById(sliderId);
     const row = slider ? slider.closest('.row') : null;
-    const input = row ? row.querySelector('input.slider-typein') : null;
-    if (input && document.activeElement !== input) input.value = fmtE(value, Math.max(decimals, 3));
+    return row ? row.querySelector('input.slider-typein') : null;
   }
-  // Põe um valor no controle deslizante + caixa + rótulo, sem disparar eventos.
-  function setSliderShown(sliderId, valId, value, decimals) {
-    document.getElementById(sliderId).value = value;
-    document.getElementById(valId).textContent = fmtE(value, Math.max(decimals, 3));
-    syncTypeableBox(sliderId, value, decimals);
+  function campoAvisoEl(sliderId) { return document.getElementById(sliderId + 'Aviso'); }
+  function mostrarAvisoCampo(sliderId, msg, tipo) {
+    const box = campoCaixa(sliderId), el = campoAvisoEl(sliderId);
+    const chave = (tipo || '') + '|' + (msg || '');
+    if (el && el.dataset.chave === chave) return; // nada mudou (chamado a cada reconstrução)
+    if (el) el.dataset.chave = chave;
+    const marca = tipo === 'invalido' || tipo === 'aviso';
+    if (box) {
+      box.classList.toggle('invalido', tipo === 'invalido');
+      box.classList.toggle('com-aviso', tipo === 'aviso');
+      if (marca) box.setAttribute('aria-invalid', 'true'); else box.setAttribute('aria-invalid', 'false');
+    }
+    if (el) {
+      el.textContent = msg ? (tipo === 'nota' ? 'ℹ ' : '⚠ ') + msg : '';
+      el.classList.toggle('hidden', !msg);
+      el.classList.toggle('nota', tipo === 'nota');
+    }
+  }
+  // Valor real na caixa, deslizante na ponta mais próxima, rótulo com o valor real.
+  function mostrarCampo(sliderId, value) {
+    const slider = document.getElementById(sliderId);
+    const c = CAMPOS[sliderId] || {};
+    const casas = c.casas === undefined ? 6 : c.casas;
+    if (slider) slider.value = String(THREE.MathUtils.clamp(value, parseFloat(slider.min), parseFloat(slider.max)));
+    const val = c.valId ? document.getElementById(c.valId) : null;
+    if (val) val.textContent = fmtE(value, casas);
+    const box = campoCaixa(sliderId);
+    if (box) { box.value = fmtE(value, casas); box.dataset.invalido = ''; }
+  }
+  // Aplica um valor vindo do deslizante, da caixa, de uma alça arrastada ou do modo aula.
+  function aplicarCampo(sliderId, v) {
+    const c = CAMPOS[sliderId];
+    v = Lab.arred(v, c.casas === undefined ? 6 : c.casas);
+    if (Object.is(v, -0)) v = 0;
+    c.aplicar(v);
+    mostrarCampo(sliderId, v);
+    atualizarAvisosCampos();
+    scheduleRebuild();
+  }
+  // Avisos que vêm do estado (chamado a cada reconstrução). Caixa com texto inválido digitado
+  // continua marcada até o aluno digitar um número que sirva ou mexer no deslizante.
+  function atualizarAvisosCampos() {
+    Object.keys(CAMPOS).forEach(id => {
+      const box = campoCaixa(id);
+      if (box && box.dataset.invalido === '1') return;
+      const av = CAMPOS[id].aviso ? CAMPOS[id].aviso() : null;
+      if (!av) mostrarAvisoCampo(id, '', null);
+      else mostrarAvisoCampo(id, av.msg, av.marca === false ? 'nota' : 'aviso');
+    });
+  }
+  // Põe o valor no deslizante + caixa + rótulo, sem disparar eventos.
+  function setSliderShown(sliderId, valId, value) {
+    mostrarCampo(sliderId, value);
+    atualizarAvisosCampos();
   }
 
   function syncLinePanelToSelection() {
@@ -2606,16 +2861,17 @@
   }
 
   // ---------------- Points list + verification ----------------
-  // Caixas de coordenada aceitam vírgula ou ponto ("2,5" ou "2.5").
+  // Caixas de coordenada aceitam vírgula ou ponto ("2,5" ou "2.5") e qualquer número até
+  // 1.000.000 em valor absoluto (Fase 4b: fora do alcance, a janela dos eixos se amplia).
   function makeCoordInput(value, ariaLabel, onChange) {
     const inp = document.createElement('input');
     inp.type = 'text'; inp.inputMode = 'decimal'; inp.className = 'pt-coord';
-    inp.value = fmtE(value, 3);
+    inp.value = fmtE(value, 6);
     inp.setAttribute('aria-label', ariaLabel);
     inp.addEventListener('change', () => {
       const v = lerNumero(inp.value);
-      if (isNaN(v)) { inp.value = fmtE(value, 3); return; }
-      onChange(Lab.arred(THREE.MathUtils.clamp(v, -state.range, state.range), 3));
+      if (isNaN(v) || Math.abs(v) > LIMITE) { inp.value = fmtE(value, 6); return; }
+      onChange(Lab.arred(v, 6));
     });
     return inp;
   }
@@ -2666,9 +2922,9 @@
         const expected = line.a * pt.x + line.b;
         html += `<div class="point-verify-line">
           <span class="point-verify-icon ${belongs ? 'yes' : 'no'}">${belongs ? '✓' : '✗'}</span>
-          <span>Ponto ${Lab.ponto(pt.x, pt.z, 3)} ${belongs ? 'pertence' : 'não pertence'} à reta
+          <span>Ponto ${Lab.ponto(pt.x, pt.z, 6)} ${belongs ? 'pertence' : 'não pertence'} à reta
           <b style="color:${colorHex};">${eqLinha(line.a, line.b)}</b>
-          ${belongs ? '' : ` — nessa reta, x = ${fmtE(pt.x, 3)} dá y = ${aprox(expected, 4)}`}</span>
+          ${belongs ? '' : ` — nessa reta, x = ${fmtE(pt.x, 6)} dá y = ${aprox(expected, 4)}`}</span>
         </div>`;
       });
     });
@@ -2687,13 +2943,13 @@
         const c = classifyPair(l1, l2);
         const nome = `Retas ${num(l1)} e ${num(l2)}`;
         if (c.kind === 'concorrentes') {
-          const fora = Math.abs(c.x) > state.range + 1e-6 || Math.abs(c.y) > state.range + 1e-6;
+          const fora = Math.abs(c.x) > janela.W * (1 + 1e-9) || Math.abs(c.y) > janela.W * (1 + 1e-9);
           html += `<div class="point-verify-line"><span class="point-verify-icon yes">✓</span>
             <span>${nome}: <b>concorrentes</b> — se cruzam em <b style="color:var(--yellow);">${pontoAprox(c.x, c.y, 2)}</b>
             (o sistema tem 1 solução)${fora ? ' — o encontro fica fora da área visível dos eixos' : ''}.</span></div>`;
         } else if (c.kind === 'paralelas') {
           html += `<div class="point-verify-line"><span class="point-verify-icon no">∥</span>
-            <span>${nome}: <b>paralelas distintas</b> — mesma inclinação (a = ${fmtE(l1.a, 3)}) e b diferente: nunca se cruzam (o sistema não tem solução).</span></div>`;
+            <span>${nome}: <b>paralelas distintas</b> — mesma inclinação (a = ${fmtE(l1.a, 6)}) e b diferente: nunca se cruzam (o sistema não tem solução).</span></div>`;
         } else {
           html += `<div class="point-verify-line"><span class="point-verify-icon yes">≡</span>
             <span>${nome}: <b>coincidentes</b> — são a mesma reta ${eqLinha(l1.a, l1.b)}: têm infinitos pontos em comum (o sistema tem infinitas soluções).</span></div>`;
@@ -2708,9 +2964,9 @@
     const p = getSelectedParabola();
     const { a, b, c } = p;
     document.getElementById('quadStatEquation').textContent = eqQuad(a, b, c);
-    document.getElementById('quadStatA').textContent = fmtE(a, 3);
-    document.getElementById('quadStatB').textContent = fmtE(b, 3);
-    document.getElementById('quadStatC').textContent = fmtE(c, 3);
+    document.getElementById('quadStatA').textContent = fmtE(a, 6);
+    document.getElementById('quadStatB').textContent = fmtE(b, 6);
+    document.getElementById('quadStatC').textContent = fmtE(c, 6);
     const roots = computeRoots(p);
     const isLinear = Math.abs(a) < 1e-12;
     if (isLinear) {
@@ -2820,9 +3076,9 @@
         const expected = p.a * pt.x * pt.x + p.b * pt.x + p.c;
         html += `<div class="point-verify-line">
           <span class="point-verify-icon ${belongs ? 'yes' : 'no'}">${belongs ? '✓' : '✗'}</span>
-          <span>Ponto ${Lab.ponto(pt.x, pt.z, 3)} ${belongs ? 'pertence' : 'não pertence'} à ${Math.abs(p.a) < 1e-12 ? 'curva' : 'parábola'}
+          <span>Ponto ${Lab.ponto(pt.x, pt.z, 6)} ${belongs ? 'pertence' : 'não pertence'} à ${Math.abs(p.a) < 1e-12 ? 'curva' : 'parábola'}
           <b style="color:${colorHex};">${eqQuad(p.a, p.b, p.c)}</b>
-          ${belongs ? '' : ` — nessa curva, x = ${fmtE(pt.x, 3)} dá y = ${aprox(expected, 4)}`}</span>
+          ${belongs ? '' : ` — nessa curva, x = ${fmtE(pt.x, 6)} dá y = ${aprox(expected, 4)}`}</span>
         </div>`;
       });
     });
@@ -2842,18 +3098,10 @@
     scheduleRebuild();
   });
 
-  function wireLineSlider(sliderId, valId, key, decimals) {
-    const slider = document.getElementById(sliderId);
-    const val = document.getElementById(valId);
-    slider.addEventListener('input', () => {
-      const line = getSelectedLine();
-      line[key] = Lab.arred(parseFloat(slider.value), 3);
-      val.textContent = fmtE(line[key], 3);
-      scheduleRebuild();
-    });
-  }
-  wireLineSlider('lineASlider', 'lineAVal', 'a', 1);
-  wireLineSlider('lineBSlider', 'lineBVal', 'b', 1);
+  // Qualquer número de −1.000.000 a 1.000.000 (até 6 casas); a = 0 é a reta horizontal.
+  function limiteGeral(v) { return Math.abs(v) > LIMITE ? MSG_LIMITE : null; }
+  CAMPOS.lineASlider = { valId: 'lineAVal', validar: limiteGeral, aplicar: v => { getSelectedLine().a = v; } };
+  CAMPOS.lineBSlider = { valId: 'lineBVal', validar: limiteGeral, aplicar: v => { getSelectedLine().b = v; } };
 
   document.getElementById('toggleLineShow').addEventListener('change', (e) => { getSelectedLine().show = e.target.checked; scheduleRebuild(); });
   document.getElementById('toggleLineLabel').addEventListener('change', (e) => { getSelectedLine().showLabel = e.target.checked; scheduleRebuild(); });
@@ -2861,8 +3109,8 @@
 
   document.getElementById('addPointBtn').addEventListener('click', () => {
     const id = state.linear.nextPointId++;
-    const R = state.range;
-    state.linear.points.push({ id, x: Math.round((Math.random() * R - R / 2)), z: Math.round((Math.random() * R - R / 2)) });
+    const R = janela.W, q = 2 * passoPonto(); // inteiros na janela de sempre
+    state.linear.points.push({ id, x: snapStep(Math.random() * R - R / 2, q), z: snapStep(Math.random() * R - R / 2, q) });
     scheduleRebuild();
   });
 
@@ -2877,20 +3125,14 @@
     scheduleRebuild();
   });
 
-  function wireQuadSlider(sliderId, valId, key, decimals) {
-    const slider = document.getElementById(sliderId);
-    const val = document.getElementById(valId);
-    slider.addEventListener('input', () => {
+  // a = 0 é aceito e tratado à parte (o gráfico vira reta e a tela avisa): a caixa fica marcada.
+  CAMPOS.quadASlider = { valId: 'quadAVal', validar: limiteGeral, aplicar: v => { getSelectedParabola().a = v; },
+    aviso: () => {
       const p = getSelectedParabola();
-      // a = 0 é aceito e tratado à parte (o gráfico vira reta e a tela avisa).
-      p[key] = Lab.arred(parseFloat(slider.value), 3);
-      val.textContent = fmtE(p[key], 3);
-      scheduleRebuild();
-    });
-  }
-  wireQuadSlider('quadASlider', 'quadAVal', 'a', 1);
-  wireQuadSlider('quadBSlider', 'quadBVal', 'b', 1);
-  wireQuadSlider('quadCSlider', 'quadCVal', 'c', 1);
+      return Math.abs(p.a) < 1e-12 ? { msg: `Com a = 0 não é função do 2º grau: sobra ${eqLinha(p.b, p.c)}, e o gráfico é uma reta, não uma parábola.` } : null;
+    } };
+  CAMPOS.quadBSlider = { valId: 'quadBVal', validar: limiteGeral, aplicar: v => { getSelectedParabola().b = v; } };
+  CAMPOS.quadCSlider = { valId: 'quadCVal', validar: limiteGeral, aplicar: v => { getSelectedParabola().c = v; } };
 
   document.getElementById('toggleQuadShow').addEventListener('change', (e) => { getSelectedParabola().show = e.target.checked; scheduleRebuild(); });
   document.getElementById('toggleQuadLabel').addEventListener('change', (e) => { getSelectedParabola().showLabel = e.target.checked; scheduleRebuild(); });
@@ -2900,8 +3142,8 @@
 
   document.getElementById('addQuadPointBtn').addEventListener('click', () => {
     const id = state.quad.nextPointId++;
-    const R = state.range;
-    state.quad.points.push({ id, x: Math.round((Math.random() * R - R / 2)), z: Math.round((Math.random() * R - R / 2)) });
+    const R = janela.W, q = 2 * passoPonto();
+    state.quad.points.push({ id, x: snapStep(Math.random() * R - R / 2, q), z: snapStep(Math.random() * R - R / 2, q) });
     scheduleRebuild();
   });
 
@@ -2921,33 +3163,42 @@
     });
   });
 
-  function wireExprSlider(sliderId, valId, target, key, decimals) {
-    const slider = document.getElementById(sliderId);
-    const val = document.getElementById(valId);
-    slider.addEventListener('input', () => {
-      target[key] = Lab.arred(parseFloat(slider.value), 3);
-      val.textContent = fmtE(target[key], 3);
-      scheduleRebuild();
-    });
+  // Valor numérico: qualquer número; só recusa quando um termo passaria de 1 quatrilhão (aí o
+  // computador já não guarda todos os algarismos e a conta mostrada deixaria de ser exata).
+  const VALOR_TETO = 1e15;
+  function validarValor(key) {
+    return v => {
+      if (Math.abs(v) > LIMITE) return MSG_LIMITE;
+      const t = Object.assign({}, state.expr.valor, { [key]: v });
+      const r = valorTermos(t.a, t.b, t.c, t.x);
+      const grande = [['a·x²', r.t1], ['b·x', r.t2], ['o total', r.total]].find(([, val]) => Math.abs(val) > VALOR_TETO);
+      return grande ? `Com esse valor, ${grande[0]} passaria de 1 quatrilhão (1.000.000.000.000.000): o computador já não guarda todos os algarismos. Use números menores.` : null;
+    };
   }
-  wireExprSlider('valorASlider', 'valorAVal', state.expr.valor, 'a', 1);
-  wireExprSlider('valorBSlider', 'valorBVal', state.expr.valor, 'b', 1);
-  wireExprSlider('valorCSlider', 'valorCVal', state.expr.valor, 'c', 1);
-  wireExprSlider('valorXSlider', 'valorXVal', state.expr.valor, 'x', 1);
+  ['a', 'b', 'c', 'x'].forEach(k => {
+    CAMPOS['valor' + k.toUpperCase() + 'Slider'] = { valId: 'valor' + k.toUpperCase() + 'Val', validar: validarValor(k), aplicar: v => { state.expr.valor[k] = v; } };
+  });
 
   // Changing b or c redefines the whole puzzle, so any half-solved arrangement is scattered fresh.
-  function wireFatSlider(sliderId, valId, key) {
-    const slider = document.getElementById(sliderId);
-    const val = document.getElementById(valId);
-    slider.addEventListener('input', () => {
-      state.expr.fatoracao[key] = Math.round(parseFloat(slider.value));
-      val.textContent = fmtE(state.expr.fatoracao[key], 0);
-      state.expr.fatoracao.pieces = null;
-      scheduleRebuild();
-    });
+  // Fatoração com peças: b e c inteiros (p e q são procurados entre os inteiros), até 1.000.000
+  // em valor absoluto (Δ = b² − 4c continua exato e a busca dos divisores de c, até √|c|, é rápida).
+  function validarFat(nome) {
+    return v => {
+      if (!Number.isInteger(v)) return `Aqui ${nome} é um número inteiro: as peças e a procura de p e q usam inteiros. Digite, por exemplo, 5 ou −3.`;
+      return Math.abs(v) > LIMITE ? MSG_LIMITE : null;
+    };
   }
-  wireFatSlider('fatBSlider', 'fatBVal', 'b');
-  wireFatSlider('fatCSlider', 'fatCVal', 'c');
+  function avisoFat(comTexto) {
+    const { b, c } = state.expr.fatoracao;
+    const an = analisarTrinomio(b, c);
+    let msg = null;
+    if (an.tipo === 'sem-raiz') msg = `Δ = b² − 4c = ${fmtE(an.delta)} é negativo: ${trinomio(b, c)} não se escreve como (x + p)(x + q) com números reais.`;
+    else if (an.tipo === 'irracional') msg = `Δ = b² − 4c = ${fmtE(an.delta)} não é quadrado perfeito: as raízes não são inteiras, então não dá para montar com blocos.`;
+    else if (Math.abs(an.p) > FAT_MAX || Math.abs(an.q) > FAT_MAX) msg = `p = ${fmtE(an.p)} e q = ${fmtE(an.q)}: acima de ${FAT_MAX} as peças não cabem legíveis na mesa. Mostro a fatoração ${formaFatorada(an.p, an.q)} sem as peças.`;
+    return msg ? { msg: comTexto ? msg : '' } : null;
+  }
+  CAMPOS.fatBSlider = { valId: 'fatBVal', casas: 0, validar: validarFat('b'), aplicar: v => { state.expr.fatoracao.b = v; state.expr.fatoracao.pieces = null; }, aviso: () => avisoFat(false) };
+  CAMPOS.fatCSlider = { valId: 'fatCVal', casas: 0, validar: validarFat('c'), aplicar: v => { state.expr.fatoracao.c = v; state.expr.fatoracao.pieces = null; }, aviso: () => avisoFat(true) };
   document.getElementById('fatShuffleBtn').addEventListener('click', () => {
     state.expr.fatoracao.pieces = null;
     scheduleRebuild();
@@ -2990,18 +3241,27 @@
       scheduleReframe();
     });
   });
-  function wireNotavelSlider(sliderId, valId, key) {
-    const slider = document.getElementById(sliderId);
-    const val = document.getElementById(valId);
-    slider.addEventListener('input', () => {
-      state.expr.notaveis[key] = Math.round(parseFloat(slider.value));
-      val.textContent = fmtE(state.expr.notaveis[key], 0);
-      state.expr.notaveis.pieces = {};
-      scheduleRebuild();
-    });
+  // Produtos notáveis: a e b são medidas de lados (maiores que 0, decimais valem), até 10.000
+  // ((a + b)³ fica abaixo de 8 trilhões: as contas mostradas continuam exatas).
+  const NOTAVEL_MAX = 10000;
+  function validarNotavel(nome) {
+    return v => {
+      if (v <= 0) return `${nome} é a medida de um lado: tem de ser maior que 0.`;
+      return v > NOTAVEL_MAX ? `Use até 10.000: acima disso os cubos passam de trilhões e as contas perdem algarismos no computador.` : null;
+    };
   }
-  wireNotavelSlider('notavelASlider', 'notavelAVal', 'a');
-  wireNotavelSlider('notavelBSlider', 'notavelBVal', 'b');
+  function avisoNotavel(comTexto) {
+    const { a, b, mode } = state.expr.notaveis, def = NOTAVEL_DEFS[mode];
+    let msg = null;
+    if (def.needsDiff && a <= b) msg = `Em ${def.expr}, a tem de ser maior que b: senão a − b não é uma medida positiva.`;
+    else {
+      const menor = def.needsDiff ? Math.min(b, a - b) : Math.min(a, b);
+      if (menor / Math.max(a, b) < 1 / 50) msg = `${def.needsDiff && a - b < b ? 'a − b' : (a < b ? 'a' : 'b')} é muito pequeno perto do outro lado: essas peças ficam finas demais para ver. As contas continuam certas.`;
+    }
+    return msg ? { msg: comTexto ? msg : '' } : null;
+  }
+  CAMPOS.notavelASlider = { valId: 'notavelAVal', validar: validarNotavel('a'), aplicar: v => { state.expr.notaveis.a = v; state.expr.notaveis.pieces = {}; }, aviso: () => avisoNotavel(false) };
+  CAMPOS.notavelBSlider = { valId: 'notavelBVal', validar: validarNotavel('b'), aplicar: v => { state.expr.notaveis.b = v; state.expr.notaveis.pieces = {}; }, aviso: () => avisoNotavel(true) };
   document.getElementById('notavelShuffleBtn').addEventListener('click', () => {
     state.expr.notaveis.pieces[state.expr.notaveis.mode] = null;
     scheduleRebuild();
@@ -3028,24 +3288,32 @@
       scheduleReframe();
     });
   });
-  document.getElementById('propDiretaXSlider').addEventListener('input', (e) => {
-    const newX = THREE.MathUtils.clamp(Lab.arred(parseFloat(e.target.value), 2), PROP_H_MIN, PROP_H_MAX);
-    const building = state.prop.direta.objects.find(o => o.id === 'building');
-    building.height = newX; // eased toward smoothly by the animation loop below
-    document.getElementById('propDiretaXVal').textContent = fmtE(newX, 2);
-    syncTypeableBox('propDiretaXSlider', newX, 1);
-    scheduleRebuild();
-  });
+  // Altura do prédio: qualquer medida maior que 0 m, em metros com até 2 casas (centímetros).
+  // Acima de 8 m a cena inteira encolhe para o prédio caber (ver propFator).
+  CAMPOS.propDiretaXSlider = { valId: 'propDiretaXVal', casas: 2,
+    validar: v => v <= 0 ? 'A altura do prédio tem de ser maior que 0 m.' : (v > LIMITE ? 'Use até 1.000.000 m: acima disso as contas perdem algarismos no computador.' : null),
+    aplicar: v => { state.prop.direta.objects.find(o => o.id === 'building').height = v; }, // a figura cresce animada até v
+    aviso: () => {
+      const f = propFator();
+      return f < 1 ? { msg: `Para caber um prédio de ${fmtE(state.prop.direta.objects.find(o => o.id === 'building').height, 2)} m, a cena foi reduzida (casas e árvores ficaram pequenas). As sombras continuam proporcionais.`, marca: false } : null;
+    } };
   document.getElementById('propSunResetBtn').addEventListener('click', () => {
     state.prop.direta.sunDir = sunFromAngles(40, 0);
     scheduleRebuild();
   });
-  document.getElementById('propInversaKSlider').addEventListener('input', (e) => {
-    state.prop.inversa.k = Math.round(parseFloat(e.target.value));
-    document.getElementById('propInversaKVal').textContent = fmtE(state.prop.inversa.k, 0);
-    inversaReset(); // the pool itself changed size, so a half-fill from before no longer means anything
-    scheduleRebuild();
-  });
+  // Tamanho da piscina: inteiro (torneira × minuto) maior que 0. Com k inteiro e 1 a 6 torneiras,
+  // k ÷ x dá sempre um número inteiro de segundos (60 é múltiplo de 1, 2, 3, 4, 5 e 6).
+  CAMPOS.propInversaKSlider = { valId: 'propInversaKVal', casas: 0,
+    validar: v => {
+      if (v <= 0) return 'A piscina tem de ter tamanho maior que 0.';
+      if (!Number.isInteger(v)) return 'Aqui k é um número inteiro de torneira × minuto (assim o tempo dá segundos exatos). Digite, por exemplo, 12 ou 50.';
+      return v > LIMITE ? MSG_LIMITE : null;
+    },
+    aplicar: v => { state.prop.inversa.k = v; inversaReset(); }, // the pool changed size: a half-fill from before no longer means anything
+    aviso: () => {
+      const st = state.prop.inversa, x = inversaOpenTaps();
+      return x > 0 && st.k / x > 180 ? { msg: `Encher leva ${tempoExato(st.k / x)} da história: na tela, 1 minuto = 1 segundo, então a animação dura ${tempoTexto(st.k / x / 60)}.`, marca: false } : null;
+    } };
   document.getElementById('propSimularBtn').addEventListener('click', () => {
     inversaReset();
     scheduleRebuild();
@@ -3054,13 +3322,53 @@
   document.querySelectorAll('.tap-count-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const n = Number(btn.dataset.n);
-      state.prop.inversa.taps = state.prop.inversa.taps.map((_, i) => i < n);
-      inversaReset();
-      scheduleRebuild();
+      definirTorneiras(n);
     });
   });
+  // Abre exatamente n torneiras (n > 6: as 6 da cena abertas e a conta com n) e recomeça.
+  function definirTorneiras(n) {
+    const st = state.prop.inversa;
+    st.xDigitado = n > PROP_POOL.maxTaps ? n : null;
+    st.taps = st.taps.map((_, i) => i < n);
+    const box = document.getElementById('propInversaXInput');
+    if (box) { box.value = fmtE(n, 0); box.dataset.invalido = ''; }
+    atualizarAvisoTorneiras();
+    inversaReset();
+    scheduleRebuild();
+  }
+  function atualizarAvisoTorneiras(msgInvalido) {
+    const box = document.getElementById('propInversaXInput'), el = document.getElementById('propInversaXAviso');
+    if (!box || !el) return;
+    const x = inversaOpenTaps();
+    if (!msgInvalido && document.activeElement !== box) box.value = fmtE(x, 0);
+    const msg = msgInvalido || (x > PROP_POOL.maxTaps ? `A piscina tem lugar para ${PROP_POOL.maxTaps} torneiras: mostro ${PROP_POOL.maxTaps} abertas; as contas valem para x = ${fmtE(x, 0)}.` : '');
+    box.classList.toggle('invalido', !!msgInvalido);
+    box.classList.toggle('com-aviso', !msgInvalido && !!msg);
+    box.setAttribute('aria-invalid', msg ? 'true' : 'false');
+    el.textContent = msg ? '⚠ ' + msg : '';
+    el.classList.toggle('hidden', !msg);
+  }
+  // Caixa "quantas torneiras": inteiro de 0 a 1.000.000; acima de 6, a cena desenha 6 (é o que cabe
+  // na borda da piscina sem uma torneira tapar a outra) e a conta usa o número digitado.
+  (function ligarCaixaTorneiras() {
+    const box = document.getElementById('propInversaXInput');
+    if (!box) return;
+    const aplicar = () => {
+      const v = lerNumero(box.value);
+      let msg = null;
+      if (isNaN(v)) msg = MSG_NAO_NUMERO;
+      else if (v < 0 || !Number.isInteger(v)) msg = 'Torneiras se contam com números inteiros: digite 0, 1, 2, 3…';
+      else if (v > LIMITE) msg = 'Use até 1.000.000 torneiras.';
+      if (msg) { box.dataset.invalido = '1'; atualizarAvisoTorneiras(msg); return; }
+      box.dataset.invalido = '';
+      definirTorneiras(v);
+    };
+    box.addEventListener('change', aplicar);
+    box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { aplicar(); box.blur(); } });
+  })();
   function toggleTap(i) {
     const st = state.prop.inversa;
+    if (st.xDigitado) { st.xDigitado = null; st.taps = st.taps.map(() => true); } // volta a contar as da cena
     st.taps[i] = !st.taps[i];
     // Mudar torneiras no meio do enchimento: o tempo final deixa de ser k ÷ x (a tela avisa).
     if (st.filled > 0 && !st.done) st.tapsChanged = true;
@@ -3095,6 +3403,8 @@
   }
   function updateHint() {
     let h = hintFor();
+    // janela dos eixos fora de 5 a 20: os pontos andam de outro passo (ver passoPonto)
+    if (state.mode === 'linear' && !janelaPadrao()) h = h.replace('0,5 em 0,5', `${num(passoPonto())} em ${num(passoPonto())}`);
     if (view === '2d' && state.mode === 'prop') h = 'De cima: arraste o sol (mais longe do centro = sol mais baixo, sombras mais compridas) · compare as sombras lado a lado · arraste o vazio: move a vista · pinça ou roda do mouse: zoom';
     else if (view === '2d') h = h.replace(/arraste o vazio: gira a câmera( ao redor)?/, 'arraste o vazio: move a vista');
     document.getElementById('hintText').innerHTML = '<span class="dot"></span> ' + h;
@@ -3184,13 +3494,17 @@
     });
   }
 
-  const rangeSlider = document.getElementById('rangeSlider');
-  const rangeVal = document.getElementById('rangeVal');
-  rangeSlider.addEventListener('input', () => {
-    state.range = Math.round(parseFloat(rangeSlider.value));
-    rangeVal.textContent = fmtE(state.range, 0);
-    scheduleRebuild();
-  });
+  // Alcance dos eixos: qualquer número maior que 0 (a grade e os números se adaptam). É o alcance
+  // mínimo: se a figura não couber, a janela se amplia sozinha (e a nota abaixo da caixa avisa).
+  CAMPOS.rangeSlider = { valId: 'rangeVal',
+    validar: v => v <= 0 ? 'O alcance dos eixos tem de ser maior que 0.' : (v > JANELA_MAX ? 'Use um alcance de até 1.000.000.000 (1 bilhão).' : null),
+    aplicar: v => { state.range = v; },
+    aviso: () => {
+      if (state.mode !== 'linear' && state.mode !== 'quad') return null;
+      const j = janela;
+      if (j.foraDeAlcance) return { msg: 'Há um ponto a mais de 1 bilhão da origem: ele fica fora da área visível (os números do painel continuam certos).', marca: false };
+      return j.ampliada ? { msg: `Os eixos foram ampliados até ±${fmtE(j.W, casasSeguras(j.W))} para caber a figura (o alcance escolhido é ${fmtE(j.escolhido, 6)}).`, marca: false } : null;
+    } };
 
   document.getElementById('resetAll').addEventListener('click', resetView);
 
@@ -3247,6 +3561,8 @@
   let dragLineId = null, dragHandleIndex = -1, dragPointId = null, dragOtherRoot = null;
   let dragPuzzleKind = null, dragPieceId = null;
   let dragObjId = null;
+  let dragU = null;    // x da alça de inclinação/abertura, guardado no começo do arraste
+  let dragPropF = null; // escala da cena da proporção direta, parada durante o arraste
   const dragHitPoint = new THREE.Vector3();
   const dragOffset = new THREE.Vector3();
   let lastPieceTap = null;
@@ -3331,6 +3647,8 @@
       dragMode = 'lineHandle';
       dragLineId = obj.userData.lineId;
       dragHandleIndex = obj.userData.handleIndex;
+      const ln = state.linear.lines.find(l => l.id === dragLineId);
+      dragU = (ln && ln.alcaU) || 1;
       if (dragLineId !== state.linear.selectedId) {
         state.linear.selectedId = dragLineId;
         syncLinePanelToSelection();
@@ -3343,6 +3661,8 @@
       dragMode = 'parabolaHandle';
       dragLineId = obj.userData.parabolaId;
       dragHandleIndex = obj.userData.handleIndex;
+      const pb = state.quad.parabolas.find(x => x.id === dragLineId);
+      dragU = (pb && pb.alcaU) || 1;
       if (dragLineId !== state.quad.selectedId) {
         state.quad.selectedId = dragLineId;
         syncQuadPanelToSelection();
@@ -3399,6 +3719,7 @@
       // the line and parabola handles (not the horizontal floor plane the puzzle pieces use).
       dragMode = 'objHeight';
       dragObjId = obj.userData.objId;
+      dragPropF = propFator();
       updateDragPlaneToPlaneGroup();
     } else if (obj.userData.isSunHandle) {
       // The sun can be dragged to any position in the sky — the plane is camera-facing so the
@@ -3421,11 +3742,10 @@
     e.preventDefault();
   }, true);
 
+  // Arrastar uma alça muda o valor real (sem cortar no min/max do deslizante): o deslizante
+  // encosta na ponta e a caixa mostra o valor de verdade.
   function setSliderFromDrag(sliderId, value) {
-    const slider = document.getElementById(sliderId);
-    const v = THREE.MathUtils.clamp(value, parseFloat(slider.min), parseFloat(slider.max));
-    slider.value = v;
-    slider.dispatchEvent(new Event('input'));
+    aplicarCampo(sliderId, value);
   }
 
   renderer.domElement.addEventListener('pointermove', (e) => {
@@ -3439,24 +3759,27 @@
     const hit = raycaster.ray.intersectPlane(dragPlane, dragHitPoint);
     if (!hit) return;
     const local = planeGroup.worldToLocal(dragHitPoint.clone());
-    const R = state.range;
+    // Retas e parábolas: do mundo para as unidades do gráfico (janela parada durante o arraste).
+    const R = janela.W, E = janela.esc, gx = local.x / E, gy = local.y / E, PP = passoPonto();
 
     if (dragMode === 'lineHandle') {
       const line = state.linear.lines.find(l => l.id === dragLineId);
       if (!line) return;
       if (dragHandleIndex === 0) {
-        // (0, b) handle — moves only along the y-axis; sets b directly (de 0,5 em 0,5, como o controle)
-        setSliderFromDrag('lineBSlider', snapStep(THREE.MathUtils.clamp(local.y, -R, R), 0.5));
+        // (0, b) handle — moves only along the y-axis; sets b directly (de 0,5 em 0,5 na janela de sempre)
+        setSliderFromDrag('lineBSlider', snapStep(THREE.MathUtils.clamp(gy, -R, R), PP));
       } else {
-        // (1, a+b) handle — x is fixed at 1, dragging vertically changes the slope a (de 0,1 em 0,1)
-        setSliderFromDrag('lineASlider', snapStep(local.y - line.b, 0.1));
+        // (u, a·u + b) handle — x fica em u (1 na janela de sempre); subir/descer muda a inclinação
+        // a = (y − b) ÷ u (de 0,1 em 0,1 na janela de sempre)
+        const u = dragU || 1;
+        setSliderFromDrag('lineASlider', snapStep((gy - line.b) / u, passoBonito(0.2 * PP / u)));
       }
     } else if (dragMode === 'freePoint' || dragMode === 'quadPoint') {
       const list = dragMode === 'freePoint' ? state.linear.points : state.quad.points;
       const pt = list.find(p => p.id === dragPointId);
       if (!pt) return;
-      const nx = snapStep(THREE.MathUtils.clamp(local.x, -R, R), POINT_STEP);
-      const nz = snapStep(THREE.MathUtils.clamp(local.y, -R, R), POINT_STEP);
+      const nx = snapStep(THREE.MathUtils.clamp(gx, -R, R), PP);
+      const nz = snapStep(THREE.MathUtils.clamp(gy, -R, R), PP);
       if (nx === pt.x && nz === pt.z) return;
       pt.x = nx; pt.z = nz;
       scheduleRebuild();
@@ -3468,23 +3791,25 @@
       // deslizantes têm alcance menor). Os valores guardados têm no máximo 3 casas — exatamente
       // o que a tela mostra.
       if (dragHandleIndex === 0) {
-        // Vertex handle — drag in x and y (de 0,5 em 0,5) to translate the whole parabola,
-        // keeping its shape (a) exactly the same.
-        const newH = snapStep(THREE.MathUtils.clamp(local.x, -R, R), 0.5);
-        const newK = snapStep(THREE.MathUtils.clamp(local.y, -R, R), 0.5);
-        p.b = Lab.arred(-2 * p.a * newH, 3);
-        p.c = Lab.arred(newK + p.a * newH * newH, 3);
+        // Vertex handle — drag in x and y (de 0,5 em 0,5 na janela de sempre) to translate the
+        // whole parabola, keeping its shape (a) exactly the same.
+        const newH = snapStep(THREE.MathUtils.clamp(gx, -R, R), PP);
+        const newK = snapStep(THREE.MathUtils.clamp(gy, -R, R), PP);
+        p.b = Lab.arred(-2 * p.a * newH, 6);
+        p.c = Lab.arred(newK + p.a * newH * newH, 6);
       } else {
-        // Shape handle, one unit to the right of the vertex — dragging it vertically changes the
-        // opening (a) while the vertex itself stays where it was.
+        // Shape handle, u to the right of the vertex (u = 1 na janela de sempre) — dragging it
+        // vertically changes the opening (a = (y − k) ÷ u²) while the vertex stays where it was.
+        // Passo de a: 0,1 na janela de sempre; proporcional à janela fora dela. Sem teto: a caixa
+        // e o deslizante mostram o valor real.
         const vtx = parabolaVertex(p);
         if (!vtx) return;
-        let newA = snapStep(local.y - vtx.k, 0.1); // since (shapeX - h) = 1, so a*(1)^2 = local.y - k
-        if (Math.abs(newA) < 0.1) newA = newA >= 0 ? 0.1 : -0.1;
-        newA = THREE.MathUtils.clamp(newA, -4, 4);
+        const u = dragU || 1, passoA = passoBonito(0.2 * PP / (u * u));
+        let newA = snapStep((THREE.MathUtils.clamp(gy, -R, R) - vtx.k) / (u * u), passoA);
+        if (Math.abs(newA) < passoA) newA = newA >= 0 ? passoA : -passoA;
         p.a = newA;
-        p.b = Lab.arred(-2 * newA * vtx.h, 3);
-        p.c = Lab.arred(vtx.k + newA * vtx.h * vtx.h, 3);
+        p.b = Lab.arred(-2 * newA * vtx.h, 6);
+        p.c = Lab.arred(vtx.k + newA * vtx.h * vtx.h, 6);
       }
       scheduleRebuild();
       if (isSel) syncQuadPanelToSelection();
@@ -3495,10 +3820,10 @@
       const p = state.quad.parabolas.find(x => x.id === dragLineId);
       if (!p) return;
       const isSel = p.id === state.quad.selectedId;
-      const newRoot = snapStep(THREE.MathUtils.clamp(local.x, -R, R), 0.5);
+      const newRoot = snapStep(THREE.MathUtils.clamp(gx, -R, R), PP);
       const other = dragOtherRoot;
-      p.b = Lab.arred(-p.a * (newRoot + other), 3);
-      p.c = Lab.arred(p.a * newRoot * other, 3);
+      p.b = Lab.arred(-p.a * (newRoot + other), 6);
+      p.c = Lab.arred(p.a * newRoot * other, 6);
       scheduleRebuild();
       if (isSel) syncQuadPanelToSelection();
     } else if (dragMode === 'puzzlePiece') {
@@ -3521,15 +3846,13 @@
       const st = state.prop.direta;
       const obj = st.objects.find(o => o.id === dragObjId);
       if (obj && !obj.fixed) {
-        const newH = THREE.MathUtils.clamp(snapStep(local.y / PROP_SCALE, 0.1), PROP_H_MIN, PROP_H_MAX);
+        // de 1 m até o alto da cena (8 m, ou mais quando a cena está reduzida), de 0,1 em 0,1
+        const f = dragPropF || 1, passo = passoBonito(0.1 / f);
+        const newH = THREE.MathUtils.clamp(snapStep(local.y / (PROP_SCALE * f), passo), PROP_H_MIN, PROP_H_MAX / f);
         if (newH === obj.height && newH === obj.displayHeight) return;
         obj.height = newH;
         obj.displayHeight = newH; // tracks the pointer 1:1 while actively dragging, no easing lag
-        if (obj.id === 'building') {
-          document.getElementById('propDiretaXSlider').value = newH;
-          document.getElementById('propDiretaXVal').textContent = fmtE(newH, 2);
-          syncTypeableBox('propDiretaXSlider', newH, 1);
-        }
+        if (obj.id === 'building') setSliderShown('propDiretaXSlider', 'propDiretaXVal', newH);
         scheduleRebuild();
       }
     } else if (dragMode === 'sunPosition') {
@@ -3565,7 +3888,10 @@
     }
     puzzleSnapHint = null; puzzleDragRay = null;
     dragMode = null; dragLineId = null; dragHandleIndex = -1; dragPointId = null; dragOtherRoot = null;
-    dragPuzzleKind = null; dragPieceId = null; dragObjId = null;
+    dragPuzzleKind = null; dragPieceId = null; dragObjId = null; dragU = null;
+    if (dragPropF !== null) { dragPropF = null; if (state.mode === 'prop') scheduleRebuild(); }
+    // Soltou: a janela dos eixos volta a seguir os números (só refaz se ela mudar).
+    if ((state.mode === 'linear' || state.mode === 'quad') && calcularJanela().W !== janela.W) scheduleRebuild();
     activeCtl.enabled = !camAnim;
   }
   renderer.domElement.addEventListener('pointerup', endDrag);
@@ -3622,32 +3948,54 @@
   });
 
   // ---------------- Make every slider's value directly typeable ----------------
-  // Aceita vírgula ou ponto ("2,5" ou "2.5") e mostra no padrão brasileiro.
+  // Aceita vírgula ou ponto ("2,5" ou "2.5"), "−" ou "-", e mostra no padrão brasileiro. O valor
+  // digitado vale mesmo fora do intervalo do deslizante (Fase 4b): não é cortado.
   function makeSliderTypeable(slider) {
     if (slider.dataset.typeableAdded) return;
     slider.dataset.typeableAdded = '1';
+    const c = CAMPOS[slider.id];
     const row = slider.closest('.row');
     const label = row ? row.querySelector('.row-label') : null;
     const span = label ? label.querySelector('.val') : null;
     const lbl = label ? label.querySelector('label') : null;
-    const casas = casasDoPasso(slider.step);
+    const casas = c && c.casas !== undefined ? c.casas : 6;
     const input = document.createElement('input');
     input.type = 'text';
-    input.inputMode = 'decimal';
+    input.inputMode = 'decimal'; // como antes (o teclado "numeric" de alguns celulares não tem o sinal de menos)
     input.className = 'slider-typein';
     input.setAttribute('aria-label', 'Digite o valor: ' + (lbl ? lbl.textContent.trim() : ''));
+    input.setAttribute('aria-describedby', slider.id + 'Aviso');
+    input.setAttribute('autocomplete', 'off');
     input.value = fmtE(parseFloat(slider.value), casas);
     if (span) { span.insertAdjacentElement('afterend', input); span.classList.add('hidden-for-typein'); }
     else if (row) { row.insertBefore(input, slider); }
-    slider.addEventListener('input', () => { if (document.activeElement !== input) input.value = fmtE(parseFloat(slider.value), casas); });
+    // Aviso curto logo abaixo do deslizante (texto com ⚠, não só cor).
+    const aviso = document.createElement('div');
+    aviso.id = slider.id + 'Aviso';
+    aviso.className = 'campo-aviso hidden';
+    aviso.setAttribute('role', 'status');
+    aviso.setAttribute('aria-live', 'polite');
+    if (row) row.appendChild(aviso);
+    if (!c) return;
+    // Arrastar o deslizante volta a valer o valor dele.
+    slider.addEventListener('input', () => {
+      const v = parseFloat(slider.value);
+      if (isNaN(v)) return;
+      input.dataset.invalido = '';
+      aplicarCampo(slider.id, v);
+    });
     function applyFromInput() {
-      let v = lerNumero(input.value);
-      if (isNaN(v)) { input.value = fmtE(parseFloat(slider.value), casas); return; }
-      const min = parseFloat(slider.min), max = parseFloat(slider.max);
-      v = Math.min(max, Math.max(min, v));
-      slider.value = v;
-      slider.dispatchEvent(new Event('input'));
-      input.value = fmtE(parseFloat(slider.value), casas);
+      const v = lerNumero(input.value);
+      // campos inteiros conferem o número como foi digitado (2,5 não vira 3 em silêncio)
+      const msg = isNaN(v) ? MSG_NAO_NUMERO : (c.validar ? c.validar(casas === 0 ? v : Lab.arred(v, casas)) : null);
+      if (msg) {
+        // Não muda nada: a figura fica a última válida e a caixa fica marcada com o porquê.
+        input.dataset.invalido = '1';
+        mostrarAvisoCampo(slider.id, msg, 'invalido');
+        return;
+      }
+      input.dataset.invalido = '';
+      aplicarCampo(slider.id, v);
     }
     input.addEventListener('change', applyFromInput);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { applyFromInput(); input.blur(); } });
@@ -3898,6 +4246,7 @@
     st.k = k;
     setSliderShown('propInversaKSlider', 'propInversaKVal', k, 0);
     st.taps = st.taps.map((_, i) => i < torneiras);
+    st.xDigitado = null;
     inversaReset(); // a piscina começa vazia e enche (1 minuto da história = 1 s)
     aulaRefazer(true);
   }

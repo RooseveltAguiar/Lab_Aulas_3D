@@ -30,11 +30,33 @@
   // =====================================================================================
   const Lab = window.Lab;
   // Formatação pt-BR de tudo que o aluno vê (vírgula decimal, sinal "−", nunca "−0").
-  const f2 = (n) => Lab.fmt(n, 2);
-  const f1 = (n) => Lab.fmt(n, 1);
-  const f3 = (n) => Lab.fmt(n, 3);
-  const g1 = (n) => Lab.fmt(n, 1, { milhar: false }) + '°';   // ângulos sem ponto de milhar: 1080°
-  const g0 = (n) => Lab.fmt(n, 0, { milhar: false }) + '°';
+  // Fase 4b (qualquer número nos controles): um valor pequeno de verdade (ex.: 0,0001) ganha as casas
+  // necessárias para 3 algarismos significativos, em vez de virar "0,00"; um valor enorme fica com no
+  // máximo 15 algarismos (os seguintes seriam ruído do computador). Resto de conta menor que
+  // 10⁻¹² × o tamanho da figura (FX.escala) é ruído e aparece como 0.
+  const FX = { escala: 1 };
+  function fx(n, casas, op) {
+    op = op || {};
+    const milhar = op.milhar !== undefined ? op.milhar : true;
+    if (!isFinite(n)) return Lab.fmt(n, casas);
+    const a = Math.abs(n);
+    if (a < 1e-12 * Math.max(1, FX.escala)) return Lab.fmt(0, casas, { enxuto: op.enxuto, milhar });
+    if (a < 0.5 * Math.pow(10, -casas)) {
+      const c = Math.min(14, Math.ceil(-Math.log10(a)) + 2);
+      return Lab.fmt(n, c, { enxuto: true, milhar });
+    }
+    const dig = Math.floor(Math.log10(a)) + 1;
+    if (dig > 15) return Lab.fmt(Number(n.toPrecision(15)), 0, { milhar });
+    return Lab.fmt(n, Math.min(casas, Math.max(0, 15 - dig)), { enxuto: op.enxuto, milhar });
+  }
+  const f2 = (n) => fx(n, 2);
+  const f1 = (n) => fx(n, 1);
+  const f3 = (n) => fx(n, 3);
+  // número digitado mostrado como foi digitado (até 6 casas, sem zeros finais): 3,14159; 2,5; 1.000.000
+  const fe = (n) => fx(n, 6, { enxuto: true });
+  // ângulos sem ponto de milhar até 9999° (1080°); a partir de 10.000° com ponto (179.999.640°)
+  const g1 = (n) => fx(n, 1, { milhar: Math.abs(n) >= 10000 }) + '°';
+  const g0 = (n) => fx(n, 0, { milhar: Math.abs(n) >= 10000 }) + '°';
 
   const FLOAT_HEIGHT = 1.7;
   const CAMERA_DEFAULT = { x: 7.4, y: 6.6, z: 9.2 };
@@ -157,16 +179,21 @@
   }
 
   // ---------- Triângulos ----------
-  function buildTriangleFromSides(ab, bc, ca) {
-    const okAB = ab + bc > ca + 1e-6;
-    const okBC = bc + ca > ab + 1e-6;
-    const okCA = ca + ab > bc + 1e-6;
-    if (!(okAB && okBC && okCA)) {
-      let reason = 'a soma de dois lados deve ser maior que o terceiro.';
-      if (!okAB) reason = `AB + BC (${f2(ab + bc)}) precisa ser maior que CA (${f2(ca)}).`;
-      else if (!okBC) reason = `BC + CA (${f2(bc + ca)}) precisa ser maior que AB (${f2(ab)}).`;
-      else if (!okCA) reason = `CA + AB (${f2(ca + ab)}) precisa ser maior que BC (${f2(bc)}).`;
-      return { pts: null, ok: false, reason };
+  // Desigualdade triangular: cada lado menor que a soma dos outros dois. Com lados múltiplos de 0,1
+  // a conta é feita em inteiros (exata: 5 + 5 = 10 não forma triângulo); senão, tolerância relativa.
+  // nomes: como os lados se chamam no painel (padrão AB, BC, CA; a Trigonometria usa c, a, b).
+  // `lado` = índice do lado comprido demais; `reason` explica com os números do professor.
+  function buildTriangleFromSides(ab, bc, ca, nomes) {
+    const N = nomes || ['AB', 'BC', 'CA'];
+    const s = [ab, bc, ca];
+    let maior;
+    if (s.every(isTenths)) { const t = s.map(v => Math.round(v * 10)); maior = (i, j, k) => t[i] + t[j] > t[k]; }
+    else maior = (i, j, k) => s[i] + s[j] > s[k] * (1 + 1e-12);
+    const falha = !maior(0, 1, 2) ? [0, 1, 2] : !maior(1, 2, 0) ? [1, 2, 0] : !maior(2, 0, 1) ? [2, 0, 1] : null;
+    if (falha) {
+      const [i, j, k] = falha;
+      const reason = `${N[i]} + ${N[j]} = ${fe(s[i])} + ${fe(s[j])} = ${fe(s[i] + s[j])} não é maior que ${N[k]} = ${fe(s[k])}.`;
+      return { pts: null, ok: false, reason, lado: k };
     }
     const A = { x: 0, z: 0 };
     const B = { x: ab, z: 0 };
@@ -240,14 +267,15 @@
   // Sem arrasto: a figura é a que o professor escolheu, com as medidas dos controles (exatas).
   // Casos especiais (retângulo com base = altura etc.) ganham uma nota, sem trocar o nome.
   function classifyQuadParam(q) {
-    const T = (v) => Math.round(v * 10);
+    // medidas iguais de verdade (o professor pode digitar 3,04 e 3: não são iguais)
+    const igual = (u, v) => Math.abs(u - v) <= 1e-9 * Math.max(Math.abs(u), Math.abs(v), 1e-12);
     if (q.type === 'quadrado') return quadResult('quadrado');
-    if (q.type === 'retangulo') return quadResult('retangulo', { note: T(q.base) === T(q.altura) ? 'Com base igual à altura, este retângulo também é um quadrado.' : '' });
-    if (q.type === 'losango') return quadResult('losango', { note: T(q.D) === T(q.d) ? 'Com as duas diagonais iguais, este losango também é um quadrado.' : '' });
+    if (q.type === 'retangulo') return quadResult('retangulo', { note: igual(q.base, q.altura) ? 'Com base igual à altura, este retângulo também é um quadrado.' : '' });
+    if (q.type === 'losango') return quadResult('losango', { note: igual(q.D, q.d) ? 'Com as duas diagonais iguais, este losango também é um quadrado.' : '' });
     if (q.type === 'paralelogramo') {
       let note = '';
-      if (Math.round(q.angulo) === 90) note = T(q.base) === T(q.lado) ? 'Com ângulo de 90° e lados iguais, este paralelogramo também é um quadrado.' : 'Com ângulo de 90°, este paralelogramo também é um retângulo.';
-      else if (T(q.base) === T(q.lado)) note = 'Com os lados iguais, este paralelogramo também é um losango.';
+      if (igual(q.angulo, 90)) note = igual(q.base, q.lado) ? 'Com ângulo de 90° e lados iguais, este paralelogramo também é um quadrado.' : 'Com ângulo de 90°, este paralelogramo também é um retângulo.';
+      else if (igual(q.base, q.lado)) note = 'Com os lados iguais, este paralelogramo também é um losango.';
       return quadResult('paralelogramo', { note });
     }
     // trapézio
@@ -255,9 +283,9 @@
     if (q.trapTipo === 'isosceles') trapLabel = 'Isósceles';
     else if (q.trapTipo === 'retangulo') trapLabel = 'Retângulo';
     else {
-      const t = Math.round((q.offset || 0) * 100);
-      if (t === 0 || t === 100) trapLabel = 'Retângulo';
-      else if (t === 50) trapLabel = 'Isósceles';
+      const t = q.offset || 0;
+      if (Math.abs(t) < 1e-9 || Math.abs(t - 1) < 1e-9) trapLabel = 'Retângulo';
+      else if (Math.abs(t - 0.5) < 1e-9) trapLabel = 'Isósceles';
     }
     return quadResult('trapezio', { trapLabel, parallelPair: 'AB_CD' });
   }
@@ -529,8 +557,9 @@
       if (rootN * rootN === N) return { a, exact: true, text: `a = √${rad} = ${Lab.fmtE(rootN / 10, 2)}` };
       if (N % 100 === 0) {
         const M = N / 100, { k, r } = simplifySqrt(M);
-        const simp = k > 1 ? ` = ${r === 1 ? k : k + '√' + r}` : '';
-        return { a, exact: false, text: `a = √${M}${simp} ≈ ${f2(a)}` };
+        const ms = (x) => (x >= 10000 ? Lab.fmt(x, 0) : String(x)); // √1250, mas √1.250.000
+        const simpM = k > 1 ? ` = ${r === 1 ? ms(k) : ms(k) + '√' + ms(r)}` : '';
+        return { a, exact: false, text: `a = √${ms(M)}${simpM} ≈ ${f2(a)}` };
       }
       return { a, exact: false, text: `a = √${rad} ≈ ${f2(a)}` };
     }
@@ -553,6 +582,85 @@
   function worldRadiusForPixels(px, d, fovDeg, viewportHeightPx) {
     return px * 2 * d * Math.tan((fovDeg * Math.PI / 180) / 2) / Math.max(1, viewportHeightPx);
   }
+
+  // ---------- Fase 4b: qualquer número nos controles ----------
+  // Lê o que o professor digitou: vírgula ou ponto decimal ("2,5" = "2.5"), sinal − ou -, "+" na
+  // frente, ponto de milhar com vírgula ou com mais de um ponto ("1.234,5"; "1.000.000"), "°" no fim.
+  // Um só ponto sem vírgula é decimal ("1.5" = 1,5). Texto que não é número → NaN.
+  function lerNumero(txt) {
+    let s = String(txt == null ? '' : txt).trim().replace(/[\s\u00a0\u202f]/g, '')
+      .replace(/[\u2212\u2012\u2013\u2014]/g, '-').replace(/°$/, '').replace(/^\+/, '');
+    if (!s) return NaN;
+    if (s.indexOf(',') >= 0) { if (s.indexOf('.') >= 0 && !/^-?\d{1,3}(\.\d{3})+,/.test(s)) return NaN; s = s.replace(/\./g, '').replace(',', '.'); }
+    else if ((s.match(/\./g) || []).length > 1) { if (!/^-?\d{1,3}(\.\d{3})+$/.test(s)) return NaN; s = s.replace(/\./g, ''); }
+    if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return NaN;
+    return Number(s);
+  }
+  // Limites das grandezas digitadas e teto de desenho (documentados no relatório da Fase 4b):
+  //  - medidas de 0,0001 a 1.000.000: acima disso um volume passaria de 18 algarismos (4/3·π·r³)
+  //    e deixaria de caber no painel; abaixo, os resultados viram só zeros e ruído;
+  //  - número de lados: inteiro de 3 a 1.000.000 (as contas valem para todos); o DESENHO vai até
+  //    POLY_CAP lados (com 60 lados o polígono já parece um círculo; acima disso só pesaria no celular).
+  const MEDIDA_MIN = 1e-4, MEDIDA_MAX = 1e6, LADOS_MAX = 1e6, POLY_CAP = 60;
+  const ANGULO_MAX = 1e6, DESLOC_MAX = 1000;
+  // Valor fora do que a figura aceita → texto curto do porquê (ou null se vale). `nome`: rótulo do controle.
+  function validarValor(tipo, v, nome) {
+    if (!isFinite(v)) return 'Digite um número (por exemplo 2,5).';
+    const grau = (x) => fe(x) + '°';
+    if (tipo === 'medida' || tipo === 'raio') {
+      if (!(v > 0)) return tipo === 'raio'
+        ? `Com raio ${fe(v)} a figura não existe: o raio precisa ser maior que 0.`
+        : `${nome} precisa ser maior que 0: uma medida não pode ser zero nem negativa.`;
+      if (v < MEDIDA_MIN) return `${nome}: use pelo menos 0,0001.`;
+      if (v > MEDIDA_MAX) return `${nome}: use no máximo 1.000.000 (acima disso os resultados não cabem no painel).`;
+      return null;
+    }
+    if (tipo === 'lados') {
+      if (!Number.isInteger(v)) return `O número de lados é inteiro (3, 4, 5…): não existe polígono com ${fe(v)} lados.`;
+      if (v < 3) return `Com ${fe(v)} ${Math.abs(v) === 1 ? 'lado' : 'lados'} não se fecha um polígono: são precisos pelo menos 3 lados.`;
+      if (v > LADOS_MAX) return 'Use no máximo 1.000.000 lados.';
+      return null;
+    }
+    if (tipo === 'angParalelogramo') {
+      if (!(v > 0 && v < 180)) return `Com ângulo de ${grau(v)} não existe paralelogramo: o ângulo precisa ser maior que 0° e menor que 180°.`;
+      return null;
+    }
+    if (tipo === 'angAgudo') {
+      if (!(v > 0 && v < 90)) return `Com θ = ${grau(v)} não existe triângulo retângulo: θ precisa ser maior que 0° e menor que 90°.`;
+      return null;
+    }
+    if (tipo === 'angLivre') return Math.abs(v) > ANGULO_MAX ? 'Use um ângulo entre −1.000.000° e 1.000.000°.' : null;
+    if (tipo === 'deslocamento') return Math.abs(v) > DESLOC_MAX ? 'Use um deslocamento entre −1.000 e 1.000 (a base menor sai do desenho).' : null;
+    return null;
+  }
+  // Escala do DESENHO (as contas usam sempre o valor real). Dentro do que os deslizantes alcançam, 1
+  // (a figura de sempre). Fora disso, um fator "redondo" 1, 2, 5, 10, 20, 50… que devolve a figura ao
+  // tamanho de sempre: lados 30, 40, 50 → escala 1 : 5. lim = { max, min, alvo } (tamanho da figura).
+  function fatorRedondo(x, paraCima) {
+    const e = Math.floor(Math.log10(x)), b = Math.pow(10, e), m = x / b;
+    const c = [1, 2, 5, 10];
+    if (paraCima) { for (const q of c) if (q >= m - 1e-9) return q * b; return 10 * b; }
+    for (let i = c.length - 1; i >= 0; i--) if (c[i] <= m + 1e-9) return c[i] * b;
+    return b;
+  }
+  // lim.reduz: ao encolher, o desenho volta para no máximo esse tamanho (o da figura padrão, que cabe
+  // com folga em qualquer tela, também no celular em pé e na vista 3D).
+  function escalaDesenho(S, lim) {
+    if (!(S > 0) || !isFinite(S)) return 1;
+    if (S > lim.max * (1 + 1e-9)) return 1 / fatorRedondo(S / (lim.reduz || lim.max), true);
+    if (S < lim.min * (1 - 1e-9)) return fatorRedondo(lim.alvo / S, false);
+    return 1;
+  }
+  function textoEscala(k) {
+    if (!(k > 0) || Math.abs(k - 1) < 1e-12) return '';
+    return k < 1 ? `desenho reduzido, escala 1 : ${Lab.fmt(1 / k, 0)}` : `desenho ampliado, escala ${Lab.fmt(k, 0)} : 1`;
+  }
+  // Polígono regular de n lados inscrito num círculo de raio R (contas para qualquer n).
+  function poligonoRegular(n, R) {
+    const L = 2 * R * Math.sin(Math.PI / n), ap = R * Math.cos(Math.PI / n);
+    return { lado: L, perimetro: n * L, apotema: ap, area: n * L * ap / 2, somaInt: (n - 2) * 180, interno: (n - 2) * 180 / n, externo: 360 / n, somaExt: 360 };
+  }
+  function nomePoligono(n) { return POLY_NAMES[n] || `Polígono de ${Lab.fmt(n, 0)} lados`; }
   // ===== MATEMÁTICA PURA (fim) =====
 
   // ---------------- Scene setup ----------------
@@ -853,6 +961,62 @@
   // Manual vertex-drag overrides, kept per tab so edits persist when switching tabs.
   // Reset to null whenever a parametric control (slider/type button) for that tab changes.
   const overridePts = { poligonos: null, triangulos: null, quadrilateros: null, area: null, volume: null };
+  // Fase 4b: os vértices arrastados ficam guardados nas medidas REAIS (não nas do desenho).
+
+  // ---- Fase 4b: escala do desenho (as contas usam o valor real; só o desenho muda de tamanho) ----
+  // lim.max = tamanho que a figura alcança com os deslizantes (dentro disso a escala é 1 e nada muda);
+  // acima, o desenho encolhe por um fator redondo; abaixo de lim.min, amplia para perto de lim.alvo.
+  const LIM_ESCALA = {
+    triangulos: { max: 10, min: 0.5, alvo: 5, reduz: 6 },    // lados até 10
+    quadrilateros: { max: 12, min: 0.5, alvo: 4, reduz: 6 }, // paralelogramo 6 + 6·cos 20° ≈ 11,6
+    area: { max: 12, min: 0.5, alvo: 4, reduz: 6 },
+    volume: { max: 6.4, min: 0.5, alvo: 3, reduz: 4 },       // esfera de raio 3,2
+    pitagoras: { max: 10, min: 0.5, alvo: 4, reduz: 5 },     // catetos até 10
+    relacoes: { max: 10, min: 0.5, alvo: 4, reduz: 5 },
+    razoes: { max: 6, min: 1, alvo: 3, reduz: 4 },           // hipotenusa até 6
+    trigTri: { max: 10, min: 0.5, alvo: 5, reduz: 6 },       // leis dos senos e dos cossenos
+  };
+  const escalaFig = {};   // figura → escala usada no último desenho
+  let escalaAtual = 1;    // escala da figura que está sendo desenhada
+  let escalaNota = '';    // "desenho reduzido, escala 1 : 5" (vai junto do nome da figura)
+  // congelar: durante o arrasto (ou com vértices arrastados) a escala não muda sob o dedo.
+  function escalaPara(chave, S, lim, congelar) {
+    let k;
+    if (congelar && escalaFig[chave] !== undefined) k = escalaFig[chave];
+    else k = escalaDesenho(S, lim);
+    escalaFig[chave] = k; escalaAtual = k; escalaNota = textoEscala(k);
+    FX.escala = S > 0 && isFinite(S) ? S : 1;
+    return k;
+  }
+  function semEscala() { escalaAtual = 1; escalaNota = ''; FX.escala = 1; }
+  function extensao(pts) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    pts.forEach(p => { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); z0 = Math.min(z0, p.z); z1 = Math.max(z1, p.z); });
+    return Math.max(x1 - x0, z1 - z0);
+  }
+  function arrastando() { return !!dragMode; }
+
+  // ---- Fase 4b: caixas digitáveis e seus avisos (criadas em makeSliderTypeable) ----
+  const CAMPOS = {};  // id do deslizante → como ler/mostrar o valor real (ver campo())
+  const CAIXAS = {};  // id do deslizante → { input, aviso, erroCampo, erroFigura, info }
+  // erroCampo: o número digitado não vale para a figura (fica na caixa, marcado, e o estado não muda);
+  // erroFigura: os valores valem um a um, mas juntos não formam a figura (ex.: desigualdade triangular);
+  // info: aviso que não é erro (ex.: teto do desenho de 60 lados). Marca = borda tracejada + ⚠ + texto.
+  function pintarCaixa(id) {
+    const c = CAIXAS[id];
+    if (!c) return;
+    const erro = c.erroCampo || c.erroFigura;
+    const texto = erro || c.info || '';
+    c.input.classList.toggle('invalido', !!erro);
+    c.input.setAttribute('aria-invalid', erro ? 'true' : 'false');
+    if (c.aviso) {
+      c.aviso.textContent = texto ? (erro ? '⚠ ' : 'ℹ ') + texto : '';
+      c.aviso.classList.toggle('hidden', !texto);
+      c.aviso.classList.toggle('typein-erro', !!erro);
+    }
+  }
+  function erroFigura(id, texto) { const c = CAIXAS[id]; if (!c || c.erroFigura === (texto || '')) return; c.erroFigura = texto || ''; pintarCaixa(id); }
+  function infoCaixa(id, texto) { const c = CAIXAS[id]; if (!c || c.info === (texto || '')) return; c.info = texto || ''; pintarCaixa(id); }
 
   // Componentes visíveis guardados POR ABA: em Pitágoras, Relações e Trigonometria os ângulos
   // externos e os prolongamentos começam desligados (só poluiriam a figura).
@@ -884,18 +1048,25 @@
   }
 
   // ---------------- Generic shape builder from an array of {x,z} points ----------------
-  function buildShapeFromPoints(pts, bigLabelText, heightSegment, opts) {
+  // Fase 4b: `pts` vem nas medidas REAIS (as que o professor digitou); o desenho usa pts × escalaAtual
+  // (escala do desenho, 1 dentro do alcance dos deslizantes). Os rótulos mostram as medidas reais.
+  // opts.rotulosEm: só esses vértices ganham letra, arcos, prolongamento e rótulo do lado (polígono
+  // com muitos lados); opts.semAlcas: sem alvos de arrasto; opts.areaReal: valor do rótulo da área.
+  function buildShapeFromPoints(ptsReal, bigLabelText, heightSegment, opts) {
     opts = opts || {};
     const group = new THREE.Group();
-    const n = pts.length;
+    const n = ptsReal.length;
     const y0 = 0;
+    const k = escalaAtual;
+    const pts = k === 1 ? ptsReal : ptsReal.map(p => ({ x: p.x * k, z: p.z * k }));
+    const rotular = opts.rotulosEm ? (i) => opts.rotulosEm.indexOf(i) >= 0 : () => true;
 
     vertexMeshes = [];
     figureBodyMeshes = [];
 
     // Ângulos orientados (corretos também em polígono côncavo). Em polígono cruzado não há
     // ângulo interno definido: os arcos não são desenhados.
-    const angInfo = n >= 3 ? polygonAngles(pts) : null;
+    const angInfo = n >= 3 ? polygonAngles(ptsReal) : null;
     const crossed = angInfo && !angInfo.simple;
 
     // Fill: a faint glass plane normally, or a solid highlighted "filled area" in the Área tab.
@@ -921,21 +1092,25 @@
       if (isAreaMode && !crossed) {
         const cx = pts.reduce((s, p) => s + p.x, 0) / n;
         const cz = pts.reduce((s, p) => s + p.z, 0) / n;
-        const areaLabel = makeTextSprite(f2(shoelaceArea(pts)) + ' u²', { color: '#0a1c3a', bg: '#3ecf8e', fontSize: 72, scale: 1.05 });
+        const areaTxt = opts.areaReal !== undefined ? opts.areaReal : shoelaceArea(ptsReal);
+        const areaLabel = makeTextSprite(f2(areaTxt) + ' u²', { color: '#0a1c3a', bg: '#3ecf8e', fontSize: 72, scale: 1.05 });
         areaLabel.position.set(cx, y0 + 0.05, cz);
         group.add(areaLabel);
       }
 
       // Height segment ("altura") used in the area formula — only ever passed in from the Área tab.
       // Sempre perpendicular à base (o pé é calculado como projeção ortogonal).
-      if (heightSegment && heightSegment.length > 1e-6) {
-        const from = { x: heightSegment.from.x, y: y0 + 0.03, z: heightSegment.from.z };
-        const to = { x: heightSegment.to.x, y: y0 + 0.03, z: heightSegment.to.z };
+      if (heightSegment && heightSegment.length > 1e-12) {
+        const hf = { x: heightSegment.from.x * k, z: heightSegment.from.z * k };
+        const ht = { x: heightSegment.to.x * k, z: heightSegment.to.z * k };
+        const hLen = Math.hypot(ht.x - hf.x, ht.z - hf.z);
+        const from = { x: hf.x, y: y0 + 0.03, z: hf.z };
+        const to = { x: ht.x, y: y0 + 0.03, z: ht.z };
         addDashedSegment(group, from, to, COLORS.altura, 0.032);
 
-        const dirH = { x: (to.x - from.x) / heightSegment.length, z: (to.z - from.z) / heightSegment.length };
+        const dirH = { x: (to.x - from.x) / hLen, z: (to.z - from.z) / hLen };
         const dirBase = { x: -dirH.z, z: dirH.x }; // perpendicular to the height = along the base
-        addRightAngleMarker(group, heightSegment.from, dirBase, dirH, 0.22, COLORS.altura, y0 + 0.035);
+        addRightAngleMarker(group, hf, dirBase, dirH, 0.22, COLORS.altura, y0 + 0.035);
 
         const midX = (from.x + to.x) / 2, midZ = (from.z + to.z) / 2;
         const labelOffset = 0.32;
@@ -954,16 +1129,19 @@
         sph.castShadow = true;
         group.add(sph);
 
-        // Alvo invisível maior que a bolinha (raio ajustado à tela em updateHitRadii: ≥ 44 px).
-        const hit = new THREE.Mesh(HIT_SPHERE, INVISIBLE_MAT);
-        hit.position.set(p.x, y0, p.z);
-        hit.scale.setScalar(0.3);
-        hit.userData.isVertexHandle = true;
-        hit.userData.vertexIndex = i;
-        hit.userData.ownerSphere = sph;
-        group.add(hit);
-        vertexMeshes.push(hit);
+        if (!opts.semAlcas) {
+          // Alvo invisível maior que a bolinha (raio ajustado à tela em updateHitRadii: ≥ 44 px).
+          const hit = new THREE.Mesh(HIT_SPHERE, INVISIBLE_MAT);
+          hit.position.set(p.x, y0, p.z);
+          hit.scale.setScalar(0.3);
+          hit.userData.isVertexHandle = true;
+          hit.userData.vertexIndex = i;
+          hit.userData.ownerSphere = sph;
+          group.add(hit);
+          vertexMeshes.push(hit);
+        }
 
+        if (!rotular(i)) return;
         const dirOut = new THREE.Vector3(p.x, 0, p.z).normalize();
         if (dirOut.lengthSq() < 0.0001) dirOut.set(1, 0, 0);
         const label = makeTextSprite(letters[i] || `V${i+1}`, { color: '#0a1c3a', bg: '#4fc3f7', fontSize: 54, scale: 0.85 });
@@ -981,9 +1159,10 @@
         group.add(rod);
         figureBodyMeshes.push(rod);
 
+        if (!rotular(i)) return;
         const mid = { x: (p.x + next.x) / 2, z: (p.z + next.z) / 2 };
         const midOut = new THREE.Vector3(mid.x - cx, 0, mid.z - cz).normalize();
-        const sideLen = Math.hypot(next.x - p.x, next.z - p.z);
+        const sideLen = dist(ptsReal[i], ptsReal[(i + 1) % n]); // medida real
         const sideLabel = makeTextSprite(f2(sideLen), { color: '#fff', bg: '#c8372d', fontSize: 44, scale: 0.65 });
         sideLabel.position.set(mid.x + midOut.x * 0.3, y0 + 0.16, mid.z + midOut.z * 0.3);
         group.add(sideLabel);
@@ -993,6 +1172,7 @@
     if (angInfo) {
       const arcBase = Math.min(0.62, polygonRadius(pts) * 0.32);
       pts.forEach((p, i) => {
+        if (!rotular(i)) return;
         const prev = pts[(i - 1 + n) % n];
         const next = pts[(i + 1) % n];
         const center = { x: p.x, z: p.z };
@@ -1010,7 +1190,7 @@
           // varre o ângulo interno a partir do lado "próximo", girando para dentro do polígono
           const { mesh, midAngle } = makeArcSweep(center, angleToNext, angInfo.orient * interiorDeg * Math.PI / 180, arcBase, COLORS.interior, y0 + 0.02);
           if (mesh) group.add(mesh);
-          const lab = makeTextSprite(g1(interiorDeg), { color: '#0a1c3a', bg: '#f0891c', fontSize: 40, scale: 0.6 });
+          const lab = makeTextSprite(g1(opts.interno !== undefined ? opts.interno : interiorDeg), { color: '#0a1c3a', bg: '#f0891c', fontSize: 40, scale: 0.6 });
           lab.position.set(p.x + (arcBase + 0.28) * Math.cos(midAngle), y0 + 0.24, p.z + (arcBase + 0.28) * Math.sin(midAngle));
           group.add(lab);
         }
@@ -1019,7 +1199,7 @@
           const arcRadius = arcBase + 0.34;
           const { mesh, midAngle } = makeArcSweep(center, extDirAngle, angInfo.orient * exteriorDeg * Math.PI / 180, arcRadius, COLORS.exterior, y0 + 0.025);
           if (mesh) group.add(mesh);
-          const lab = makeTextSprite(g1(exteriorDeg), { color: '#0a1c3a', bg: '#ffc72c', fontSize: 40, scale: 0.6 });
+          const lab = makeTextSprite(g1(opts.externo !== undefined ? opts.externo : exteriorDeg), { color: '#0a1c3a', bg: '#ffc72c', fontSize: 40, scale: 0.6 });
           lab.position.set(p.x + (arcRadius + 0.3) * Math.cos(midAngle), y0 + 0.24, p.z + (arcRadius + 0.3) * Math.sin(midAngle));
           group.add(lab);
         }
@@ -1032,7 +1212,7 @@
   const shapeNameBanner = document.getElementById('shapeNameBanner');
   function updateShapeNameBanner(text) {
     if (state.showBigLabel && text) {
-      shapeNameBanner.textContent = text;
+      shapeNameBanner.textContent = text + (escalaNota ? ' · ' + escalaNota : '');
       shapeNameBanner.classList.remove('hidden-banner');
     } else {
       shapeNameBanner.classList.add('hidden-banner');
@@ -1048,12 +1228,38 @@
   }
 
   function rebuildPoligonos() {
+    semEscala(); // o polígono tem raio fixo: só o número de lados muda
     const n = state.n;
-    const base = polygonPoints(n);
-    const pts = (overridePts.poligonos && overridePts.poligonos.length === n) ? overridePts.poligonos : base;
+    // Teto do DESENHO (desempenho e leitura): acima de POLY_CAP lados desenho POLY_CAP lados, sem
+    // alvos de arrasto; as contas do painel usam o n digitado (fórmulas do polígono regular).
+    const muitos = n > POLY_CAP;
+    const nDes = Math.min(n, POLY_CAP);
+    const base = polygonPoints(nDes);
+    const pts = (!muitos && overridePts.poligonos && overridePts.poligonos.length === n) ? overridePts.poligonos : base;
     lastPts = pts;
-    const baseName = POLY_NAMES[n] || `Polígono de ${n} lados`;
-    const group = buildShapeFromPoints(pts, baseName);
+    const baseName = nomePoligono(n);
+    const opcoes = {};
+    if (n > 14) opcoes.rotulosEm = [0]; // com muitos lados, letras e ângulos só no vértice A (senão se amontoam)
+    const PR = poligonoRegular(n, R);
+    if (muitos) { opcoes.semAlcas = true; opcoes.interno = PR.interno; opcoes.externo = PR.externo; }
+    infoCaixa('nSlider', muitos ? `Acima de ${POLY_CAP} lados o polígono já parece um círculo: desenho ${POLY_CAP} lados, e as contas usam n = ${Lab.fmt(n, 0)} lados.` : '');
+    const group = buildShapeFromPoints(pts, baseName, null, opcoes);
+
+    document.getElementById('polyName').textContent = baseName;
+    document.getElementById('statSides').textContent = Lab.fmt(n, 0);
+    document.getElementById('statVertices').textContent = Lab.fmt(n, 0);
+    if (muitos) {
+      document.getElementById('statSideLen').textContent = f2(PR.lado);
+      document.getElementById('statPerimeter').textContent = f2(PR.perimetro);
+      document.getElementById('statSumInt').textContent = g0(PR.somaInt);
+      document.getElementById('statInt').textContent = g1(PR.interno);
+      document.getElementById('statSumExt').textContent = g0(PR.somaExt);
+      document.getElementById('statExt').textContent = g1(PR.externo);
+      setBanner('polyBanner', `Desenho com ${POLY_CAP} lados (acima disso o polígono já parece um círculo). As contas são do polígono regular de ${Lab.fmt(n, 0)} lados: soma dos internos = (n − 2) × 180°.`);
+      document.getElementById('statName').textContent = baseName;
+      updateShapeNameBanner(baseName);
+      return group;
+    }
 
     // stats computed generically from the actual points, so dragging a vertex updates them live
     const A = polygonAngles(pts);
@@ -1061,10 +1267,6 @@
     const perimeter = sideLens.reduce((a, b) => a + b, 0);
     const uniformSide = sideLens.every(s => Math.abs(s - sideLens[0]) < 0.005 * sideLens[0]);
     let name = baseName;
-
-    document.getElementById('polyName').textContent = baseName;
-    document.getElementById('statSides').textContent = n;
-    document.getElementById('statVertices').textContent = n;
     document.getElementById('statSideLen').textContent = uniformSide ? f2(sideLens[0]) : 'Variável';
     document.getElementById('statPerimeter').textContent = f2(perimeter);
 
@@ -1098,10 +1300,12 @@
     banner.className = 'banner fail';
     banner.textContent = msg;
     document.getElementById('triBadges').innerHTML = '<span class="badge">Figura inválida</span>';
+    vertexMeshes = []; figureBodyMeshes = []; // sem figura: nada para arrastar
     ['triAngA', 'triAngB', 'triAngC', 'triAngSum', 'triStatPerimeter'].forEach(id => { document.getElementById(id).textContent = '—'; });
     updateShapeNameBanner(null);
   }
 
+  const TRI_IDS = ['triAbSlider', 'triBcSlider', 'triCaSlider'];
   function rebuildTriangulos() {
     const { ab, bc, ca } = state.tri;
     const banner = document.getElementById('triBanner');
@@ -1111,8 +1315,10 @@
     let pts;
     if (dragged) {
       pts = overridePts.triangulos;
-      // degeneracy check: nearly-zero area means the three points are almost collinear
-      if (shoelaceArea(pts) < 0.03) {
+      const k = escalaPara('triangulos', extensao(pts), LIM_ESCALA.triangulos, true);
+      TRI_IDS.forEach(id => erroFigura(id, ''));
+      // degeneracy check: nearly-zero area (no desenho) means the three points are almost collinear
+      if (shoelaceArea(pts) * k * k < 0.03) {
         setTriInvalid('✗ Os vértices estão quase alinhados — isso não forma um triângulo.');
         lastPts = pts;
         return buildShapeFromPoints(pts, null);
@@ -1120,11 +1326,14 @@
     } else {
       const built = buildTriangleFromSides(ab, bc, ca);
       if (!built.ok) {
-        setTriInvalid('✗ Não existe triângulo — ' + built.reason);
+        setTriInvalid(`✗ Não existe triângulo com ${fe(ab)}, ${fe(bc)} e ${fe(ca)}: ${built.reason}`);
+        TRI_IDS.forEach((id, i) => erroFigura(id, i === built.lado ? 'Não existe triângulo: ' + built.reason : ''));
         lastPts = [];
         return new THREE.Group(); // empty scene
       }
       pts = built.pts;
+      escalaPara('triangulos', extensao(pts), LIM_ESCALA.triangulos, false);
+      TRI_IDS.forEach(id => erroFigura(id, ''));
     }
     lastPts = pts;
 
@@ -1200,6 +1409,7 @@
     const dragged = !!(overridePts.quadrilateros && overridePts.quadrilateros.length === 4);
     if (dragged) pts = overridePts.quadrilateros;
     lastPts = pts;
+    escalaPara('quadrilateros', extensao(pts), LIM_ESCALA.quadrilateros, dragged || arrastando());
 
     const cls = classifyQuadFor(q, q.type, pts, dragged);
     document.getElementById('quadStatType').textContent = cls.label;
@@ -1263,6 +1473,7 @@
     // vertices to drag, and its outline/fill are drawn directly as a true circle.
     if (a.shapeType === 'circulo') {
       const r = a.circulo.raio;
+      const rd = r * escalaPara('area', 2 * r, LIM_ESCALA.area, false); // raio no desenho
       const area = Math.PI * r * r;
       const perim = 2 * Math.PI * r;
 
@@ -1282,7 +1493,7 @@
       const y0 = 0;
 
       const shape2d = new THREE.Shape();
-      shape2d.absarc(0, 0, r, 0, Math.PI * 2, false);
+      shape2d.absarc(0, 0, rd, 0, Math.PI * 2, false);
       const fillGeo = new THREE.ShapeGeometry(shape2d, 64);
       fillGeo.rotateX(Math.PI / 2);
       const fillMat = sharedStdMat(COLORS.areaFill, { transparent: true, opacity: 0.42, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.05, depthWrite: false });
@@ -1292,18 +1503,18 @@
       group.add(fillMesh);
       figureBodyMeshes.push(fillMesh);
 
-      if (state.showSides) addSolidRing(group, 0, y0 + 0.01, 0, r, COLORS.side, 64, 0.035);
+      if (state.showSides) addSolidRing(group, 0, y0 + 0.01, 0, rd, COLORS.side, 64, 0.035);
 
-      addDashedSegment(group, { x: 0, y: y0 + 0.03, z: 0 }, { x: r, y: y0 + 0.03, z: 0 }, COLORS.altura, 0.03);
+      addDashedSegment(group, { x: 0, y: y0 + 0.03, z: 0 }, { x: rd, y: y0 + 0.03, z: 0 }, COLORS.altura, 0.03);
       const centerMark = sphereMesh(0.06, ALTURA_MARK_MAT);
       centerMark.position.set(0, y0 + 0.03, 0);
       group.add(centerMark);
       const rLabel = makeTextSprite('r = ' + f2(r), { color: '#2a1652', bg: '#c084fc', fontSize: 40, scale: 0.6 });
-      rLabel.position.set(r * 0.5, y0 + 0.22, 0.28);
+      rLabel.position.set(rd * 0.5, y0 + 0.22, 0.28);
       group.add(rLabel);
 
       const areaLabel = makeTextSprite(f2(area) + ' u²', { color: '#0a1c3a', bg: '#3ecf8e', fontSize: 64, scale: 0.95 });
-      areaLabel.position.set(0, y0 + 0.05, -r * 0.4);
+      areaLabel.position.set(0, y0 + 0.05, -rd * 0.4);
       group.add(areaLabel);
 
       updateShapeNameBanner('Área — Círculo');
@@ -1315,24 +1526,32 @@
     const isQuad = ['quadrado', 'retangulo', 'losango', 'paralelogramo', 'trapezio'].includes(a.shapeType);
     const qv = Object.assign({ type: a.shapeType, trapTipo: 'isosceles', trapOffset: 0 }, a.quad);
 
+    const AREA_TRI_IDS = ['areaTriAbSlider', 'areaTriBcSlider', 'areaTriCaSlider'];
+    AREA_TRI_IDS.forEach(id => erroFigura(id, ''));
+    infoCaixa('areaPolyNSlider', '');
+    const nPoli = a.poligono.n, muitosLados = a.shapeType === 'poligono' && nPoli > POLY_CAP;
     if (a.shapeType === 'triangulo') {
       const { ab, bc, ca } = a.tri;
       const built = buildTriangleFromSides(ab, bc, ca);
-      if (!built.ok) existenceFailed = built.reason;
+      if (!built.ok) {
+        existenceFailed = `com ${fe(ab)}, ${fe(bc)} e ${fe(ca)}: ${built.reason}`;
+        AREA_TRI_IDS.forEach((id, i) => erroFigura(id, i === built.lado ? 'Não existe triângulo: ' + built.reason : ''));
+      }
       else pts = built.pts;
     } else if (isQuad) {
       pts = quadPointsFromParams(qv); // trapézio: isósceles na aba Área
-    } else { // poligono regular
-      const n = a.poligono.n, raio = a.poligono.raio;
+    } else { // poligono regular (desenho até POLY_CAP lados; as contas com o n digitado)
+      const n = Math.min(nPoli, POLY_CAP), raio = a.poligono.raio;
       pts = [];
       for (let i = 0; i < n; i++) {
         const ang = -Math.PI / 2 + (i * 2 * Math.PI) / n;
         pts.push({ x: raio * Math.cos(ang), z: raio * Math.sin(ang) });
       }
+      if (muitosLados) infoCaixa('areaPolyNSlider', `Acima de ${POLY_CAP} lados o polígono já parece um círculo: desenho ${POLY_CAP} lados, e as contas usam n = ${Lab.fmt(nPoli, 0)} lados.`);
     }
 
     if (existenceFailed) {
-      banner.className = 'banner fail'; banner.textContent = '✗ Não existe triângulo — ' + existenceFailed; banner.classList.remove('hidden');
+      banner.className = 'banner fail'; banner.textContent = '✗ Não existe triângulo ' + existenceFailed; banner.classList.remove('hidden');
       document.getElementById('areaStatShape').textContent = 'Triângulo';
       document.getElementById('areaStatValue').textContent = '—';
       document.getElementById('areaStatPerimeter').textContent = '—';
@@ -1340,17 +1559,20 @@
       heightRow.classList.add('hidden');
       updateShapeNameBanner(null);
       lastPts = [];
+      vertexMeshes = []; figureBodyMeshes = [];
       return new THREE.Group();
     }
     banner.classList.add('hidden');
 
-    const dragged = !!(overridePts.area && overridePts.area.length === pts.length);
+    const dragged = !muitosLados && !!(overridePts.area && overridePts.area.length === pts.length);
     if (dragged) pts = overridePts.area;
     lastPts = pts;
+    escalaPara('area', extensao(pts), LIM_ESCALA.area, dragged || arrastando());
 
     const angInfo = polygonAngles(pts);
-    const areaVal = shoelaceArea(pts);
-    const perim = perimeterOf(pts);
+    const PRA = muitosLados ? poligonoRegular(nPoli, a.poligono.raio) : null;
+    const areaVal = PRA ? PRA.area : shoelaceArea(pts);
+    const perim = PRA ? PRA.perimetro : perimeterOf(pts);
     const gauss = (nome) => `${nome}: área obtida diretamente das coordenadas dos vértices (fórmula de Gauss) = <b>${f2(areaVal)}</b>`;
     let displayName = '';
     let formulaHTML = '';
@@ -1413,12 +1635,12 @@
         formulaHTML = gauss(cls.label + (angInfo.convex ? ' irregular' : ' côncavo'));
       }
     } else { // poligono
-      const n = pts.length;
-      displayName = POLY_NAMES[n] || `Polígono de ${n} lados`;
+      const n = muitosLados ? nPoli : pts.length;
+      displayName = nomePoligono(n);
       if (!dragged) {
         const raio = a.poligono.raio, L = 2 * raio * Math.sin(Math.PI / n), apot = raio * Math.cos(Math.PI / n), P = n * L;
         formulaHTML = `Polígono regular: Área = (perímetro × apótema) ÷ 2<br>` +
-          `lado ≈ ${f2(L)} · perímetro = ${n} × lado ≈ ${f2(P)} · apótema ≈ ${f2(apot)}<br>` +
+          `lado ≈ ${f2(L)} · perímetro = ${Lab.fmt(n, 0)} × lado ≈ ${f2(P)} · apótema ≈ ${f2(apot)}<br>` +
           `Área ≈ (${f2(P)} × ${f2(apot)}) ÷ 2 ≈ <b>${f2(areaVal)}</b>`;
         displayName += ' regular';
       } else {
@@ -1440,7 +1662,10 @@
 
     const bigLabel = `Área — ${displayName}`;
     updateShapeNameBanner(bigLabel);
-    return buildShapeFromPoints(pts, bigLabel, heightSegment);
+    const opcoes = { areaReal: areaVal };
+    if (pts.length > 14) opcoes.rotulosEm = [0];
+    if (muitosLados) { opcoes.semAlcas = true; opcoes.interno = PRA.interno; opcoes.externo = PRA.externo; }
+    return buildShapeFromPoints(pts, bigLabel, heightSegment, opcoes);
   }
 
   // ================= MODE: VOLUME =================
@@ -1641,10 +1866,30 @@
     vertexMeshes.push(hit);
   }
 
+  // Fase 4b: medidas do DESENHO de um sólido = medidas reais × escala (o mesmo K para a cena toda,
+  // para os sólidos continuarem do tamanho certo um em relação ao outro).
+  function escalarParams(p, K) { const q = {}; Object.keys(p).forEach(k => { q[k] = p[k] * K; }); return q; }
+  function escalarPts(arr, K) { return arr && K !== 1 ? arr.map(v => ({ x: v.x * K, y: v.y * K, z: v.z * K })) : arr; }
+  // maior dimensão do sólido (o que precisa caber na cena)
+  function tamanhoSolido(type, p) {
+    if (type === 'cubo') return p.lado;
+    if (type === 'paralelepipedo') return Math.max(p.comprimento, p.largura, p.altura);
+    if (type === 'prisma' || type === 'piramide') return Math.max(p.lado, p.altura);
+    if (type === 'cilindro' || type === 'cone') return Math.max(2 * p.raio, p.altura);
+    if (type === 'esfera') return 2 * p.raio;
+    if (type === 'troncoCone') return Math.max(2 * p.rMaior, 2 * p.rMenor, p.altura);
+    if (type === 'troncoPiramide') return Math.max(p.lMaior, p.lMenor, p.altura);
+    return 1;
+  }
+  let escalaVol = 1;
   function buildSolidGroup(inst, interactive) {
     // NOTE: does not reset vertexMeshes/figureBodyMeshes — with multiple simultaneous solids this
     // gets called once per instance, so the caller (rebuildVolume) resets those arrays just once.
-    const type = inst.type, p = inst.params, showVertices = inst.showVertices, showSides = inst.showSides;
+    // Fase 4b: p e a deformação (override) no tamanho do DESENHO; rótulos com as medidas reais (÷ K).
+    const K = escalaVol;
+    const type = inst.type, p = K === 1 ? inst.params : escalarParams(inst.params, K), showVertices = inst.showVertices, showSides = inst.showSides;
+    const pReal = inst.params;
+    inst = Object.assign({}, inst, { override: escalarPts(inst.override, K) });
     const group = new THREE.Group();
     const oriented = new THREE.Group();
     group.add(oriented);
@@ -1675,7 +1920,7 @@
           const dir = { x: mid.x-centroid.x, y: mid.y-centroid.y, z: mid.z-centroid.z };
           const dirLen = Math.hypot(dir.x, dir.y, dir.z) || 1;
           const offset = 0.24;
-          const edgeLen = Math.hypot(b.x-a.x, b.y-a.y, b.z-a.z);
+          const edgeLen = Math.hypot(b.x-a.x, b.y-a.y, b.z-a.z) / K;
           const lenLabel = makeTextSprite(f2(edgeLen), { color: '#fff', bg: '#c8372d', fontSize: 36, scale: 0.46 });
           lenLabel.position.set(mid.x + (dir.x/dirLen)*offset, mid.y + (dir.y/dirLen)*offset, mid.z + (dir.z/dirLen)*offset);
           oriented.add(lenLabel);
@@ -1696,7 +1941,7 @@
         const apex = verts[4];
         const baseY = (verts[0].y+verts[1].y+verts[2].y+verts[3].y)/4;
         const footPoint = { x: apex.x, y: baseY, z: apex.z };
-        const realH = Math.abs(apex.y - baseY);
+        const realH = Math.abs(apex.y - baseY) / K;
         addDashedSegment3D(oriented, apex, footPoint, COLORS.altura, 0.032);
         const footMark = sphereMesh(0.05, ALTURA_MARK_MAT);
         footMark.position.set(footPoint.x, footPoint.y, footPoint.z);
@@ -1711,7 +1956,7 @@
         const bottomCenter = { x: avg([0,1,2,3], 'x'), y: avg([0,1,2,3], 'y'), z: avg([0,1,2,3], 'z') };
         const topCenter = { x: avg([4,5,6,7], 'x'), y: avg([4,5,6,7], 'y'), z: avg([4,5,6,7], 'z') };
         addDashedSegment3D(oriented, topCenter, { x: topCenter.x, y: bottomCenter.y, z: topCenter.z }, COLORS.altura, 0.032);
-        const tpLabel = hLabelSprite('h = ' + f2(Math.abs(topCenter.y - bottomCenter.y)));
+        const tpLabel = hLabelSprite('h = ' + f2(Math.abs(topCenter.y - bottomCenter.y) / K));
         tpLabel.position.set((p.lMaior/2)*0.6, (topCenter.y+bottomCenter.y)/2, 0);
         oriented.add(tpLabel);
       }
@@ -1733,7 +1978,7 @@
         const botC = sphereMesh(0.09, VERTEX_MAT); botC.position.set(0, -halfH, 0); oriented.add(botC);
       }
       addDashedSegment3D(oriented, { x: 0, y: halfH, z: 0 }, { x: 0, y: -halfH, z: 0 }, COLORS.altura, 0.032);
-      const cilLabel = hLabelSprite('h = ' + f2(p.altura));
+      const cilLabel = hLabelSprite('h = ' + f2(pReal.altura));
       cilLabel.position.set(p.raio * 0.6, 0, 0);
       oriented.add(cilLabel);
     } else if (type === 'cone') {
@@ -1785,7 +2030,7 @@
       const footMark = sphereMesh(0.05, ALTURA_MARK_MAT);
       footMark.position.set(footPoint.x, footPoint.y, footPoint.z);
       oriented.add(footMark);
-      const hLabel = hLabelSprite('h = ' + f2(Math.abs(apex.y - baseCenter.y)));
+      const hLabel = hLabelSprite('h = ' + f2(Math.abs(apex.y - baseCenter.y) / K));
       hLabel.position.set(r*0.55 + Math.abs(apex.x)*0.3, (apex.y+baseCenter.y)/2, apex.z*0.3);
       oriented.add(hLabel);
     } else if (type === 'esfera') {
@@ -1797,7 +2042,7 @@
       figureBodyMeshes.push(mesh);
       addDashedSegment3D(oriented, { x: 0, y: 0, z: 0 }, { x: p.raio, y: 0, z: 0 }, COLORS.altura, 0.032);
       oriented.add(sphereMesh(0.06, ALTURA_MARK_MAT));
-      const rLabel = hLabelSprite('r = ' + f2(p.raio));
+      const rLabel = hLabelSprite('r = ' + f2(pReal.raio));
       rLabel.position.set(p.raio * 0.5, p.raio * 0.22, 0);
       oriented.add(rLabel);
     } else if (type === 'troncoCone') {
@@ -1818,7 +2063,7 @@
         const botC = sphereMesh(0.09, VERTEX_MAT); botC.position.set(0, -halfH, 0); oriented.add(botC);
       }
       addDashedSegment3D(oriented, { x: 0, y: halfH, z: 0 }, { x: 0, y: -halfH, z: 0 }, COLORS.altura, 0.032);
-      const tcLabel = hLabelSprite('h = ' + f2(p.altura));
+      const tcLabel = hLabelSprite('h = ' + f2(pReal.altura));
       tcLabel.position.set(Math.max(p.rMaior, p.rMenor) * 0.6, 0, 0);
       oriented.add(tcLabel);
     }
@@ -1828,8 +2073,11 @@
   }
 
   // ---- Flat net ("planificação") for each solid ----
-  function buildNetGroup(type, p) {
+  function buildNetGroup(type, pReal) {
     // NOTE: no reset of vertexMeshes/figureBodyMeshes here either — see buildSolidGroup's note.
+    // Fase 4b: desenho com as medidas × K; os textos com as medidas reais.
+    const K = escalaVol;
+    const p = K === 1 ? pReal : escalarParams(pReal, K);
     const group = new THREE.Group();
     const y = 0;
     const gap = 0.15;
@@ -1868,7 +2116,7 @@
       face(sq(g, 0), COLORS.netFaceB);
       face(sq(2*g, 0), COLORS.netFaceA);
       face(sq(0, g), COLORS.netFaceB);
-      label('6 faces quadradas, aresta ' + f2(s), 0.5*g, -2*g);
+      label('6 faces quadradas, aresta ' + f2(pReal.lado), 0.5*g, -2*g);
     } else if (type === 'paralelepipedo') {
       const L = p.comprimento, W = p.largura, H = p.altura;
       const rect = (cx, cz, w, h) => [{x:cx-w/2,z:cz-h/2},{x:cx+w/2,z:cz-h/2},{x:cx+w/2,z:cz+h/2},{x:cx-w/2,z:cz+h/2}];
@@ -1917,7 +2165,7 @@
       const N = coneNetLayout(p.raio, p.altura, gap);
       face(sector(0, N.g, N.startAngle, N.theta), COLORS.netFaceA);
       face(circlePts2D(N.big.x, N.big.z, N.big.r), COLORS.netFaceB);
-      label('parte lateral: setor de ' + g1(N.theta * 180 / Math.PI) + ', raio g = ' + f2(N.g), 0, N.big.z - N.big.r - 0.45);
+      label('parte lateral: setor de ' + g1(N.theta * 180 / Math.PI) + ', raio g = ' + f2(N.g / K), 0, N.big.z - N.big.r - 0.45);
     } else if (type === 'esfera') {
       label('Uma esfera não pode ser planificada', 0, -0.35, { color: '#0a1c3a', bg: '#ffc72c', fontSize: 34, scale: 0.62 });
       label('sem distorcer a superfície — sua curvatura é constante', 0, 0.35, { color: '#0a1c3a', bg: '#ffc72c', fontSize: 26, scale: 0.5 });
@@ -1926,7 +2174,7 @@
       face(sector(N.Lin, N.Lout, N.startAngle, N.theta), COLORS.netFaceA);
       face(circlePts2D(N.big.x, N.big.z, N.big.r), COLORS.netFaceB);
       face(circlePts2D(N.small.x, N.small.z, N.small.r), COLORS.netFaceB);
-      label('parte lateral: setor de ' + g1(N.theta * 180 / Math.PI) + ', largura g = ' + f2(N.g), 0, N.big.z - N.big.r - 0.45);
+      label('parte lateral: setor de ' + g1(N.theta * 180 / Math.PI) + ', largura g = ' + f2(N.g / K), 0, N.big.z - N.big.r - 0.45);
       if (N.detached) label('base menor', N.small.x, N.small.z - N.small.r - 0.35);
     } else if (type === 'troncoPiramide') {
       // faces laterais: trapézios de bases L e l e altura = apótema do tronco (sem somar a folga)
@@ -1955,6 +2203,12 @@
     vertexMeshes = [];
     figureBodyMeshes = [];
     volumeInstanceGroups = {};
+    // uma escala para a cena toda, pelo maior sólido (parada durante o arrasto)
+    // Fora do alcance dos deslizantes, a planificação conta como 3× o sólido (ela é bem mais larga).
+    const maiorSolido = Math.max(...state.volume.instances.map(i => tamanhoSolido(i.type, i.params)));
+    const L = LIM_ESCALA.volume, dentro = maiorSolido <= L.max * (1 + 1e-9) && maiorSolido >= L.min * (1 - 1e-9);
+    const comPlan = Math.max(...state.volume.instances.map(i => tamanhoSolido(i.type, i.params) * (i.showNet ? 3 : 1)));
+    escalaVol = dentro ? escalaPara('volume', maiorSolido, L, arrastando()) : escalaPara('volume', comPlan, L, arrastando());
 
     const container = new THREE.Group();
     let selectedInfo = null;
@@ -2031,11 +2285,13 @@
     const b = st.b, c = st.c;
     const hyp = hypotenuseText(b, c);
     const a = hyp.a;
-    const A = { x: 0, z: 0 };       // ângulo reto
-    const B = { x: c, z: 0 };       // AB = c (eixo x)
-    const C = { x: 0, z: b };       // AC = b (eixo z)
-    const pts = [A, B, C];
+    const pts = [{ x: 0, z: 0 }, { x: c, z: 0 }, { x: 0, z: b }]; // medidas reais
     lastPts = pts;
+    // Fase 4b: desenho × k (catetos fora de 0,5–10 mudam a escala); valores sempre os reais.
+    const k = escalaPara('pitagoras', Math.max(b, c), LIM_ESCALA.pitagoras, arrastando());
+    const A = { x: 0, z: 0 };           // ângulo reto
+    const B = { x: c * k, z: 0 };       // AB = c (eixo x)
+    const C = { x: 0, z: b * k };       // AC = b (eixo z)
 
     const bigLabel = 'Pitágoras — a² = b² + c²';
     const group = buildShapeFromPoints(pts, bigLabel);
@@ -2044,9 +2300,9 @@
 
     if (st.showSquares) {
       const squaresDef = [
-        { p1: A, p2: C, third: B, len: b, color: 0x4fc3f7, prefix: 'b²', value: b * b },
-        { p1: A, p2: B, third: C, len: c, color: 0xf0891c, prefix: 'c²', value: c * c },
-        { p1: B, p2: C, third: A, len: a, color: 0x3ecf8e, prefix: 'a²', value: a * a }
+        { p1: A, p2: C, third: B, len: b * k, color: 0x4fc3f7, prefix: 'b²', value: b * b },
+        { p1: A, p2: B, third: C, len: c * k, color: 0xf0891c, prefix: 'c²', value: c * c },
+        { p1: B, p2: C, third: A, len: a * k, color: 0x3ecf8e, prefix: 'a²', value: a * a }
       ];
       squaresDef.forEach(sq => {
         const perp = outwardPerp(sq.p1, sq.p2, sq.third);
@@ -2110,9 +2366,13 @@
     const st = state.relacoes;
     const b = st.b, c = st.c;
     const RM = relacoesMetricas(b, c);
-    const { A, B, C, H, a, h, m, n } = RM;
-    const pts = [A, B, C];
+    const { a, h, m, n } = RM;
+    const pts = [RM.A, RM.B, RM.C]; // medidas reais
     lastPts = pts;
+    // Fase 4b: A, B, C, H no tamanho do desenho (× k); h, m, n e os lados com as medidas reais.
+    const k = escalaPara('relacoes', Math.max(b, c), LIM_ESCALA.relacoes, arrastando());
+    const esc = (P) => ({ x: P.x * k, z: P.z * k });
+    const A = esc(RM.A), B = esc(RM.B), C = esc(RM.C), H = esc(RM.H), hd = h * k;
 
     const sel = st.show;
     const relDefs = [
@@ -2159,7 +2419,7 @@
       // marca de ângulo reto em H (a altura é perpendicular à hipotenusa)
       const bcx = C.x - B.x, bcz = C.z - B.z, bcl = Math.hypot(bcx, bcz) || 1;
       const dirBC = { x: bcx / bcl, z: bcz / bcl };
-      const dirHA = { x: (A.x - H.x) / (h || 1), z: (A.z - H.z) / (h || 1) };
+      const dirHA = { x: (A.x - H.x) / (hd || 1), z: (A.z - H.z) / (hd || 1) };
       addRightAngleMarker(group, H, dirBC, dirHA, 0.18, 0xffffff, 0.035);
 
       const mOut = outwardPerp(B, H, A);
@@ -2223,6 +2483,7 @@
     const C = { x: hip * Math.cos(thetaRad), z: hip * Math.sin(thetaRad) };
     const pts = [A, B, C];
     lastPts = pts;
+    escalaPara('razoes', hip, LIM_ESCALA.razoes, false);
 
     const bigLabel = 'Razões Trigonométricas — sen, cos e tg de θ';
     const group = buildShapeFromPoints(pts, bigLabel);
@@ -2231,35 +2492,46 @@
     const hipReal = dist(A, C), oppReal = dist(B, C), adjReal = dist(A, B);
     const sinT = oppReal / hipReal, cosT = adjReal / hipReal, tanT = oppReal / adjReal;
 
+    const gT = gAng(thetaDeg);
     setTrigStats('Razões Trigonométricas',
-      'Ângulo θ', g0(thetaDeg),
+      'Ângulo θ', gT,
       'Hipotenusa', f2(hipReal),
       'Cateto oposto', f2(oppReal),
       'Cateto adjacente', f2(adjReal),
-      `<b>sen θ = cateto oposto ÷ hipotenusa</b><br>sen ${g0(thetaDeg)} = ${f2(oppReal)} ÷ ${f2(hipReal)} ≈ <b>${f3(sinT)}</b><br><br>` +
-      `<b>cos θ = cateto adjacente ÷ hipotenusa</b><br>cos ${g0(thetaDeg)} = ${f2(adjReal)} ÷ ${f2(hipReal)} ≈ <b>${f3(cosT)}</b><br><br>` +
-      `<b>tg θ = cateto oposto ÷ cateto adjacente</b><br>tg ${g0(thetaDeg)} = ${f2(oppReal)} ÷ ${f2(adjReal)} ≈ <b>${f3(tanT)}</b><br><br>` +
+      `<b>sen θ = cateto oposto ÷ hipotenusa</b><br>sen ${gT} = ${f2(oppReal)} ÷ ${f2(hipReal)} ≈ <b>${f3(sinT)}</b><br><br>` +
+      `<b>cos θ = cateto adjacente ÷ hipotenusa</b><br>cos ${gT} = ${f2(adjReal)} ÷ ${f2(hipReal)} ≈ <b>${f3(cosT)}</b><br><br>` +
+      `<b>tg θ = cateto oposto ÷ cateto adjacente</b><br>tg ${gT} = ${f2(oppReal)} ÷ ${f2(adjReal)} ≈ <b>${f3(tanT)}</b><br><br>` +
       `<span style="color:#3ecf8e;">sen²θ + cos²θ = 1 (para qualquer θ)</span>`);
 
     updateShapeNameBanner(bigLabel);
     return group;
   }
 
+  // Ângulo como foi digitado: 40°, 30,5°, 179.999.640°
+  function gAng(v) { return Math.abs(v - Math.round(v)) < 1e-9 ? g0(v) : fx(v, 3, { enxuto: true, milhar: Math.abs(v) >= 10000 }) + '°'; }
+  // Leis dos senos/cossenos: lados (c, a, b) na ordem de buildTriangleFromSides → caixa do lado comprido demais
+  function marcarTrigTri(sufixo, built) {
+    const ids = ['trig' + sufixo + 'CSlider', 'trig' + sufixo + 'ASlider', 'trig' + sufixo + 'BSlider'];
+    ids.forEach((id, i) => erroFigura(id, !built.ok && i === built.lado ? 'Não existe triângulo: ' + built.reason : ''));
+  }
   // ---- Lei dos Senos ----
   function rebuildTrigSenos() {
     const st = state.trig.senos;
     const { a, b, c } = st;
     // buildTriangleFromSides(AB, BC, CA); map so BC=a (opposite A), CA=b (opposite B), AB=c (opposite C)
-    const built = buildTriangleFromSides(c, a, b);
+    const built = buildTriangleFromSides(c, a, b, ['c', 'a', 'b']);
+    marcarTrigTri('Sen', built);
     if (!built.ok) {
       lastPts = [];
       setTrigStats('Lei dos Senos', 'Lado a', f2(a), 'Lado b', f2(b), 'Lado c', f2(c), '—', '—',
-        '✗ Esses três lados não formam um triângulo — ' + built.reason);
+        `✗ Não existe triângulo com a = ${fe(a)}, b = ${fe(b)} e c = ${fe(c)}: ${built.reason}`);
       updateShapeNameBanner(null);
+      vertexMeshes = []; figureBodyMeshes = [];
       return new THREE.Group();
     }
     const pts = built.pts;
     lastPts = pts;
+    const k = escalaPara('trigTri', extensao(pts), LIM_ESCALA.trigTri, false);
     const [A, B, C] = pts;
 
     const angA = angleBetweenDeg(C, A, B);
@@ -2279,9 +2551,9 @@
       cx = (A2*(B.z-C.z) + B2*(C.z-A.z) + C2*(A.z-B.z)) / d2;
       cz = (A2*(C.x-B.x) + B2*(A.x-C.x) + C2*(B.x-A.x)) / d2;
       Rc = Math.hypot(A.x-cx, A.z-cz);
-      addSolidRing(group, cx, 0.02, cz, Rc, 0x3ecf8e, 64, 0.025);
+      addSolidRing(group, cx * k, 0.02, cz * k, Rc * k, 0x3ecf8e, 64, 0.025); // desenho × k
       const centerMark = sphereMesh(0.055, sharedStdMat(0x3ecf8e, { emissive: 0x0d3a1c, emissiveIntensity: 0.4 }));
-      centerMark.position.set(cx, 0.02, cz);
+      centerMark.position.set(cx * k, 0.02, cz * k);
       group.add(centerMark);
     }
 
@@ -2309,16 +2581,19 @@
   function rebuildTrigCossenos() {
     const st = state.trig.cossenos;
     const { a, b, c } = st;
-    const built = buildTriangleFromSides(c, a, b);
+    const built = buildTriangleFromSides(c, a, b, ['c', 'a', 'b']);
+    marcarTrigTri('Cos', built);
     if (!built.ok) {
       lastPts = [];
       setTrigStats('Lei dos Cossenos', 'Lado a', f2(a), 'Lado b', f2(b), 'Lado c', f2(c), '—', '—',
-        '✗ Esses três lados não formam um triângulo — ' + built.reason);
+        `✗ Não existe triângulo com a = ${fe(a)}, b = ${fe(b)} e c = ${fe(c)}: ${built.reason}`);
       updateShapeNameBanner(null);
+      vertexMeshes = []; figureBodyMeshes = [];
       return new THREE.Group();
     }
     const pts = built.pts;
     lastPts = pts;
+    escalaPara('trigTri', extensao(pts), LIM_ESCALA.trigTri, false);
     const [A, B, C] = pts;
 
     const angA = angleBetweenDeg(C, A, B);
@@ -2367,19 +2642,19 @@
     const M = Lab.MENOS;
     if (tNorm === 0 || tNorm === 90 || tNorm === 180 || tNorm === 270) {
       quadrant = 0; refDeg = tNorm <= 90 ? tNorm : tNorm <= 180 ? 180 - tNorm : tNorm <= 270 ? tNorm - 180 : 360 - tNorm;
-      reductionHTML = `θ = ${g0(tNorm)} está sobre um eixo (não pertence a nenhum quadrante).`;
+      reductionHTML = `θ = ${gAng(tNorm)} está sobre um eixo (não pertence a nenhum quadrante).`;
     } else if (tNorm < 90) {
       quadrant = 1; refDeg = tNorm;
-      reductionHTML = `θ já está no 1º quadrante — θ' = θ = ${g0(refDeg)}`;
+      reductionHTML = `θ já está no 1º quadrante — θ' = θ = ${gAng(refDeg)}`;
     } else if (tNorm < 180) {
       quadrant = 2; refDeg = 180 - tNorm;
-      reductionHTML = `2º quadrante: θ' = 180° ${M} θ = 180° ${M} ${g0(tNorm)} = <b>${g0(refDeg)}</b><br>sen θ = sen θ' &nbsp;·&nbsp; cos θ = ${M}cos θ' &nbsp;·&nbsp; tg θ = ${M}tg θ'`;
+      reductionHTML = `2º quadrante: θ' = 180° ${M} θ = 180° ${M} ${gAng(tNorm)} = <b>${gAng(refDeg)}</b><br>sen θ = sen θ' &nbsp;·&nbsp; cos θ = ${M}cos θ' &nbsp;·&nbsp; tg θ = ${M}tg θ'`;
     } else if (tNorm < 270) {
       quadrant = 3; refDeg = tNorm - 180;
-      reductionHTML = `3º quadrante: θ' = θ ${M} 180° = ${g0(tNorm)} ${M} 180° = <b>${g0(refDeg)}</b><br>sen θ = ${M}sen θ' &nbsp;·&nbsp; cos θ = ${M}cos θ' &nbsp;·&nbsp; tg θ = tg θ'`;
+      reductionHTML = `3º quadrante: θ' = θ ${M} 180° = ${gAng(tNorm)} ${M} 180° = <b>${gAng(refDeg)}</b><br>sen θ = ${M}sen θ' &nbsp;·&nbsp; cos θ = ${M}cos θ' &nbsp;·&nbsp; tg θ = tg θ'`;
     } else {
       quadrant = 4; refDeg = 360 - tNorm;
-      reductionHTML = `4º quadrante: θ' = 360° ${M} θ = 360° ${M} ${g0(tNorm)} = <b>${g0(refDeg)}</b><br>sen θ = ${M}sen θ' &nbsp;·&nbsp; cos θ = cos θ' &nbsp;·&nbsp; tg θ = ${M}tg θ'`;
+      reductionHTML = `4º quadrante: θ' = 360° ${M} θ = 360° ${M} ${gAng(tNorm)} = <b>${gAng(refDeg)}</b><br>sen θ = ${M}sen θ' &nbsp;·&nbsp; cos θ = cos θ' &nbsp;·&nbsp; tg θ = ${M}tg θ'`;
     }
     const refRad = refDeg * Math.PI / 180;
     const sinRef = Math.sin(refRad), cosRef = Math.cos(refRad);
@@ -2422,9 +2697,12 @@
     vertexMeshes.push(pHit);
 
     // arco de θ varrido no sentido positivo (anti-horário), mesmo acima de 180°
-    const arcInfo = makeArcSweep(O, 0, thetaRad, 0.7, 0xffc72c, 0.035);
+    // Fase 4b: θ pode ser qualquer número; o arco mostra o giro que sobra das voltas inteiras
+    // (400° → 40°; −30° → 30° no sentido horário), sem desenhar centenas de voltas.
+    const sobraDeg = thetaDeg % 360;
+    const arcInfo = makeArcSweep(O, 0, sobraDeg * Math.PI / 180, 0.7, 0xffc72c, 0.035);
     if (arcInfo.mesh) group.add(arcInfo.mesh);
-    const thetaLabel = makeTextSprite('θ = ' + g0(thetaDeg), { color: '#5a3d00', bg: '#ffc72c', fontSize: 34, scale: 0.46 });
+    const thetaLabel = makeTextSprite('θ = ' + gAng(thetaDeg), { color: '#5a3d00', bg: '#ffc72c', fontSize: 34, scale: 0.46 });
     thetaLabel.position.set(0.95*Math.cos(arcInfo.midAngle), 0.2, 0.95*Math.sin(arcInfo.midAngle));
     group.add(thetaLabel);
 
@@ -2452,7 +2730,7 @@
         const qMark = sphereMesh(0.06, sharedStdMat(0xffffff, { emissive: 0x555555, emissiveIntensity: 0.3 }));
         qMark.position.set(qx, 0.05, qz);
         group.add(qMark);
-        const lbl = makeTextSprite(`${g0(angDeg)}  sen ${sgnTxt(Math.sin(angRad))}  cos ${sgnTxt(Math.cos(angRad))}`,
+        const lbl = makeTextSprite(`${gAng(angDeg)}  sen ${sgnTxt(Math.sin(angRad))}  cos ${sgnTxt(Math.cos(angRad))}`,
           { color: '#0a1c3a', bg: 'rgba(255,255,255,0.92)', fontSize: 24, bold: false, scale: 0.3 });
         lbl.position.set(qx * 1.45, 0.1, qz * 1.45);
         group.add(lbl);
@@ -2482,8 +2760,15 @@
 
     const bigLabel = 'Círculo Trigonométrico — sen²θ + cos²θ = 1';
     const quadTxt = quadrant ? `θ no ${quadrant}º quadrante` : 'θ sobre um eixo';
+    if (thetaDeg < 0 || thetaDeg >= 360) {
+      const voltas = Math.floor(thetaDeg / 360);
+      const mesmo = `P fica no mesmo lugar que em ${gAng(Lab.arred(tNorm, 6))}`;
+      reductionHTML = (thetaDeg < 0
+        ? `θ = ${gAng(thetaDeg)} é negativo: o giro é no sentido horário. ${mesmo} (${gAng(thetaDeg)} + ${Lab.fmt(-voltas * 360, 0, { milhar: -voltas * 360 >= 10000 })}°).<br>`
+        : `θ = ${gAng(thetaDeg)} = ${Lab.fmt(voltas, 0)} × 360° + ${gAng(Lab.arred(tNorm, 6))}: ${mesmo}.<br>`) + reductionHTML;
+    }
     setTrigStats('Círculo Trigonométrico',
-      'Ângulo θ', g0(thetaDeg),
+      'Ângulo θ', gAng(thetaDeg),
       'cos θ (eixo horizontal)', f3(cosT),
       'sen θ (eixo vertical)', f3(sinT),
       'Raio', '1 (circunferência unitária)',
@@ -2524,6 +2809,7 @@
     labelGen++;
     floatGroup.remove(shapeGroup);
     disposeTree(shapeGroup);
+    semEscala(); // cada aba põe a escala da própria figura (escalaPara)
 
     if (state.mode === 'poligonos') shapeGroup = rebuildPoligonos();
     else if (state.mode === 'triangulos') shapeGroup = rebuildTriangulos();
@@ -2557,6 +2843,7 @@
     }
     if (m === 'area' && state.area.shapeType === 'circulo') return 'Use o controle do raio · ' + mover('o círculo') + vazio;
     if (m === 'triangulos' && !lastPts.length) return 'Ajuste os lados no painel até formar um triângulo (a soma de dois lados deve ser maior que o terceiro)';
+    if (m === 'poligonos' && state.n > POLY_CAP) return `Polígono de muitos lados: desenho ${POLY_CAP} lados (sem arrastar vértices) · digite ou deslize n no painel · ` + vazio;
     return 'Arraste um vértice: muda a forma · ' + mover('a figura') + vazio;
   }
   const hintMsg = document.getElementById('hintMsg');
@@ -2579,6 +2866,7 @@
   let circleView = false;     // círculo trigonométrico: vista 2D obrigatória
   let pendingViewReset = true; // na próxima reconstrução: vista padrão da aba (início e troca de aba)
   let view2DTouched = false;  // o professor arrastou ou aproximou a vista 2D
+  let view3DTouched = false;  // idem na vista 3D (Fase 4b: aí a câmera não recua sozinha)
   let fit2DKey = '';          // aba + opção do último enquadramento 2D
   let saved3D = null;         // última vista 3D desta aba (o "Ver em 3D" volta para ela)
   let camAnim = null;         // animação da câmera em curso (só durante a transição)
@@ -2781,6 +3069,7 @@
   }
   // Vista 3D inicial da aba (calculada na câmera em perspectiva; devolve posição e alvo).
   function pose3DDefault() {
+    view3DTouched = false;
     controls.target.set(0, FLOAT_HEIGHT, 0);
     perspCam.position.set(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y, CAMERA_DEFAULT.z);
     updateViewOffset();
@@ -2919,6 +3208,9 @@
     // vista 3D, Triângulos: a câmera se afasta para enquadrar o triângulo inteiro (lados até 10)
     if (state.mode !== 'triangulos') {
       if (triFitActive) { triFitActive = false; triFitKey = ''; fitCameraDistance(); controls.update(); }
+      // Fase 4b: a figura nova saiu da tela (número grande digitado)? a câmera recua até caber
+      // (só se o professor não mexeu na câmera: aproximar de propósito e depois mudar um valor não desfaz o zoom)
+      else if (!dragMode && !view3DTouched && afastarSeNaoCabe(perspCam.position.distanceTo(controls.target))) controls.update();
       return;
     }
     if (!triFitWanted()) return; // arrastando vértices ou sem triângulo: câmera parada
@@ -2999,7 +3291,8 @@
     if (!lastPts.length) return;
     // cada vértice com uma folga de 1,2 em volta (rótulos, arcos e prolongamentos)
     const around = [];
-    lastPts.forEach(p => { for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; around.push({ x: p.x + 1.2 * Math.cos(a), z: p.z + 1.2 * Math.sin(a) }); } });
+    const e = escalaFig.triangulos || 1; // lastPts nas medidas reais; o desenho está × e
+    lastPts.forEach(p => { for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; around.push({ x: p.x * e + 1.2 * Math.cos(a), z: p.z * e + 1.2 * Math.sin(a) }); } });
     fitDistanceToPoints(figureWorldPoints(around, 0.4), base);
   }
 
@@ -3031,6 +3324,29 @@
     if (dir.lengthSq() < 1e-9) dir.set(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y - FLOAT_HEIGHT, CAMERA_DEFAULT.z);
     dir.setLength(Math.min(controls.maxDistance, want));
     perspCam.position.copy(controls.target).add(dir);
+    // Fase 4b: figura maior que a vista padrão (números digitados, planificação larga): afasta até caber
+    afastarSeNaoCabe(want);
+  }
+  // Caixa da figura inteira (malhas e rótulos) no mundo: 8 cantos.
+  const _fb = new THREE.Box3();
+  function pontosDaFigura() {
+    scene.updateMatrixWorld();
+    _fb.setFromObject(shapeGroup);
+    if (_fb.isEmpty()) return null;
+    const out = [];
+    for (const x of [_fb.min.x, _fb.max.x]) for (const y of [_fb.min.y, _fb.max.y]) for (const z of [_fb.min.z, _fb.max.z]) out.push(new THREE.Vector3(x, y, z));
+    return out;
+  }
+  // Na vista 3D: se algum canto da figura sai da TELA, a câmera recua (mesma direção) até a figura
+  // caber na área livre. Figura que já cabe não mexe na câmera (nada muda para os valores de sempre).
+  function afastarSeNaoCabe(minDist) {
+    const pts = pontosDaFigura();
+    if (!pts) return false;
+    perspCam.lookAt(controls.target); perspCam.updateMatrixWorld();
+    const fora = pts.some(p => { _fitV.copy(p).project(perspCam); return Math.abs(_fitV.x) > 1 || Math.abs(_fitV.y) > 1 || !(Math.abs(_fitV.z) < 1); });
+    if (!fora) return false;
+    fitDistanceToPoints(pts, minDist);
+    return true;
   }
 
   // Desloca o centro da imagem (perspectiva) para o meio da área que os painéis laterais deixam livre.
@@ -3255,25 +3571,42 @@
     clearTimeout(warnTimers[id]);
     warnTimers[id] = setTimeout(() => el.classList.add('hidden'), 4500);
   }
-  // Ajusta o outro controle de um par (ex.: base menor < base maior) e mostra o aviso.
-  function setSliderSilently(id, value) {
+  // ---------------- Fase 4b: valor real de cada controle ----------------
+  // Cada deslizante tem uma caixa onde se digita QUALQUER número (makeSliderTypeable). O estado guarda
+  // o valor real; o deslizante (que o navegador corta no min/max) mostra o valor mais próximo dentro do
+  // intervalo dele e fica encostado na ponta. Arrastar o deslizante volta a valer o valor dele.
+  // CAMPOS[id] = { tipo, get() → valor real no estado, mostra(v) → texto do rótulo, val (rótulo) }.
+  // tipos: medida, raio, lados, angParalelogramo, angAgudo, angLivre, deslocamento (ver validarValor),
+  // giro (qualquer ângulo, reduzido a 0°–360°) e limitado (câmera/posição: fica no intervalo do deslizante).
+  function campo(id, def) { CAMPOS[id] = def; }
+  // O valor que chegou num evento 'input': o real (caixa, arrasto, modo aula) ou o do deslizante.
+  function valorDe(slider) { return slider.__real !== undefined ? slider.__real : parseFloat(slider.value); }
+  // Muda um controle pelo mesmo caminho do professor (evento 'input'), com o valor real.
+  function definirValor(id, v) {
     const sl = document.getElementById(id);
-    if (!sl) return value;
-    sl.value = value;
-    const v = parseFloat(sl.value);
-    const row = sl.closest('.row');
-    const badge = row && row.querySelector('.val');
-    if (badge) badge.textContent = f1(v);
+    if (!sl) return;
+    sl.__real = v;
+    sl.value = v;
+    try { sl.dispatchEvent(new Event('input')); } finally { sl.__real = undefined; }
+  }
+  // O estado mudou por fora (arrasto de vértice, trava de par): deslizante, rótulo e caixa acompanham.
+  function sincronizarCampo(id) {
+    const c = CAMPOS[id], sl = document.getElementById(id);
+    if (!c || !sl) return;
+    const v = c.get();
+    sl.value = v;
+    if (c.val && c.mostra) c.val.textContent = c.mostra(v);
+    if (CAIXAS[id]) CAIXAS[id].erroCampo = '';
     sl.dispatchEvent(new Event('lab:sync'));
-    return v;
   }
 
   // ---------------- Wire up: Polígonos ----------------
   const nSlider = document.getElementById('nSlider');
   const nVal = document.getElementById('nVal');
+  campo('nSlider', { tipo: 'lados', get: () => state.n, mostra: (v) => Lab.fmt(v, 0), val: nVal });
   nSlider.addEventListener('input', () => {
-    state.n = parseInt(nSlider.value, 10);
-    nVal.textContent = state.n;
+    state.n = Math.round(valorDe(nSlider));
+    nVal.textContent = Lab.fmt(state.n, 0);
     overridePts.poligonos = null;
     requestRebuild();
   });
@@ -3282,8 +3615,9 @@
   function wireTriSlider(sliderId, valId, key) {
     const slider = document.getElementById(sliderId);
     const val = document.getElementById(valId);
+    campo(sliderId, { tipo: 'medida', get: () => state.tri[key], mostra: f1, val });
     slider.addEventListener('input', () => {
-      state.tri[key] = parseFloat(slider.value);
+      state.tri[key] = valorDe(slider);
       val.textContent = f1(state.tri[key]);
       overridePts.triangulos = null;
       requestRebuild();
@@ -3295,20 +3629,21 @@
 
   // ---------------- Pares travados: o "menor" nunca passa do "maior" ----------------
   // pairs: [idMenor, idMaior, objeto de estado, chaveMenor, chaveMaior, folga mínima, aviso, id do aviso, pode igualar?]
+  // Fase 4b: sem o teto do deslizante — o outro valor acompanha o valor real (folga de 0,1, ou 10%
+  // da medida quando ela é menor que 1). Diminuir o "maior" abaixo do "menor" baixa o menor.
   function lockPair(target, kSmall, kBig, idSmall, idBig, warnId, msg, allowEqual, onFix) {
-    const gap = allowEqual ? 0 : 0.1;
     return function (changedKey) {
-      if (target[kSmall] <= target[kBig] - gap + 1e-9) return;
+      const ref = changedKey === kSmall ? target[kSmall] : target[kBig];
+      const gap = allowEqual ? 0 : Math.min(0.1, Math.abs(ref) * 0.1);
+      if (target[kSmall] <= target[kBig] - gap + 1e-9 * Math.max(1, Math.abs(ref))) return;
+      const arr = (x) => Lab.arred(x, 6);
       if (changedKey === kSmall) {
-        const minBig = parseFloat(document.getElementById(idBig).max);
-        const want = Math.round((target[kSmall] + gap) * 10) / 10;
-        if (want <= minBig + 1e-9) target[kBig] = setSliderSilently(idBig, want);
-        else target[kSmall] = setSliderSilently(idSmall, Math.round((target[kBig] - gap) * 10) / 10);
+        target[kBig] = arr(target[kSmall] + gap);
+        sincronizarCampo(idBig);
       } else {
-        const want = Math.round((target[kBig] - gap) * 10) / 10;
-        const minSmall = parseFloat(document.getElementById(idSmall).min);
-        if (want >= minSmall - 1e-9) target[kSmall] = setSliderSilently(idSmall, want);
-        else target[kBig] = setSliderSilently(idBig, Math.round((target[kSmall] + gap) * 10) / 10);
+        const want = arr(target[kBig] - gap);
+        target[kSmall] = want > 0 ? want : arr(target[kBig] / 2);
+        sincronizarCampo(idSmall);
       }
       if (onFix) onFix();
       showParamWarn(warnId, msg);
@@ -3333,13 +3668,14 @@
 
   const fixQuadTrap = lockPair(state.quad, 'trapb', 'trapB', 'trapbSlider', 'trapBSlider', 'trapWarn', 'A base menor precisa ser menor que a base maior — ajustei o outro valor.', false);
   const fixQuadLos = lockPair(state.quad, 'losd', 'losD', 'losdSlider', 'losDSlider', 'losWarn', 'A diagonal menor não pode passar da diagonal maior — ajustei o outro valor.', true);
-  function wireQuadSlider(sliderId, valId, key, decimals, suffix, fix) {
+  function wireQuadSlider(sliderId, valId, key, decimals, suffix, fix, tipo) {
     const slider = document.getElementById(sliderId);
     const val = document.getElementById(valId);
+    campo(sliderId, { tipo: tipo || 'medida', get: () => state.quad[key], mostra: (v) => fx(v, decimals) + (suffix || ''), val });
     slider.addEventListener('input', () => {
-      state.quad[key] = parseFloat(slider.value);
+      state.quad[key] = valorDe(slider);
       if (fix) fix(key);
-      val.textContent = Lab.fmt(state.quad[key], decimals) + (suffix || '');
+      val.textContent = fx(state.quad[key], decimals) + (suffix || "");
       overridePts.quadrilateros = null;
       requestRebuild();
     });
@@ -3351,11 +3687,11 @@
   wireQuadSlider('losdSlider', 'losdVal', 'losd', 1, '', fixQuadLos);
   wireQuadSlider('paraBaseSlider', 'paraBaseVal', 'paraBase', 1);
   wireQuadSlider('paraLadoSlider', 'paraLadoVal', 'paraLado', 1);
-  wireQuadSlider('paraAnguloSlider', 'paraAnguloVal', 'paraAngulo', 0, '°');
+  wireQuadSlider('paraAnguloSlider', 'paraAnguloVal', 'paraAngulo', 0, '°', null, 'angParalelogramo');
   wireQuadSlider('trapBSlider', 'trapBVal', 'trapB', 1, '', fixQuadTrap);
   wireQuadSlider('trapbSlider', 'trapbVal', 'trapb', 1, '', fixQuadTrap);
   wireQuadSlider('trapHSlider', 'trapHVal', 'trapH', 1);
-  wireQuadSlider('trapOffSlider', 'trapOffVal', 'trapOffset', 2);
+  wireQuadSlider('trapOffSlider', 'trapOffVal', 'trapOffset', 2, '', null, 'deslocamento');
 
   document.querySelectorAll('.trap-type-btn').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -3385,13 +3721,14 @@
 
   const fixAreaTrap = lockPair(state.area.quad, 'trapb', 'trapB', 'areaTrapbSlider', 'areaTrapBSlider', 'areaTrapWarn', 'A base menor precisa ser menor que a base maior — ajustei o outro valor.', false);
   const fixAreaLos = lockPair(state.area.quad, 'losd', 'losD', 'areaLosdSlider', 'areaLosDSlider', 'areaLosWarn', 'A diagonal menor não pode passar da diagonal maior — ajustei o outro valor.', true);
-  function wireAreaSlider(sliderId, valId, target, key, decimals, suffix, fix) {
+  function wireAreaSlider(sliderId, valId, target, key, decimals, suffix, fix, tipo) {
     const slider = document.getElementById(sliderId);
     const val = document.getElementById(valId);
+    campo(sliderId, { tipo: tipo || 'medida', get: () => target[key], mostra: (v) => fx(v, decimals) + (suffix || ''), val });
     slider.addEventListener('input', () => {
-      target[key] = parseFloat(slider.value);
+      target[key] = tipo === 'lados' ? Math.round(valorDe(slider)) : valorDe(slider);
       if (fix) fix(key);
-      val.textContent = Lab.fmt(target[key], decimals) + (suffix || '');
+      val.textContent = fx(target[key], decimals) + (suffix || "");
       overridePts.area = null;
       requestRebuild();
     });
@@ -3406,13 +3743,13 @@
   wireAreaSlider('areaLosdSlider', 'areaLosdVal', state.area.quad, 'losd', 1, '', fixAreaLos);
   wireAreaSlider('areaParaBaseSlider', 'areaParaBaseVal', state.area.quad, 'paraBase', 1);
   wireAreaSlider('areaParaLadoSlider', 'areaParaLadoVal', state.area.quad, 'paraLado', 1);
-  wireAreaSlider('areaParaAnguloSlider', 'areaParaAnguloVal', state.area.quad, 'paraAngulo', 0, '°');
+  wireAreaSlider('areaParaAnguloSlider', 'areaParaAnguloVal', state.area.quad, 'paraAngulo', 0, '°', null, 'angParalelogramo');
   wireAreaSlider('areaTrapBSlider', 'areaTrapBVal', state.area.quad, 'trapB', 1, '', fixAreaTrap);
   wireAreaSlider('areaTrapbSlider', 'areaTrapbVal', state.area.quad, 'trapb', 1, '', fixAreaTrap);
   wireAreaSlider('areaTrapHSlider', 'areaTrapHVal', state.area.quad, 'trapH', 1);
-  wireAreaSlider('areaPolyNSlider', 'areaPolyNVal', state.area.poligono, 'n', 0);
-  wireAreaSlider('areaPolyRSlider', 'areaPolyRVal', state.area.poligono, 'raio', 1);
-  wireAreaSlider('areaCirculoRaioSlider', 'areaCirculoRaioVal', state.area.circulo, 'raio', 1);
+  wireAreaSlider('areaPolyNSlider', 'areaPolyNVal', state.area.poligono, 'n', 0, '', null, 'lados');
+  wireAreaSlider('areaPolyRSlider', 'areaPolyRVal', state.area.poligono, 'raio', 1, '', null, 'raio');
+  wireAreaSlider('areaCirculoRaioSlider', 'areaCirculoRaioVal', state.area.circulo, 'raio', 1, '', null, 'raio');
 
   // ---------------- Wire up: Volume ----------------
   const VOL_PARAM_GROUPS = { cubo:'Cubo', paralelepipedo:'Paralelepipedo', prisma:'Prisma', piramide:'Piramide', cilindro:'Cilindro', cone:'Cone', esfera:'Esfera', troncoCone:'TroncoCone', troncoPiramide:'TroncoPiramide' };
@@ -3451,13 +3788,15 @@
   function wireVolSlider(sliderId, valId, type, key, decimals) {
     const slider = document.getElementById(sliderId);
     const val = document.getElementById(valId);
+    campo(sliderId, { tipo: /^r/.test(key) ? 'raio' : 'medida', val, mostra: (v) => fx(v, decimals),
+      get: () => { const inst = getSelectedVolumeInstance(); return inst && inst.type === type ? inst.params[key] : parseFloat(slider.value); } });
     slider.addEventListener('input', () => {
       const inst = getSelectedVolumeInstance();
       if (inst.type !== type) return; // stale event from a hidden panel; ignore
-      inst.params[key] = parseFloat(slider.value);
+      inst.params[key] = valorDe(slider);
       const L = volLocks[type];
       if (L && (key === L.small || key === L.big)) lockPair(inst.params, L.small, L.big, L.idSmall, L.idBig, L.warn, L.msg, false)(key);
-      val.textContent = Lab.fmt(inst.params[key], decimals);
+      val.textContent = fx(inst.params[key], decimals);
       inst.override = null;
       requestRebuild();
     });
@@ -3512,8 +3851,9 @@
   function wirePitSlider(sliderId, valId, key) {
     const slider = document.getElementById(sliderId);
     const val = document.getElementById(valId);
+    campo(sliderId, { tipo: 'medida', get: () => state.pitagoras[key], mostra: f1, val });
     slider.addEventListener('input', () => {
-      state.pitagoras[key] = parseFloat(slider.value);
+      state.pitagoras[key] = valorDe(slider);
       val.textContent = f1(state.pitagoras[key]);
       requestRebuild();
     });
@@ -3528,8 +3868,9 @@
   function wireRelSlider(sliderId, valId, key) {
     const slider = document.getElementById(sliderId);
     const val = document.getElementById(valId);
+    campo(sliderId, { tipo: 'medida', get: () => state.relacoes[key], mostra: f1, val });
     slider.addEventListener('input', () => {
-      state.relacoes[key] = parseFloat(slider.value);
+      state.relacoes[key] = valorDe(slider);
       val.textContent = f1(state.relacoes[key]);
       requestRebuild();
     });
@@ -3565,16 +3906,17 @@
     });
   });
 
-  function wireTrigSlider(sliderId, valId, target, key, decimals, suffix) {
+  function wireTrigSlider(sliderId, valId, target, key, decimals, suffix, tipo) {
     const slider = document.getElementById(sliderId);
     const val = document.getElementById(valId);
+    campo(sliderId, { tipo: tipo || 'medida', get: () => target[key], mostra: (v) => fx(v, decimals) + (suffix || ''), val });
     slider.addEventListener('input', () => {
-      target[key] = parseFloat(slider.value);
-      val.textContent = Lab.fmt(target[key], decimals) + (suffix || '');
+      target[key] = valorDe(slider);
+      val.textContent = fx(target[key], decimals) + (suffix || '');
       requestRebuild();
     });
   }
-  wireTrigSlider('trigThetaSlider', 'trigThetaVal', state.trig.razoes, 'theta', 0, '°');
+  wireTrigSlider('trigThetaSlider', 'trigThetaVal', state.trig.razoes, 'theta', 0, '°', 'angAgudo');
   wireTrigSlider('trigHipSlider', 'trigHipVal', state.trig.razoes, 'hip', 1);
   wireTrigSlider('trigSenASlider', 'trigSenAVal', state.trig.senos, 'a', 1);
   wireTrigSlider('trigSenBSlider', 'trigSenBVal', state.trig.senos, 'b', 1);
@@ -3582,7 +3924,7 @@
   wireTrigSlider('trigCosASlider', 'trigCosAVal', state.trig.cossenos, 'a', 1);
   wireTrigSlider('trigCosBSlider', 'trigCosBVal', state.trig.cossenos, 'b', 1);
   wireTrigSlider('trigCosCSlider', 'trigCosCVal', state.trig.cossenos, 'c', 1);
-  wireTrigSlider('trigCircThetaSlider', 'trigCircThetaVal', state.trig.circulo, 'theta', 0, '°');
+  wireTrigSlider('trigCircThetaSlider', 'trigCircThetaVal', state.trig.circulo, 'theta', 0, '°', 'angLivre');
   document.getElementById('toggleTrigQuadProj').addEventListener('change', (e) => { state.trig.circulo.showQuadProj = e.target.checked; requestRebuild(); });
   document.getElementById('toggleTrigSinSign').addEventListener('change', (e) => { state.trig.circulo.showSinSign = e.target.checked; requestRebuild(); });
   document.getElementById('toggleTrigCosSign').addEventListener('change', (e) => { state.trig.circulo.showCosSign = e.target.checked; requestRebuild(); });
@@ -3615,6 +3957,7 @@
   // ---------------- Wire up: shared transforms ----------------
   // No Volume, rotação/inclinação/escala mexem direto no grupo do sólido (sem reconstruir a cena).
   const rotSlider = document.getElementById('rotSlider');
+  campo('rotSlider', { tipo: 'giro', get: () => parseFloat(rotSlider.value) }); // girar 400° = girar 40°
   const rotVal = document.getElementById('rotVal');
   function selectedVolGroup() {
     const inst = getSelectedVolumeInstance();
@@ -3844,10 +4187,42 @@
     // otherwise: let OrbitControls handle it (camera orbit)
   }, true);
 
-  function setSliderFromDrag(id, value) {
-    const slider = document.getElementById(id);
-    slider.value = value;
-    slider.dispatchEvent(new Event('input'));
+  // Arrasto de ponto que É um controle (catetos, θ do círculo): o valor real vai pelo mesmo caminho da caixa.
+  function setSliderFromDrag(id, value) { definirValor(id, value); }
+  // Posição no desenho → medida real, no passo 0,1 do deslizante (÷ escala: com 1 : 5, passo 0,5).
+  function valorDoArrasto(local) {
+    const k = escalaAtual, passo = 0.1 / k;
+    const v = THREE.MathUtils.clamp(local, 0.1, 10) / k;
+    return Lab.arred(Math.max(passo, Math.round(v / passo) * passo), 8);
+  }
+  // Fase 4b (achado do navegador): arrastar vértice atualiza as caixas e os deslizantes dos lados.
+  // Triângulo: AB, BC, CA medidos. Quadriláteros (aba e Área): as medidas do tipo escolhido lidas na
+  // figura arrastada (lado, base e altura, diagonais, ângulo, bases e altura). Digitar ou deslizar
+  // depois volta à figura do tipo escolhido com essas medidas. Arredondado a 2 casas, como o painel.
+  function sincronizarDoArrasto(pts) {
+    const r2 = (x) => Lab.arred(x, 2);
+    const d = (i, j) => r2(dist(pts[i], pts[j]));
+    const pares = [];
+    const lados3 = (alvo, ids) => { alvo.ab = d(0, 1); alvo.bc = d(1, 2); alvo.ca = d(2, 0); pares.push(...ids); };
+    const quad = (q, tipo, pre) => {
+      const id = (s) => pre ? 'area' + s.charAt(0).toUpperCase() + s.slice(1) : s;
+      if (pts.length !== 4 || !polygonAngles(pts).simple) return;
+      const altura = r2(dist(pts[3], footOfPerpendicular(pts[3], pts[0], pts[1])));
+      if (tipo === 'quadrado') { q.lado = d(0, 1); pares.push(id('quadLadoSlider')); }
+      else if (tipo === 'retangulo') { q.retBase = d(0, 1); q.retAltura = d(1, 2); pares.push(id('retBaseSlider'), id('retAlturaSlider')); }
+      else if (tipo === 'losango') { const D1 = d(0, 2), D2 = d(1, 3); q.losD = Math.max(D1, D2); q.losd = Math.min(D1, D2); pares.push(id('losDSlider'), id('losdSlider')); }
+      else if (tipo === 'paralelogramo') {
+        q.paraBase = d(0, 1); q.paraLado = d(3, 0); q.paraAngulo = Lab.arred(angleBetweenDeg(pts[3], pts[0], pts[1]), 1);
+        pares.push(id('paraBaseSlider'), id('paraLadoSlider'), id('paraAnguloSlider'));
+      } else if (tipo === 'trapezio') { q.trapB = d(0, 1); q.trapb = d(2, 3); q.trapH = altura; pares.push(id('trapBSlider'), id('trapbSlider'), id('trapHSlider')); }
+    };
+    if (state.mode === 'triangulos' && pts.length === 3) lados3(state.tri, TRI_IDS);
+    else if (state.mode === 'quadrilateros') quad(state.quad, state.quad.type, false);
+    else if (state.mode === 'area') {
+      if (state.area.shapeType === 'triangulo' && pts.length === 3) lados3(state.area.tri, ['areaTriAbSlider', 'areaTriBcSlider', 'areaTriCaSlider']);
+      else quad(state.area.quad, state.area.shapeType, true);
+    }
+    pares.forEach(sincronizarCampo);
   }
 
   let hoverPending = null;
@@ -3878,25 +4253,28 @@
         const grp = volumeInstanceGroups[inst.id];
         if (!grp) return;
         const local = grp.tiltGroup.worldToLocal(dragHitPoint.clone());
+        // a deformação fica guardada nas medidas reais (o desenho está × escalaVol)
+        const K = escalaVol, loc = { x: local.x / K, y: local.y / K, z: local.z / K };
         if (inst.type === 'cone') {
-          inst.override = [{ x: local.x, y: local.y, z: local.z }];
+          inst.override = [loc];
         } else {
           const def = polyhedronDef(inst.type, inst.params);
           if (def) {
             const arr = ensureVolumeOverride(inst, def.vertices);
-            if (dragVertexIndex >= 0 && dragVertexIndex < arr.length) arr[dragVertexIndex] = { x: local.x, y: local.y, z: local.z };
+            if (dragVertexIndex >= 0 && dragVertexIndex < arr.length) arr[dragVertexIndex] = loc;
           }
         }
         requestRebuild();
       } else if (state.mode === 'pitagoras') {
         // B desliza no eixo x (cateto c), C no eixo z (cateto b); A (ângulo reto) não se arrasta.
+        // Fase 4b: o valor vai para o estado e para a caixa (valor real = posição no desenho ÷ escala).
         const local = shapeGroup.worldToLocal(dragHitPoint.clone());
-        if (dragVertexIndex === 1) setSliderFromDrag('pitCSlider', THREE.MathUtils.clamp(local.x, 0.5, 10));
-        else if (dragVertexIndex === 2) setSliderFromDrag('pitBSlider', THREE.MathUtils.clamp(local.z, 0.5, 10));
+        if (dragVertexIndex === 1) setSliderFromDrag('pitCSlider', valorDoArrasto(local.x));
+        else if (dragVertexIndex === 2) setSliderFromDrag('pitBSlider', valorDoArrasto(local.z));
       } else if (state.mode === 'relacoes') {
         const local = shapeGroup.worldToLocal(dragHitPoint.clone());
-        if (dragVertexIndex === 1) setSliderFromDrag('relCSlider', THREE.MathUtils.clamp(local.x, 0.5, 10));
-        else if (dragVertexIndex === 2) setSliderFromDrag('relBSlider', THREE.MathUtils.clamp(local.z, 0.5, 10));
+        if (dragVertexIndex === 1) setSliderFromDrag('relCSlider', valorDoArrasto(local.x));
+        else if (dragVertexIndex === 2) setSliderFromDrag('relBSlider', valorDoArrasto(local.z));
       } else if (state.mode === 'trigonometria' && state.trig.mode === 'circulo') {
         // worldToLocal já desfaz o espelhamento do grupo: local.z é o eixo do seno
         const local = shapeGroup.worldToLocal(dragHitPoint.clone());
@@ -3906,7 +4284,9 @@
       } else {
         const local = shapeGroup.worldToLocal(dragHitPoint.clone());
         const arr = ensureOverrideArray();
-        if (dragVertexIndex >= 0 && dragVertexIndex < arr.length) arr[dragVertexIndex] = { x: local.x, z: local.z };
+        const k = escalaAtual; // vértices guardados nas medidas reais
+        if (dragVertexIndex >= 0 && dragVertexIndex < arr.length) arr[dragVertexIndex] = { x: local.x / k, z: local.z / k };
+        sincronizarDoArrasto(arr);
         requestRebuild();
       }
     } else if (dragMode === 'figure') {
@@ -3973,7 +4353,7 @@
   window.addEventListener('orientationchange', () => { queueResize(); queueLayoutSync(true); });
 
   controls.addEventListener('change', () => { requestRender(); hitRadiiDirty = true; });
-  controls.addEventListener('start', () => { if (view2D) view2DTouched = true; });
+  controls.addEventListener('start', () => { if (view2D) view2DTouched = true; else view3DTouched = true; });
   let hitRadiiDirty = false;
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { clock.getDelta(); requestRender(); } });
 
@@ -4020,13 +4400,23 @@
   }
 
   // ---------------- Valor de cada controle deslizante pode ser digitado (vírgula ou ponto) ----------------
+  // Fase 4b: a caixa aceita QUALQUER número (negativo, decimal, vírgula ou ponto, "−" ou "-", 1.000.000)
+  // e NÃO corta no min/max do deslizante: o valor real vai para o estado (definirValor) e a figura
+  // reenquadra. Número que não vale para a figura: a caixa fica marcada (borda tracejada, ⚠ e texto
+  // logo abaixo, com o porquê) e a figura continua a última válida. Controles de câmera/posição
+  // (tipo 'limitado') continuam no intervalo do deslizante, com um aviso de qual valor foi usado.
+  function textoCaixa(v, casas) {
+    let c = casas;
+    while (c < 6 && Math.abs(Lab.arred(v, c) - v) > 1e-9 * Math.max(1, Math.abs(v))) c++;
+    return Lab.fmt(v, c, { milhar: false }); // sem ponto de milhar: o texto relido dá o mesmo número
+  }
   function makeSliderTypeable(slider) {
     if (slider.dataset.typeableAdded) return;
     slider.dataset.typeableAdded = '1';
     const row = slider.closest('.row');
     const label = row ? row.querySelector('.row-label') : null;
     const span = label ? label.querySelector('.val') : null;
-    const labelText = label ? (label.childNodes[0] && label.childNodes[0].textContent || label.textContent).trim() : 'Valor';
+    const labelText = label ? (label.childNodes[0] && label.childNodes[0].textContent || label.textContent).trim() : (slider.getAttribute('aria-label') || 'Valor');
     const step = parseFloat(slider.step) || 1;
     const decimals = step >= 1 ? 0 : (String(slider.step).split('.')[1] || '').length;
 
@@ -4035,8 +4425,16 @@
     input.inputMode = 'decimal';
     input.autocomplete = 'off';
     input.className = 'slider-typein';
-    input.setAttribute('aria-label', labelText + ' (digite o valor)');
-    const show = () => { input.value = Lab.fmt(parseFloat(slider.value), decimals); };
+    input.setAttribute('aria-label', labelText + ' (digite qualquer valor)');
+    const aviso = document.createElement('div');
+    aviso.classList.add('typein-aviso', 'hidden');
+    aviso.id = slider.id + 'Aviso';
+    aviso.setAttribute('role', 'status');
+    input.setAttribute('aria-describedby', aviso.id);
+    const caixa = { input, aviso, erroCampo: '', erroFigura: '', info: '', nome: labelText };
+    CAIXAS[slider.id] = caixa;
+    const real = () => { const c = CAMPOS[slider.id]; const v = c ? c.get() : NaN; return isFinite(v) ? v : parseFloat(slider.value); };
+    const show = () => { input.value = textoCaixa(real(), decimals); };
     show();
     slider.setAttribute('aria-label', labelText);
 
@@ -4049,19 +4447,41 @@
     } else {
       slider.insertAdjacentElement('afterend', input);
     }
+    if (row) row.appendChild(aviso);
+    else slider.insertAdjacentElement('afterend', aviso);
 
-    slider.addEventListener('input', () => { if (document.activeElement !== input) show(); });
-    slider.addEventListener('lab:sync', () => { if (document.activeElement !== input) show(); });
+    // o estado mudou (deslizante, caixa, arrasto, modo aula): a caixa mostra o valor real e perde a marca
+    const atualizar = () => {
+      caixa.erroCampo = '';
+      if (slider.__real === undefined) caixa.info = '';
+      if (document.activeElement !== input) show();
+      pintarCaixa(slider.id);
+    };
+    slider.addEventListener('input', atualizar);
+    slider.addEventListener('lab:sync', atualizar);
 
     function applyFromInput() {
-      const txt = String(input.value).trim().replace(/\s/g, '').replace(Lab.MENOS, '-').replace(',', '.');
-      let v = parseFloat(txt);
-      if (isNaN(v)) { show(); return; }
-      const min = parseFloat(slider.min), max = parseFloat(slider.max);
-      v = Math.min(max, Math.max(min, v));
-      slider.value = v;
-      slider.dispatchEvent(new Event('input'));
+      const c = CAMPOS[slider.id] || { tipo: 'limitado' };
+      const bruto = String(input.value).trim();
+      if (!bruto) { caixa.erroCampo = ''; show(); pintarCaixa(slider.id); return; }
+      const v = lerNumero(bruto);
+      if (isNaN(v)) { caixa.erroCampo = 'Digite um número (por exemplo 2,5 ou −3).'; pintarCaixa(slider.id); return; }
+      let w = v, info = '';
+      if (c.tipo === 'limitado') {
+        const min = parseFloat(slider.min), max = parseFloat(slider.max);
+        w = Math.min(max, Math.max(min, v));
+        if (w !== v) info = `${labelText} vai de ${fe(min)} a ${fe(max)} (controle da vista): usei ${fe(w)}.`;
+      } else if (c.tipo === 'giro') {
+        w = Lab.arred(((v % 360) + 360) % 360, 6);
+        if (w !== v) info = `Girar ${fe(v)}° deixa a figura na mesma posição que girar ${fe(w)}°.`;
+      } else {
+        const erro = validarValor(c.tipo, v, labelText);
+        if (erro) { caixa.erroCampo = erro; pintarCaixa(slider.id); return; }
+      }
+      definirValor(slider.id, w);
+      caixa.info = info;
       show();
+      pintarCaixa(slider.id);
     }
     input.addEventListener('change', applyFromInput);
     input.addEventListener('keydown', (e) => {

@@ -56,7 +56,7 @@ body.modo-aula #controls, body.modo-aula #stats { z-index: 7; }
   background: rgba(10,28,58,0.96); color: #fdf9f1;
   border: 2px solid rgba(255,199,44,0.55); border-radius: 16px;
   padding: 0.45em 0.8em 0.5em;
-  font-size: calc(clamp(12px, 2vh, 16px) * var(--aula-escala)); line-height: 1.28;
+  font-size: calc(clamp(12px, 2vh, 16px) * var(--aula-escala) * var(--aula-ajuste, 1)); line-height: 1.28;
   box-shadow: 0 8px 24px rgba(0,0,0,0.35);
 }
 .aula-cartao-topo { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; flex-wrap: wrap; font-size: 0.62em; margin-bottom: 0.25em; }
@@ -154,7 +154,7 @@ body.modo-aula #controls, body.modo-aula #stats { z-index: 7; }
   body.modo-aula .topbar .brand h1 { font-size: 17px; } /* no celular o título não cresce (cabe numa linha com o 🎓) */
   .aula-entrar { min-height: 36px; padding: 5px 10px; }
   .aula-entrar-txt { display: none; }
-  .aula-cartao { left: 6px; right: 6px; font-size: calc(13px * var(--aula-escala)); padding: 0.35em 0.6em 0.4em; }
+  .aula-cartao { left: 6px; right: 6px; font-size: calc(13px * var(--aula-escala) * var(--aula-ajuste, 1)); padding: 0.35em 0.6em 0.4em; }
   .aula-cartao-corpo { grid-template-columns: 1fr; }
   .aula-barra { font-size: 13px; gap: 6px; padding-left: 6px; padding-right: 6px; }
   .aula-contador { font-size: 12px; line-height: 1.15; }

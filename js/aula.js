@@ -240,6 +240,13 @@
     const fsMudou = () => { if (ui.telaCheia) rotular(ui.telaCheia, emTelaCheia() ? 'Sair da tela cheia (tecla F)' : 'Tela cheia (tecla F)'); };
     doc.addEventListener('fullscreenchange', fsMudou);
     doc.addEventListener('webkitfullscreenchange', fsMudou);
+    // ao girar o celular, mudar a janela ou entrar em tela cheia, o cartão volta a caber
+    let tCaber = null;
+    if (typeof window.addEventListener === 'function') window.addEventListener('resize', () => {
+      if (!ativo) return;
+      if (tCaber) clearTimeout(tCaber);
+      tCaber = setTimeout(() => { tCaber = null; caberCartao(); }, 150);
+    });
   }
 
   function alternarMenu(m, b) {
@@ -349,7 +356,24 @@
       ? '<p class="aula-resp"><b>Resposta:</b> ' + (alts.length && q.correta !== undefined ? letra(q.correta) + ') ' : '') + (q.resposta || '') + '</p>' +
         (q.porque ? '<p class="aula-porque"><b>Por quê:</b> ' + q.porque + '</p>' : '')
       : '';
+    caberCartao();
     pedirRender();
+  }
+
+  // Cartão sem rolagem: com alternativas longas, a letra diminui em passos de 5% até tudo caber
+  // (mínimo 70% na TV/notebook; no celular, 80%, e o que sobrar rola dentro do cartão).
+  function caberCartao() {
+    const c = ui.cartao;
+    if (!c || c.hidden || !c.style || !c.style.setProperty) return;
+    const minimo = (window.innerWidth || 1920) <= 760 ? 0.8 : 0.7;
+    let ajuste = 1;
+    c.style.setProperty('--aula-ajuste', '1');
+    for (let i = 0; i < 8 && ajuste > minimo + 1e-9; i++) {
+      const sh = c.scrollHeight, ch = c.clientHeight;
+      if (!(sh > ch + 1)) break;
+      ajuste = Math.max(minimo, Math.round((ajuste - 0.05) * 100) / 100);
+      c.style.setProperty('--aula-ajuste', String(ajuste));
+    }
   }
 
   // ---------------- entrar / sair ----------------
@@ -409,7 +433,12 @@
     if (ehA) { alternar(); parar(); return; }
     if (ehF) { if (podeTelaCheia()) { telaCheia(); parar(); } return; }
     if (!ativo) return;
-    const emBotao = tag === 'BUTTON' || tag === 'A';
+    // Botão da própria aula (barra, cartão, menus) fica com Enter/Espaço; botão do laboratório que só
+    // guardou o foco do clique do mouse (ex.: a aba recém-clicada) não: a tecla é do passador.
+    const daUiAula = [ui.barra, ui.cartao, ui.relogioMenu, ui.sorteioMenu, ui.sorteado]
+      .some(el => el && typeof el.contains === 'function' && el.contains(t));
+    let emBotao = (tag === 'BUTTON' || tag === 'A') && daUiAula;
+    if ((tag === 'BUTTON' || tag === 'A') && !daUiAula && (k === 'Enter' || k === ' ' || k === 'Spacebar') && typeof t.blur === 'function') t.blur();
     if (k === 'Escape') {
       if (!ui.sorteado.hidden) esconderSorteado();
       else if (algumMenuAberto()) fecharMenus();

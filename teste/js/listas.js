@@ -88,7 +88,7 @@
     const lab = $('btnLab');
     lab.hidden = !l.lab;
     if (l.lab) {
-      lab.href = l.lab.pagina;
+      lab.href = l.lab.pagina + (l.lab.aba ? '#aba=' + window.Lab.slug(l.lab.aba) : '');
       lab.title = 'Abrir o laboratório' + (l.lab.aba ? ' (aba ' + l.lab.aba + ')' : '');
     }
     const fn = $('filtroNivel');
@@ -158,10 +158,28 @@
     $('feedback').innerHTML = '';
     $('passos').innerHTML = '';
     desenharSeletor();
+    caberNaTela();
     $('btnAnterior').disabled = pos <= 0;
     $('btnProxima').disabled = pos === vis.length - 1;
     atualizarBotoes();
   }
+
+  // Diminui a letra e a figura, em passos de 5%, até a questão inteira caber acima da barra de controles.
+  // Na TV e no notebook vai até 70%; no celular, até 85% (ali o aluno pode rolar).
+  function caberNaTela() {
+    const palco = $('palco'), alts = $('alternativas'), ctrl = $('controles');
+    if (!palco || !alts || !ctrl || !alts.getBoundingClientRect) return;
+    const minimo = window.innerWidth <= 760 ? 0.85 : 0.7;
+    let escala = 1;
+    palco.style.setProperty('--escala', '1');
+    for (let tentativa = 0; tentativa < 7; tentativa++) {
+      const fim = alts.getBoundingClientRect().bottom, limite = ctrl.getBoundingClientRect().top - 8;
+      if (!(fim > limite) || escala <= minimo + 1e-9) break;
+      escala = Math.max(minimo, Math.round((escala - 0.05) * 100) / 100);
+      palco.style.setProperty('--escala', String(escala));
+    }
+  }
+  window.addEventListener('resize', () => { if (estado.lista) caberNaTela(); });
 
   function atualizarBotoes() {
     const x = estado.lista.questoes[estado.q];
@@ -257,8 +275,9 @@
   $('btnSair').addEventListener('click', mostrarInicio);
   $('btnAnterior').addEventListener('click', () => andar(-1));
   $('btnProxima').addEventListener('click', () => andar(1));
-  $('filtroNivel').addEventListener('change', e => { estado.nivel = e.target.value; irPara(visiveis()[0]); });
-  $('seletorQuestao').addEventListener('change', e => irPara(+e.target.value));
+  // Depois de escolher no menu, o foco sai dele: assim as teclas de atalho (N, R, setas) voltam a funcionar.
+  $('filtroNivel').addEventListener('change', e => { estado.nivel = e.target.value; e.target.blur(); irPara(visiveis()[0]); });
+  $('seletorQuestao').addEventListener('change', e => { e.target.blur(); irPara(+e.target.value); });
   function proximoNivel() {
     const ops = [...$('filtroNivel').options].map(o => o.value);
     estado.nivel = ops[(ops.indexOf(estado.nivel) + 1) % ops.length];
@@ -280,10 +299,15 @@
     if (!estado.lista) return;
     const t = e.target;
     const emBotao = t && t.tagName === 'BUTTON';
-    if (t && t.tagName === 'SELECT') return;
+    // Num menu aberto pelo teclado, as setas e o Enter são do menu; as letras de atalho continuam valendo.
+    if (t && t.tagName === 'SELECT') {
+      if (k.length !== 1 || ' '.indexOf(k) === 0) return;
+      e.preventDefault();
+      t.blur();
+    }
     if (k === 'ArrowRight' || k === 'PageDown') { e.preventDefault(); andar(1); }
     else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); andar(-1); }
-    else if (k === 'n' || k === 'N') proximoNivel();
+    else if (k === 'n' || k === 'N') { e.preventDefault(); proximoNivel(); }
     else if (k === ' ' && !emBotao) { e.preventDefault(); proximoPasso(); }
     else if (k === 'r' || k === 'R') revelar();
     else if (k === 'Escape' && !(document.fullscreenElement || document.webkitFullscreenElement)) mostrarInicio();

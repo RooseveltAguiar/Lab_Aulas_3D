@@ -65,7 +65,7 @@ h1 { margin: 4px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.15; }
 .btn-icone { width: 48px; height: 48px; border-radius: 12px; border: 2px solid var(--borda); background: var(--botao); color: var(--botao-texto); font-size: 22px; font-weight: 800; cursor: pointer; flex: none; }
 
 /* A letra acompanha a largura E a altura da tela, para a questão inteira caber numa TV 16:9 sem rolar. */
-.palco { flex: 1; width: 100%; max-width: 1500px; margin: 0 auto; padding: clamp(12px, 1.8vw, 30px) clamp(14px, 3vw, 56px) 24px; font-size: clamp(18px, min(2.05vw, 3.3vh), 40px); }
+.palco { flex: 1; width: 100%; max-width: 1500px; margin: 0 auto; padding: clamp(12px, 1.8vw, 30px) clamp(14px, 3vw, 56px) 24px; font-size: calc(clamp(18px, min(2.05vw, 3.3vh), 40px) * var(--escala, 1)); padding-bottom: 96px; }
 .etiquetas { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: .5em; }
 .etiqueta { font-size: .55em; font-weight: 800; background: var(--botao); border-radius: 8px; padding: .2em .7em; color: var(--texto-2); }
 .etiqueta.exemplo { background: var(--amarelo); color: #10213f; }
@@ -74,7 +74,7 @@ h1 { margin: 4px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.15; }
 .enunciado td, .enunciado th { border: 2px solid var(--borda); padding: .2em .6em; text-align: center; }
 .enunciado th { background: var(--botao); }
 
-svg.fig { display: block; max-width: 100%; width: auto; height: auto; max-height: 34vh; margin: .3em auto .5em; color: var(--texto); overflow: visible; }
+svg.fig { display: block; max-width: 100%; width: auto; height: auto; max-height: calc(34vh * var(--escala, 1)); margin: .3em auto .5em; color: var(--texto); overflow: visible; }
 svg.fig text { fill: currentColor; }
 svg.fig .f1 { fill: var(--f1); } svg.fig .f2 { fill: var(--f2); } svg.fig .f3 { fill: var(--f3); }
 svg.fig .f4 { fill: var(--f4); } svg.fig .f5 { fill: var(--f5); }
@@ -98,7 +98,7 @@ svg.fig .f4 { fill: var(--f4); } svg.fig .f5 { fill: var(--f5); }
 .alt.errada { border-color: var(--errado); background: var(--errado-fundo); }
 .alt.errada .letra { background: var(--errado); color: #fff; }
 body.tema-escuro .alt.certa .letra, body.tema-escuro .alt.errada .letra { color: #10213f; }
-.alt svg.fig { max-height: 20vh; margin: 0; }
+.alt svg.fig { max-height: calc(20vh * var(--escala, 1)); margin: 0; }
 
 .feedback { margin-top: .5em; font-size: .8em; min-height: 1em; }
 .feedback .msg-certo { color: var(--certo); font-weight: 800; }

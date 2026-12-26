@@ -77,5 +77,15 @@
   // Resolução de renderização: limitada para não pesar em aparelho modesto.
   function pixelRatio() { return Math.min(window.devicePixelRatio || 1, toque ? 1.5 : 2); }
 
-  window.Lab = { MENOS, arred, fmt, fmtE, termo, par, ponto, pct, moeda, mdc, mmc, fracao, toque, pixelRatio };
+  // Nome de aba em forma de endereço: 'Função afim (1º grau)' → 'funcao-afim-1o-grau'.
+  function slug(t) {
+    return String(t).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  // Endereço da lista de questões de um descritor SAMAC (ex.: '9N1' → 'listas.html#lista=d-9n1').
+  function urlLista(descritor) { return 'listas.html#lista=d-' + String(descritor).toLowerCase(); }
+  // Lê a aba pedida no endereço da página (ex.: 'numeros.html#aba=mmc-e-mdc' → 'mmc-e-mdc').
+  function abaDoEndereco() { const m = /(?:^|[#&])aba=([a-z0-9-]+)/.exec(location.hash || ''); return m ? m[1] : null; }
+
+  window.Lab = { MENOS, arred, fmt, fmtE, termo, par, ponto, pct, moeda, mdc, mmc, fracao, toque, pixelRatio, slug, urlLista, abaDoEndereco };
 })();

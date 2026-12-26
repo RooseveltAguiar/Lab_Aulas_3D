@@ -55,17 +55,17 @@ h1 { margin: 4px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.15; }
 .barra-titulo { flex: 1; min-width: 180px; }
 .barra-titulo h1 { font-size: clamp(18px, 1.8vw, 28px); margin: 0; }
 .barra-info { color: var(--texto-2); font-size: clamp(13px, 1vw, 17px); font-weight: 600; }
-.pontos { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; }
-.pontos button { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--borda); background: var(--botao); color: var(--botao-texto); font-weight: 800; cursor: pointer; font-size: 14px; padding: 0; }
-.pontos button.ex { border-style: dashed; }
-.pontos button.atual { background: var(--primario); color: var(--primario-texto); border-color: var(--primario); }
-.pontos button.vista { box-shadow: inset 0 0 0 3px var(--certo); }
+.nav-q { display: flex; gap: 8px; flex-wrap: wrap; }
+.sel { min-height: 48px; border-radius: 12px; border: 2px solid var(--borda); background: var(--botao); color: var(--botao-texto); font: inherit; font-weight: 800; font-size: clamp(14px, 1.05vw, 18px); padding: 6px 10px; max-width: 260px; cursor: pointer; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.cartao .codigo { font-weight: 900; color: var(--destaque); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; padding: 10px 18px; border-radius: 12px; border: 2px solid var(--borda); background: var(--botao); color: var(--botao-texto); font-weight: 800; cursor: pointer; text-decoration: none; font-size: clamp(15px, 1.15vw, 20px); }
 .btn.primario { background: var(--primario); color: var(--primario-texto); border-color: var(--primario); }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn-icone { width: 48px; height: 48px; border-radius: 12px; border: 2px solid var(--borda); background: var(--botao); color: var(--botao-texto); font-size: 22px; font-weight: 800; cursor: pointer; flex: none; }
 
-.palco { flex: 1; width: 100%; max-width: 1500px; margin: 0 auto; padding: clamp(14px, 2.2vw, 36px) clamp(14px, 3vw, 56px); font-size: clamp(20px, 2.15vw, 40px); }
+/* A letra acompanha a largura E a altura da tela, para a questão inteira caber numa TV 16:9 sem rolar. */
+.palco { flex: 1; width: 100%; max-width: 1500px; margin: 0 auto; padding: clamp(12px, 1.8vw, 30px) clamp(14px, 3vw, 56px) 24px; font-size: calc(clamp(18px, min(2.05vw, 3.3vh), 40px) * var(--escala, 1)); padding-bottom: 96px; }
 .etiquetas { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: .5em; }
 .etiqueta { font-size: .55em; font-weight: 800; background: var(--botao); border-radius: 8px; padding: .2em .7em; color: var(--texto-2); }
 .etiqueta.exemplo { background: var(--amarelo); color: #10213f; }
@@ -74,7 +74,7 @@ h1 { margin: 4px 0; font-size: clamp(26px, 3.4vw, 40px); line-height: 1.15; }
 .enunciado td, .enunciado th { border: 2px solid var(--borda); padding: .2em .6em; text-align: center; }
 .enunciado th { background: var(--botao); }
 
-svg.fig { display: block; max-width: 100%; width: auto; height: auto; max-height: 42vh; margin: .3em auto .6em; color: var(--texto); overflow: visible; }
+svg.fig { display: block; max-width: 100%; width: auto; height: auto; max-height: calc(34vh * var(--escala, 1)); margin: .3em auto .5em; color: var(--texto); overflow: visible; }
 svg.fig text { fill: currentColor; }
 svg.fig .f1 { fill: var(--f1); } svg.fig .f2 { fill: var(--f2); } svg.fig .f3 { fill: var(--f3); }
 svg.fig .f4 { fill: var(--f4); } svg.fig .f5 { fill: var(--f5); }
@@ -98,7 +98,7 @@ svg.fig .f4 { fill: var(--f4); } svg.fig .f5 { fill: var(--f5); }
 .alt.errada { border-color: var(--errado); background: var(--errado-fundo); }
 .alt.errada .letra { background: var(--errado); color: #fff; }
 body.tema-escuro .alt.certa .letra, body.tema-escuro .alt.errada .letra { color: #10213f; }
-.alt svg.fig { max-height: 20vh; margin: 0; }
+.alt svg.fig { max-height: calc(20vh * var(--escala, 1)); margin: 0; }
 
 .feedback { margin-top: .5em; font-size: .8em; min-height: 1em; }
 .feedback .msg-certo { color: var(--certo); font-weight: 800; }
@@ -112,7 +112,7 @@ body.tema-escuro .alt.certa .letra, body.tema-escuro .alt.errada .letra { color:
 
 @media (max-width: 760px) {
   .barra { gap: 8px; }
-  .pontos button { width: 30px; height: 30px; font-size: 12px; }
+  .sel { max-width: 46vw; }
   #btnLab { order: 9; }
   .controles .btn { flex: 1 1 40%; }
 }

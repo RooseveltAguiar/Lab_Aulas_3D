@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Listas para projetar · Laboratórios 3D</title>
-<link rel="stylesheet" href="css/listas.css?v=2026-12-fase3">
+<link rel="stylesheet" href="css/listas.css?v=2026-12-fase3c">
 </head>
 <body class="tema-claro">
 
@@ -15,7 +15,7 @@
     <div>
       <div class="eyebrow">EMTI Professora Izaura Maria da Silva</div>
       <h1 id="tituloInicio">Listas para projetar</h1>
-      <p class="sub">Uma questão por tela, resposta escondida até você revelar e resolução passo a passo.</p>
+      <p class="sub">25 questões por descritor SAMAC, uma por tela: resposta escondida até você revelar e resolução passo a passo.</p>
     </div>
     <button class="btn-icone" id="btnTemaInicio" type="button" aria-label="Trocar tema claro ou escuro" title="Tema claro ou escuro (T)">◐</button>
   </header>
@@ -36,13 +36,14 @@
       <button type="button" class="chip" data-eixo="Álgebra">Álgebra</button>
       <button type="button" class="chip" data-eixo="Geometria">Geometria</button>
       <button type="button" class="chip" data-eixo="Grandezas e medidas">Grandezas e medidas</button>
+      <button type="button" class="chip" data-eixo="Probabilidade e estatística">Probabilidade e estatística</button>
     </div>
   </div>
 
   <div id="gradeListas" class="grade" aria-live="polite"></div>
 
   <footer class="rodape">
-    <p><b>Atalhos na projeção:</b> → próxima · ← anterior · A B C D marcam a alternativa da turma · R revela a resposta · Espaço mostra o próximo passo · F tela cheia · T tema · Esc volta.</p>
+    <p><b>Atalhos na projeção:</b> N troca o nível · → próxima · ← anterior · A B C D marcam a alternativa da turma · R revela a resposta · Espaço mostra o próximo passo · F tela cheia · T tema · Esc volta.</p>
   </footer>
 </section>
 
@@ -54,7 +55,12 @@
       <h1 id="tituloLista"></h1>
       <div class="barra-info" id="infoLista"></div>
     </div>
-    <ol class="pontos" id="pontos" aria-label="Questões da lista"></ol>
+    <div class="nav-q">
+      <label for="filtroNivel" class="vh">Mostrar questões de qual nível</label>
+      <select id="filtroNivel" class="sel" title="Escolher o nível das questões"></select>
+      <label for="seletorQuestao" class="vh">Ir para a questão</label>
+      <select id="seletorQuestao" class="sel" title="Ir para a questão"></select>
+    </div>
     <a class="btn" id="btnLab" href="#" title="Abrir o laboratório deste conteúdo">Abrir no laboratório</a>
     <button class="btn-icone" id="btnTema" type="button" aria-label="Trocar tema claro ou escuro" title="Tema (T)">◐</button>
     <button class="btn-icone" id="btnTela" type="button" aria-label="Tela cheia" title="Tela cheia (F)">⛶</button>
@@ -72,7 +78,7 @@
     <ol class="passos" id="passos" aria-live="polite"></ol>
   </main>
 
-  <nav class="controles" aria-label="Controles da projeção">
+  <nav class="controles" id="controles" aria-label="Controles da projeção">
     <button class="btn" id="btnAnterior" type="button" title="Questão anterior (←)">← Anterior</button>
     <button class="btn" id="btnPasso" type="button" title="Próximo passo da resolução (Espaço)">Passo a passo</button>
     <button class="btn primario" id="btnRevelar" type="button" title="Revelar a resposta (R)">Revelar resposta</button>
@@ -80,10 +86,15 @@
   </nav>
 </section>
 
-<script src="js/comum.js?v=2026-12-fase3"></script>
-<script src="js/listas/numeros.js?v=2026-12-fase3"></script>
-<script src="js/listas/algebra.js?v=2026-12-fase3"></script>
-<script src="js/listas/geometria.js?v=2026-12-fase3"></script>
-<script src="js/listas.js?v=2026-12-fase3"></script>
+<script src="js/comum.js?v=2026-12-fase3c"></script>
+<script src="js/listas/g1-numeros.js?v=2026-12-fase3c"></script>
+<script src="js/listas/g2-racionais.js?v=2026-12-fase3c"></script>
+<script src="js/listas/g3-proporcao.js?v=2026-12-fase3c"></script>
+<script src="js/listas/g4-algebra.js?v=2026-12-fase3c"></script>
+<script src="js/listas/g5-eq2-solidos.js?v=2026-12-fase3c"></script>
+<script src="js/listas/g6-geometria.js?v=2026-12-fase3c"></script>
+<script src="js/listas/g7-medidas.js?v=2026-12-fase3c"></script>
+<script src="js/listas/g8-estatistica.js?v=2026-12-fase3c"></script>
+<script src="js/listas.js?v=2026-12-fase3c"></script>
 </body>
 </html>

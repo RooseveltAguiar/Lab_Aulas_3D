@@ -7,9 +7,25 @@
   const ORDEM_EIXO = { 'Números': 1, 'Álgebra': 2, 'Geometria': 3, 'Grandezas e medidas': 4, 'Probabilidade e estatística': 5 };
 
   // Ordena por eixo e pelo primeiro ano indicado.
-  LISTAS.sort((a, b) => (ORDEM_EIXO[a.eixo] || 9) - (ORDEM_EIXO[b.eixo] || 9) || Math.min(...a.anos) - Math.min(...b.anos));
+  // Ordena pelo código do descritor: 9N, 9A, 9G, 9M, 9P e, dentro de cada um, pelo número (9A9 antes de 9A10).
+  const ORDEM_LETRA = { N: 1, A: 2, G: 3, M: 4, P: 5 };
+  const chave = l => { const m = /^9([A-Z])(\d+)/.exec(l.descritores[0] || '') || ['', 'Z', '99']; return (ORDEM_LETRA[m[1]] || 9) * 100 + +m[2]; };
+  LISTAS.sort((a, b) => chave(a) - chave(b) || (ORDEM_EIXO[a.eixo] || 9) - (ORDEM_EIXO[b.eixo] || 9));
 
-  const estado = { ano: 0, eixo: '', lista: null, q: 0, marcada: null, revelada: false, passos: 0, vistas: new Set() };
+  const estado = { ano: 0, eixo: '', lista: null, q: 0, nivel: 'todas', marcada: null, revelada: false, passos: 0, vistas: new Set() };
+  const NOMES_NIVEL = { exemplo: 'Exemplos', 1: 'Fáceis', 2: 'Médias', 3: 'Desafios' };
+  const ROTULO_Q = x => x.tipo === 'exemplo' ? 'exemplo' : ['fácil', 'média', 'desafio'][x.nivel - 1];
+
+  // Índices das questões que passam no filtro de nível.
+  function visiveis() {
+    const l = estado.lista, n = estado.nivel;
+    return l.questoes.map((x, i) => i).filter(i => {
+      const x = l.questoes[i];
+      if (n === 'todas') return true;
+      if (n === 'exemplo') return x.tipo === 'exemplo';
+      return x.tipo === 'pratica' && String(x.nivel) === n;
+    });
+  }
 
   // ---------- Tema ----------
   function aplicarTema(t) {
@@ -35,11 +51,11 @@
       b.type = 'button';
       b.className = 'cartao';
       b.innerHTML = '<span class="eixo"></span><h2></h2><p></p><span class="meta"></span>';
-      b.querySelector('.eixo').textContent = l.eixo;
+      b.querySelector('.eixo').textContent = l.descritores.join(' · ') + ' · ' + l.eixo;
       b.querySelector('h2').textContent = l.titulo;
       b.querySelector('p').textContent = l.objetivo;
       const meta = b.querySelector('.meta');
-      [anosTexto(l.anos), l.descritores.join(' · '), l.questoes.length + ' questões'].forEach(t => {
+      [anosTexto(l.anos), l.questoes.length + ' questões', l.lab ? 'com laboratório' : 'sem laboratório'].forEach(t => {
         const s = document.createElement('span'); s.textContent = t; meta.appendChild(s);
       });
       b.addEventListener('click', () => abrirLista(l.id, 0));
@@ -59,37 +75,58 @@
   }));
 
   // ---------- Projeção ----------
-  function abrirLista(id, q) {
+  function abrirLista(id, q, nivel) {
     const l = LISTAS.find(x => x.id === id);
     if (!l) { mostrarInicio(); return; }
-    if (estado.lista !== l) estado.vistas = new Set();
+    if (estado.lista !== l) { estado.vistas = new Set(); estado.nivel = 'todas'; }
+    if (nivel) estado.nivel = nivel;
     estado.lista = l;
     $('telaInicio').hidden = true;
     $('telaQuestao').hidden = false;
-    $('tituloLista').textContent = l.titulo;
-    $('infoLista').textContent = anosTexto(l.anos) + ' · ' + l.eixo + ' · descritores ' + l.descritores.join(', ');
+    $('tituloLista').textContent = l.descritores.join(', ') + ' · ' + l.titulo;
+    $('infoLista').textContent = anosTexto(l.anos) + ' · ' + l.eixo;
     const lab = $('btnLab');
-    lab.href = l.lab.pagina;
-    lab.title = 'Abrir o laboratório' + (l.lab.aba ? ' (aba ' + l.lab.aba + ')' : '');
-    const pontos = $('pontos');
-    pontos.innerHTML = '';
-    l.questoes.forEach((x, i) => {
-      const li = document.createElement('li');
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = i + 1;
-      b.className = x.tipo === 'exemplo' ? 'ex' : '';
-      b.setAttribute('aria-label', 'Questão ' + (i + 1) + (x.tipo === 'exemplo' ? ' (exemplo)' : ''));
-      b.addEventListener('click', () => irPara(i));
-      li.appendChild(b);
-      pontos.appendChild(li);
+    lab.hidden = !l.lab;
+    if (l.lab) {
+      lab.href = l.lab.pagina + (l.lab.aba ? '#aba=' + window.Lab.slug(l.lab.aba) : '');
+      lab.title = 'Abrir o laboratório' + (l.lab.aba ? ' (aba ' + l.lab.aba + ')' : '');
+    }
+    const fn = $('filtroNivel');
+    fn.innerHTML = '';
+    [['todas', 'Todas'], ['exemplo', NOMES_NIVEL.exemplo], ['1', NOMES_NIVEL[1]], ['2', NOMES_NIVEL[2]], ['3', NOMES_NIVEL[3]]].forEach(([v, t]) => {
+      const n = v === 'todas' ? l.questoes.length : l.questoes.filter(x => v === 'exemplo' ? x.tipo === 'exemplo' : (x.tipo === 'pratica' && String(x.nivel) === v)).length;
+      if (!n) return;
+      const o = document.createElement('option');
+      o.value = v; o.textContent = t + ' (' + n + ')';
+      fn.appendChild(o);
     });
-    irPara(q || 0);
+    fn.value = estado.nivel;
+    const vis = visiveis();
+    irPara(vis.includes(q) ? q : vis[0]);
+  }
+
+  function desenharSeletor() {
+    const l = estado.lista, sel = $('seletorQuestao');
+    sel.innerHTML = '';
+    visiveis().forEach(i => {
+      const o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = 'Questão ' + (i + 1) + ' · ' + ROTULO_Q(l.questoes[i]) + (estado.vistas.has(i) ? ' ✓' : '');
+      sel.appendChild(o);
+    });
+    sel.value = String(estado.q);
+  }
+
+  // Anda dentro das questões do nível escolhido.
+  function andar(passo) {
+    const vis = visiveis(), k = vis.indexOf(estado.q);
+    const alvo = vis[k + passo];
+    if (alvo !== undefined) irPara(alvo);
   }
 
   function irPara(i) {
     const l = estado.lista;
-    estado.q = Math.max(0, Math.min(l.questoes.length - 1, i));
+    estado.q = Math.max(0, Math.min(l.questoes.length - 1, i || 0));
     estado.marcada = null; estado.revelada = false; estado.passos = 0;
     desenharQuestao();
     atualizarEndereco();
@@ -102,7 +139,9 @@
     $('etqTipo').textContent = x.tipo === 'exemplo' ? 'Exemplo resolvido' : 'Para a turma resolver';
     $('etqTipo').className = 'etiqueta' + (x.tipo === 'exemplo' ? ' exemplo' : '');
     $('etqNivel').textContent = 'Nível ' + ['fácil', 'médio', 'desafio'][x.nivel - 1];
-    $('etqNum').textContent = 'Questão ' + (estado.q + 1) + ' de ' + l.questoes.length;
+    const vis = visiveis(), pos = vis.indexOf(estado.q);
+    $('etqNum').textContent = 'Questão ' + (estado.q + 1) + ' de ' + l.questoes.length +
+      (estado.nivel !== 'todas' ? ' · ' + (pos + 1) + ' de ' + vis.length + ' ' + NOMES_NIVEL[estado.nivel].toLowerCase() : '');
     $('enunciado').innerHTML = x.enunciado;   // conteúdo próprio do site (js/listas/*.js), validado por revisao/testes-listas
     const alts = $('alternativas');
     alts.innerHTML = '';
@@ -118,14 +157,29 @@
     });
     $('feedback').innerHTML = '';
     $('passos').innerHTML = '';
-    document.querySelectorAll('#pontos button').forEach((b, k) => {
-      b.classList.toggle('atual', k === estado.q);
-      b.classList.toggle('vista', estado.vistas.has(k));
-    });
-    $('btnAnterior').disabled = estado.q === 0;
-    $('btnProxima').disabled = estado.q === l.questoes.length - 1;
+    desenharSeletor();
+    caberNaTela();
+    $('btnAnterior').disabled = pos <= 0;
+    $('btnProxima').disabled = pos === vis.length - 1;
     atualizarBotoes();
   }
+
+  // Diminui a letra e a figura, em passos de 5%, até a questão inteira caber acima da barra de controles.
+  // Na TV e no notebook vai até 70%; no celular, até 85% (ali o aluno pode rolar).
+  function caberNaTela() {
+    const palco = $('palco'), alts = $('alternativas'), ctrl = $('controles');
+    if (!palco || !alts || !ctrl || !alts.getBoundingClientRect) return;
+    const minimo = window.innerWidth <= 760 ? 0.85 : 0.7;
+    let escala = 1;
+    palco.style.setProperty('--escala', '1');
+    for (let tentativa = 0; tentativa < 7; tentativa++) {
+      const fim = alts.getBoundingClientRect().bottom, limite = ctrl.getBoundingClientRect().top - 8;
+      if (!(fim > limite) || escala <= minimo + 1e-9) break;
+      escala = Math.max(minimo, Math.round((escala - 0.05) * 100) / 100);
+      palco.style.setProperty('--escala', String(escala));
+    }
+  }
+  window.addEventListener('resize', () => { if (estado.lista) caberNaTela(); });
 
   function atualizarBotoes() {
     const x = estado.lista.questoes[estado.q];
@@ -169,8 +223,7 @@
     if (estado.revelada) estado.vistas.add(estado.q);
     mostrarResposta();
     atualizarBotoes();
-    const pt = document.querySelectorAll('#pontos button')[estado.q];
-    if (pt) pt.classList.toggle('vista', estado.vistas.has(estado.q));
+    desenharSeletor();
   }
 
   function proximoPasso() {
@@ -198,7 +251,7 @@
   // ---------- Endereço (#lista=id&q=3), para guardar a aula ou voltar depois ----------
   let mudandoEndereco = false;
   function atualizarEndereco() {
-    const h = estado.lista ? '#lista=' + estado.lista.id + '&q=' + (estado.q + 1) : '';
+    const h = estado.lista ? '#lista=' + estado.lista.id + '&q=' + (estado.q + 1) + (estado.nivel !== 'todas' ? '&nivel=' + estado.nivel : '') : '';
     if (location.hash !== h) {
       mudandoEndereco = true;
       history.replaceState(null, '', h || location.pathname + location.search);
@@ -206,8 +259,8 @@
     }
   }
   function lerEndereco() {
-    const m = location.hash.match(/lista=([a-z0-9-]+)(?:&q=(\d+))?/);
-    if (m) abrirLista(m[1], m[2] ? +m[2] - 1 : 0); else mostrarInicio();
+    const m = location.hash.match(/lista=([a-z0-9-]+)(?:&q=(\d+))?(?:&nivel=(todas|exemplo|[123]))?/);
+    if (m) abrirLista(m[1], m[2] ? +m[2] - 1 : 0, m[3]); else mostrarInicio();
   }
   window.addEventListener('hashchange', () => { if (!mudandoEndereco) lerEndereco(); });
 
@@ -220,8 +273,17 @@
 
   // ---------- Botões ----------
   $('btnSair').addEventListener('click', mostrarInicio);
-  $('btnAnterior').addEventListener('click', () => irPara(estado.q - 1));
-  $('btnProxima').addEventListener('click', () => irPara(estado.q + 1));
+  $('btnAnterior').addEventListener('click', () => andar(-1));
+  $('btnProxima').addEventListener('click', () => andar(1));
+  // Depois de escolher no menu, o foco sai dele: assim as teclas de atalho (N, R, setas) voltam a funcionar.
+  $('filtroNivel').addEventListener('change', e => { estado.nivel = e.target.value; e.target.blur(); irPara(visiveis()[0]); });
+  $('seletorQuestao').addEventListener('change', e => { e.target.blur(); irPara(+e.target.value); });
+  function proximoNivel() {
+    const ops = [...$('filtroNivel').options].map(o => o.value);
+    estado.nivel = ops[(ops.indexOf(estado.nivel) + 1) % ops.length];
+    $('filtroNivel').value = estado.nivel;
+    irPara(visiveis()[0]);
+  }
   $('btnRevelar').addEventListener('click', revelar);
   $('btnPasso').addEventListener('click', proximoPasso);
   $('btnTema').addEventListener('click', trocarTema);
@@ -237,8 +299,15 @@
     if (!estado.lista) return;
     const t = e.target;
     const emBotao = t && t.tagName === 'BUTTON';
-    if (k === 'ArrowRight' || k === 'PageDown') { e.preventDefault(); irPara(estado.q + 1); }
-    else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); irPara(estado.q - 1); }
+    // Num menu aberto pelo teclado, as setas e o Enter são do menu; as letras de atalho continuam valendo.
+    if (t && t.tagName === 'SELECT') {
+      if (k.length !== 1 || ' '.indexOf(k) === 0) return;
+      e.preventDefault();
+      t.blur();
+    }
+    if (k === 'ArrowRight' || k === 'PageDown') { e.preventDefault(); andar(1); }
+    else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault(); andar(-1); }
+    else if (k === 'n' || k === 'N') { e.preventDefault(); proximoNivel(); }
     else if (k === ' ' && !emBotao) { e.preventDefault(); proximoPasso(); }
     else if (k === 'r' || k === 'R') revelar();
     else if (k === 'Escape' && !(document.fullscreenElement || document.webkitFullscreenElement)) mostrarInicio();
@@ -252,12 +321,12 @@
     if (toqueX === null) return;
     const dx = e.changedTouches[0].clientX - toqueX, dy = e.changedTouches[0].clientY - toqueY;
     toqueX = null;
-    if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) irPara(estado.q + (dx < 0 ? 1 : -1));
+    if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy)) andar(dx < 0 ? 1 : -1);
   }, { passive: true });
 
   desenharGrade();
   lerEndereco();
 
   // Para testes automáticos.
-  window.__listas = { estado, abrirLista, irPara, revelar, proximoPasso, marcar, mostrarInicio };
+  window.__listas = { listas: LISTAS, estado, abrirLista, irPara, andar, visiveis, revelar, proximoPasso, marcar, mostrarInicio };
 })();

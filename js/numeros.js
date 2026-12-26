@@ -9,6 +9,10 @@
   scene.fog = new THREE.Fog(0x0a1c3a, 30, 60);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+  // Vista 2D (Fase 4a): câmera ortográfica olhando de frente (ou de cima, nas engrenagens) — sem
+  // perspectiva, barras iguais aparecem iguais na tela. `camAtiva` é a que desenha e a dos raios.
+  const cameraOrto = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 500);
+  let camAtiva = camera;
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Lab.pixelRatio());
@@ -44,7 +48,7 @@
   function rebuildNoQuadro() { rebuildPendente = true; } // no máximo 1 reconstrução por quadro
 
   function atualizarNevoa() {
-    const d = camera.position.distanceTo(controls.target);
+    const d = camAtiva.position.distanceTo(controls.target);
     scene.fog.near = d + 18;
     scene.fog.far = d + 48;
   }
@@ -75,16 +79,196 @@
 
   // Coloca a câmera olhando para o alvo; o afastamento dado vale para a proporção de referência e
   // é multiplicado pelo fator da tela atual (em retrato ou entre painéis, a câmera se afasta).
+  // A pose guardada é a "vista padrão" da aba; na vista 2D, a câmera ortográfica olha o mesmo alvo
+  // de frente (ou de cima), com a mesma escala que a de perspectiva teria nesse alvo.
   function posicionarCamera(px, py, pz, tx, ty, tz) {
-    const alvo = new THREE.Vector3(tx, ty, tz);
-    const off = new THREE.Vector3(px, py, pz).sub(alvo).multiplyScalar(fatorCamera);
-    camera.position.copy(alvo).add(off);
-    camera.lookAt(alvo);
-    controls.target.copy(alvo);
+    pose.alvo.set(tx, ty, tz);
+    pose.off.set(px, py, pz).sub(pose.alvo).multiplyScalar(fatorCamera);
+    pararAnimacaoVista();
+    aplicarPose();
+  }
+
+  // ---------------- Vista 2D / 3D ----------------
+  const pose = { alvo: new THREE.Vector3(0, 0, 0), off: new THREE.Vector3(0, 6.5, 10.5) };
+  const vista = { modo: 'fixa', plano: 'frente', meiaAltura: 5, caixaCima: null, anim: null };
+  const ORBITA_MAX = THREE.MathUtils.degToRad(85); // na vista 3D, nunca por baixo da figura
+  const EPS_CIMA = 0.002; // vista de cima em perspectiva: um fio fora da vertical (lookAt estável)
+  const ultimaRegiao = { W: 1, H: 1, x0: 0, x1: 1 };
+  const VISTA_PADRAO = { reta: 'fixa', mmcmdc: '3d', fracoes: '2d', dinheiro: '2d', balanca: '3d' };
+  function vistaPadraoDaAba() { return VISTA_PADRAO[state.tab] || '3d'; }
+  // Engrenagens giram no chão: a vista 2D delas é de cima. O resto está num plano vertical: de frente.
+  function planoDaAba() { return state.tab === 'mmcmdc' && state.mmcmdc.mode === 'mmc' ? 'cima' : 'frente'; }
+  function tanMeioFov() { return Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); }
+  function movimentoReduzido() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  // Alvo, direção e distância da vista 2D padrão da aba atual.
+  function pose2D() {
+    const tan = tanMeioFov();
+    if (vista.plano === 'cima') {
+      const c = vista.caixaCima;
+      const asp = Math.max(0.2, (ultimaRegiao.x1 - ultimaRegiao.x0) / Math.max(1, ultimaRegiao.H));
+      const alvo = c ? new THREE.Vector3(c.cx, pose.alvo.y, c.cz) : pose.alvo.clone();
+      const meia = c ? Math.max(c.meiaZ, c.meiaX / asp) * 1.12 : pose.off.length() * tan;
+      return { alvo, dir: new THREE.Vector3(0, 1, 0), meiaAltura: meia, dist: meia / tan };
+    }
+    const dist = pose.off.length();
+    return { alvo: pose.alvo.clone(), dir: new THREE.Vector3(0, 0, 1), meiaAltura: dist * tan, dist };
+  }
+
+  function projecaoOrto() {
+    const r = ultimaRegiao;
+    const asp = r.W / Math.max(1, r.H);
+    cameraOrto.top = vista.meiaAltura; cameraOrto.bottom = -vista.meiaAltura;
+    cameraOrto.right = vista.meiaAltura * asp; cameraOrto.left = -cameraOrto.right;
+    const cx = (r.x0 + r.x1) / 2;
+    if (Math.abs(cx - r.W / 2) > 1) cameraOrto.setViewOffset(r.W, r.H, r.W / 2 - cx, 0, r.W, r.H);
+    else cameraOrto.clearViewOffset();
+    cameraOrto.updateProjectionMatrix();
+  }
+
+  // Arrastar o vazio: gira na 3D; desliza na 2D (sem girar). Roda/pinça: zoom nas duas.
+  function configurarControles() {
+    const em2D = vista.modo === '2d';
+    controls.enableRotate = !em2D;
+    controls.minPolarAngle = 0;
+    controls.maxPolarAngle = em2D ? Math.PI : ORBITA_MAX;
+    controls.mouseButtons.LEFT = em2D ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    controls.touches.ONE = em2D ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    controls.screenSpacePanning = true;
+    controls.minZoom = 0.3; controls.maxZoom = 8;
+  }
+
+  function aplicarPose() {
+    if (vista.modo === '2d') {
+      const p = pose2D();
+      vista.meiaAltura = p.meiaAltura;
+      cameraOrto.up.set(0, 1, 0);
+      if (vista.plano === 'cima') cameraOrto.up.set(0, 0, -1);
+      cameraOrto.position.copy(p.alvo).addScaledVector(p.dir, p.dist);
+      cameraOrto.zoom = 1;
+      cameraOrto.lookAt(p.alvo);
+      projecaoOrto();
+      camAtiva = cameraOrto;
+      controls.object = cameraOrto;
+      controls.target.copy(p.alvo);
+    } else {
+      camera.position.copy(pose.alvo).add(pose.off);
+      camera.lookAt(pose.alvo);
+      camAtiva = camera;
+      controls.object = camera;
+      controls.target.copy(pose.alvo);
+    }
+    configurarControles();
     controls.update();
     atualizarNevoa();
+    atualizarBarraVista();
     pedirRender();
   }
+
+  // Liga a vista padrão (2D ou 3D) da aba atual, sem animação. Chamado ao trocar de aba ou de modo.
+  function vistaDaAba() {
+    pararAnimacaoVista();
+    vista.modo = vistaPadraoDaAba();
+    vista.plano = planoDaAba();
+    if (vista.modo === 'fixa') { camAtiva = camera; controls.object = camera; }
+    atualizarBarraVista();
+  }
+
+  function esferica(off) { return new THREE.Spherical().setFromVector3(off); }
+  // 2D → 3D: a câmera de perspectiva parte exatamente da vista de frente (mesma escala) e gira até a
+  // vista 3D padrão. 3D → 2D: o caminho inverso; no fim, troca para a ortográfica (sem salto).
+  function alternarVista() {
+    if (vista.modo === 'fixa' || vista.anim) return;
+    const para = vista.modo === '2d' ? '3d' : '2d';
+    const tan = tanMeioFov();
+    let de, ate;
+    if (vista.modo === '2d') {
+      const alvo = controls.target.clone();
+      const dist = vista.meiaAltura / (cameraOrto.zoom * tan);
+      const dir = vista.plano === 'cima' ? new THREE.Vector3(0, Math.cos(EPS_CIMA), Math.sin(EPS_CIMA)) : new THREE.Vector3(0, 0, 1);
+      de = { alvo, sph: esferica(dir.multiplyScalar(dist)) };
+      ate = { alvo: pose.alvo.clone(), sph: esferica(pose.off) };
+    } else {
+      de = { alvo: controls.target.clone(), sph: esferica(camera.position.clone().sub(controls.target)) };
+      const p = pose2D();
+      const dir = vista.plano === 'cima' ? new THREE.Vector3(0, Math.cos(EPS_CIMA), Math.sin(EPS_CIMA)) : p.dir;
+      ate = { alvo: p.alvo, sph: esferica(dir.clone().multiplyScalar(p.dist)) };
+    }
+    if (movimentoReduzido()) { vista.modo = para; aplicarPose(); atualizarDica(); return; }
+    let dTheta = ate.sph.theta - de.sph.theta;
+    while (dTheta > Math.PI) dTheta -= Math.PI * 2;
+    while (dTheta < -Math.PI) dTheta += Math.PI * 2;
+    vista.anim = { t0: performance.now(), dur: 420, de, ate, dTheta, para };
+    camAtiva = camera;
+    controls.object = camera;
+    controls.enabled = false;
+    atualizarBarraVista();
+    atualizarDica();
+    passoAnimacaoVista(vista.anim.t0);
+  }
+  function passoAnimacaoVista(agora) {
+    const a = vista.anim;
+    if (!a) return;
+    const t = Math.min(1, (agora - a.t0) / a.dur);
+    const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; // suave na saída e na chegada
+    const s = new THREE.Spherical(
+      a.de.sph.radius + (a.ate.sph.radius - a.de.sph.radius) * e,
+      a.de.sph.phi + (a.ate.sph.phi - a.de.sph.phi) * e,
+      a.de.sph.theta + a.dTheta * e);
+    const alvo = a.de.alvo.clone().lerp(a.ate.alvo, e);
+    camera.position.copy(alvo).add(new THREE.Vector3().setFromSpherical(s));
+    camera.lookAt(alvo);
+    controls.target.copy(alvo);
+    atualizarNevoa();
+    pedirRender();
+    if (t >= 1) {
+      vista.anim = null;
+      vista.modo = a.para;
+      aplicarPose();
+      controls.enabled = state.tab !== 'reta';
+      atualizarDica();
+    }
+  }
+  function pararAnimacaoVista() {
+    if (!vista.anim) return;
+    vista.anim = null;
+    controls.enabled = state.tab !== 'reta';
+  }
+  // Volta à vista padrão da aba no modo atual (2D: sem deslocamento nem zoom; 3D: órbita inicial).
+  function voltarVistaPadrao() {
+    if (vista.modo === 'fixa') return;
+    pararAnimacaoVista();
+    aplicarPose();
+  }
+
+  // Botões "Ver em 3D / Ver em 2D" e "Vista padrão" (canto superior esquerdo da área livre).
+  const barraVista = document.getElementById('vistaBar');
+  const botaoVista = document.getElementById('vistaBtn');
+  function atualizarBarraVista() {
+    const fixa = vista.modo === 'fixa';
+    if (barraVista.classList.contains('hidden') !== fixa) {
+      barraVista.classList.toggle('hidden', fixa);
+      faixaLivre.cx = -1; // a pílula do topo volta a se centralizar no espaço que sobrou
+      posicionarPilula();
+    }
+    const destino = vista.anim ? vista.anim.para : vista.modo;
+    const proxima = destino === '2d' ? '3D' : '2D';
+    botaoVista.textContent = destino === '2d' ? '🧊 Ver em 3D' : '▭ Ver em 2D';
+    botaoVista.setAttribute('aria-label', 'Ver em ' + proxima + ' (tecla V)');
+    botaoVista.title = 'Ver em ' + proxima + ' (tecla V)';
+  }
+  botaoVista.addEventListener('click', alternarVista);
+  document.getElementById('vistaPadraoBtn').addEventListener('click', voltarVistaPadrao);
+  // Teclas: V alterna 2D/3D; 0 volta à vista padrão (fora de campos de texto).
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || vista.modo === 'fixa') return;
+    const tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key === 'v' || e.key === 'V') { alternarVista(); e.preventDefault(); }
+    else if (e.key === '0') { voltarVistaPadrao(); e.preventDefault(); }
+  });
 
   // Em tela larga, a pílula do topo fica centrada na faixa livre entre os painéis e nunca mais
   // larga que ela (assim não cobre botões do painel de controles nem dos resultados).
@@ -93,7 +277,11 @@
     const W = window.innerWidth;
     const ctrlAberto = !document.getElementById('controls').classList.contains('panel-collapsed');
     const statsAberto = !document.getElementById('stats').classList.contains('panel-collapsed');
-    const x0 = ctrlAberto ? 362 : 26, x1 = W - (statsAberto ? 348 : 26);
+    let x0 = ctrlAberto ? 362 : 26;
+    const x1 = W - (statsAberto ? 348 : 26);
+    // A barra "Ver em 3D / Vista padrão" fica no canto esquerdo da faixa: a pílula começa depois dela.
+    const barra = document.getElementById('vistaBar');
+    if (!telaEstreita.matches && barra && !barra.classList.contains('hidden')) x0 += (barra.offsetWidth || 140) + 16;
     const cx = Math.round((x0 + x1) / 2), max = Math.max(160, Math.round(x1 - x0 - 24));
     if (cx !== faixaLivre.cx) { faixaLivre.cx = cx; document.body.style.setProperty('--pilula-cx', cx + 'px'); }
     if (max !== faixaLivre.max) { faixaLivre.max = max; document.body.style.setProperty('--pilula-max', max + 'px'); }
@@ -102,6 +290,7 @@
   function aplicarProjecao() {
     posicionarPilula();
     const r = regiaoLivre();
+    ultimaRegiao.W = r.W; ultimaRegiao.H = r.H; ultimaRegiao.x0 = r.x0; ultimaRegiao.x1 = r.x1;
     renderer.setSize(r.W, r.H);
     camera.aspect = r.W / r.H;
     const cx = (r.x0 + r.x1) / 2;
@@ -111,21 +300,33 @@
     const novoFator = fatorDistancia(r);
     if (Math.abs(novoFator - fatorCamera) > 1e-6) {
       if (state.tab !== 'reta') {
-        // Mantém a órbita que o usuário escolheu; só reajusta o afastamento.
-        const alvo = controls.target;
-        const off = camera.position.clone().sub(alvo).multiplyScalar(novoFator / fatorCamera);
-        camera.position.copy(alvo).add(off);
-        controls.update();
+        const k = novoFator / fatorCamera;
+        pose.off.multiplyScalar(k);
+        if (vista.modo === '2d' && !vista.anim) {
+          // Mantém o deslocamento e o zoom que o professor escolheu; só reajusta a escala.
+          vista.meiaAltura *= k;
+          cameraOrto.position.sub(controls.target).multiplyScalar(k).add(controls.target);
+        } else if (!vista.anim) {
+          // Mantém a órbita que o usuário escolheu; só reajusta o afastamento.
+          const alvo = controls.target;
+          const off = camera.position.clone().sub(alvo).multiplyScalar(k);
+          camera.position.copy(alvo).add(off);
+          controls.update();
+        }
         atualizarNevoa();
       }
       fatorCamera = novoFator;
     }
+    projecaoOrto();
     ajustarReta(r);
     pedirRender();
   }
 
   function resetCameraView() {
     // A reta usa sempre esta mesma câmera; o tamanho da régua se adapta à tela (ajustarReta).
+    // A reta fica no eixo x, paralelo à tela (a câmera só inclina em torno de x): todos os pontos da
+    // reta estão à mesma profundidade, então o espaçamento das marcas na tela já é uniforme.
+    camAtiva = camera; controls.object = camera;
     camera.position.set(0, 6.5, 10.5);
     camera.lookAt(0, 0, 0);
     controls.target.set(0, 0, 0);
@@ -218,6 +419,7 @@
     const baseScale = 0.012 * scale * 28;
     sprite.scale.set(entry.aspect * baseScale, baseScale, 1);
     sprite.renderOrder = 999;
+    sprite.userData.texto = text; // o texto do rótulo (lido pelos testes em node)
     return sprite;
   }
 
@@ -566,6 +768,8 @@
   }
   function textoValor(num, den) {
     if (num % den === 0) return Lab.fmtE(num / den, 0);
+    // decimal exato com até 2 casas (5/2 = 2,5): '='; dízima (8/3 ≈ 2,67): '≈'
+    if ((num * 100) % den === 0) return `${Lab.fracao(num, den)} = ${Lab.fmtE(num / den, 2)}`;
     return `${Lab.fracao(num, den)} ≈ ${Lab.fmt(num / den, 2)}`;
   }
   function textoLadoEsquerdo(leftX, leftConst) {
@@ -784,6 +988,10 @@
     lay.positions.forEach((p, i) => { hw = Math.max(hw, Math.abs(p) + Math.max(lay.outers[i], 3.7)); maxOuter = Math.max(maxOuter, lay.outers[i]); });
     const tanMeio = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const dist = Math.max(12.35, hw / (tanMeio * REF_ASPECTO) * 1.05, (2 * maxOuter + 3.2) * 0.62);
+    // Vista 2D (de cima): engrenagens de −contorno a +contorno em z; a fileira de múltiplos fica à frente.
+    let zMax = 0;
+    lay.outers.forEach(o => { zMax = Math.max(zMax, o + 1.15 + 0.6); });
+    vista.caixaCima = { cx: 0, cz: (zMax - maxOuter) / 2, meiaX: hw, meiaZ: (zMax + maxOuter) / 2 };
     const dir = new THREE.Vector3(0, 6.5, 10.5).normalize();
     const tz = 0.7;
     posicionarCamera(dir.x * dist, 0.3 + dir.y * dist, tz + dir.z * dist, 0, 0.3, tz);
@@ -1205,13 +1413,13 @@
   const SUBTITULOS = { reta: 'Reta numérica — posicione o número certo na marca certa', mmcmdc: 'MMC com engrenagens · MDC com torres de blocos', fracoes: 'Barras de frações — compare equivalências e opere com frações', dinheiro: 'Descontos sucessivos e juros simples', balanca: 'Balança de operações — resolva equações mantendo o equilíbrio' };
   const DICAS = {
     reta: 'Zoom: botões + e −, pinça ou roda do mouse · arraste o vazio para deslizar a régua · arraste a bolinha (ou use as setas ← →)',
-    mmcmdc: 'Arraste uma engrenagem (dedo ou mouse) para girar as engrenagens · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
-    mdc: 'Toque num divisor N para separar as torres em blocos de N · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
-    fracoes: 'Escolha o numerador e o denominador de cada fração · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
-    fracSomar: 'Escolha as frações e os sinais · toque em "Próximo passo" para seguir a conta · arraste o vazio para girar a câmera',
-    fracMult: 'Escolha as frações e veja numerador × numerador e denominador × denominador · arraste o vazio para girar a câmera',
-    fracDiv: 'Arraste a Fração A e depois a Fração B (dedo ou mouse) para os espaços · arraste o vazio para girar a câmera',
-    dinheiro: 'Digite os valores no painel · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom',
+    mmcmdc: 'Arraste uma engrenagem (dedo ou mouse) para girar as engrenagens',
+    mdc: 'Toque num divisor N para separar as torres em blocos de N',
+    fracoes: 'Escolha o numerador e o denominador de cada fração',
+    fracSomar: 'Escolha as frações e os sinais · toque em "Próximo passo" para seguir a conta',
+    fracMult: 'Escolha as frações e veja numerador × numerador e denominador × denominador',
+    fracDiv: 'Arraste a Fração A e depois a Fração B (dedo ou mouse) para os espaços',
+    dinheiro: 'Digite os valores no painel',
     balanca: 'Digite a equação e toque em "Próximo" para ver cada passo da resolução',
   };
   // A dica do topo (e a da gaveta, no celular) segue a aba e o modo atuais.
@@ -1223,10 +1431,60 @@
     return state.tab;
   }
   function atualizarDica() {
-    const dica = DICAS[chaveDica()];
+    const dica = DICAS[chaveDica()] + (DICA_VISTA[vista.anim ? vista.anim.para : vista.modo] || '');
     document.getElementById('hintText').innerHTML = '<span class="dot"></span> ' + dica;
     document.getElementById('hintGaveta').textContent = dica;
   }
+  // Como mover a vista, conforme a vista atual (a reta tem o próprio zoom, já descrito na dica dela).
+  // (No toque, sem a dica da tecla V.)
+  const DICA_VISTA = {
+    '2d': ' · arraste o vazio para deslizar · pinça ou roda do mouse para zoom' + (Lab.toque ? '' : ' · V: ver em 3D'),
+    '3d': ' · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom' + (Lab.toque ? '' : ' · V: ver em 2D'),
+    fixa: '',
+  };
+  // ---------------- Endereço #aba=<slug> e bloco "Praticar" ----------------
+  const NOMES_ABA = { reta: 'Reta Numérica', mmcmdc: 'MMC e MDC', fracoes: 'Frações Equivalentes', dinheiro: 'Descontos e Juros', balanca: 'Balança de Operações' };
+  function abaDoSlug(slug) {
+    if (!slug) return null;
+    if (NOMES_ABA[slug]) return slug; // também aceita o nome interno (reta, mmcmdc, …)
+    return Object.keys(NOMES_ABA).find(k => Lab.slug(NOMES_ABA[k]) === slug) || null;
+  }
+  function atualizarEndereco() {
+    if (typeof history === 'undefined' || !history.replaceState) return;
+    const novo = '#aba=' + Lab.slug(NOMES_ABA[state.tab]);
+    try { if (location.hash !== novo) history.replaceState(null, '', novo); } catch (err) {}
+  }
+  function abrirAbaDoEndereco() {
+    const aba = abaDoSlug(typeof location !== 'undefined' ? Lab.abaDoEndereco() : null);
+    if (!aba || aba === state.tab) return;
+    const btn = document.querySelector(`.tab-btn[data-tab="${aba}"]`);
+    if (btn) btn.click();
+  }
+  window.addEventListener('hashchange', abrirAbaDoEndereco);
+  // Descritores SAMAC de cada aba e o título da lista de questões (js/listas/g*.js).
+  const PRATICAR = {
+    reta: ['9N2', '9N3', '9N8', '9N7', '9N10'],
+    mmcmdc: ['9N1'],
+    fracoes: ['9N6', '9N4', '9N5', '9N9'],
+    dinheiro: ['9N11', '9N12'],
+    balanca: ['9A5', '9A2'],
+  };
+  const TITULOS_LISTA = {
+    '9N1': 'MMC e MDC', '9N2': 'Números inteiros na reta', '9N3': 'Operações com números inteiros', '9N4': 'Significados de fração',
+    '9N5': 'Fração, decimal e porcentagem: o mesmo número', '9N6': 'Frações equivalentes',
+    '9N7': 'Ordens decimais: décimos, centésimos e milésimos', '9N8': 'Frações e decimais na reta numérica',
+    '9N9': 'Problemas com operações com frações e decimais', '9N10': 'Números irracionais e radicais',
+    '9N11': 'Porcentagem, acréscimos e descontos', '9N12': 'Juros simples',
+    '9A2': 'Equações e inequações que representam problemas', '9A5': 'Problemas com equações do 1º grau',
+  };
+  const QUESTOES_POR_LISTA = 25;
+  document.querySelectorAll('.praticar').forEach(bloco => {
+    const lista = PRATICAR[bloco.dataset.praticar] || [];
+    bloco.innerHTML = '<div class="group-title"><span class="num">✎</span> Praticar</div>' +
+      lista.map(d => `<a class="ctrl-btn pratica-btn" data-descritor="${d}" href="${Lab.urlLista(d)}">` +
+        `<b>${d}</b> · ${TITULOS_LISTA[d]} — ${QUESTOES_POR_LISTA} questões</a>`).join('');
+  });
+
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       state.tab = btn.dataset.tab;
@@ -1234,9 +1492,11 @@
       document.querySelectorAll('.tabpanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
       document.querySelectorAll('.statspanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
       document.getElementById('topSubtitle').textContent = SUBTITULOS[state.tab];
+      vistaDaAba(); // cada aba abre na sua vista padrão (2D ou 3D): nada "vaza" da aba anterior
       atualizarDica();
+      atualizarEndereco();
       // The reta tab uses its own pan/zoom, so OrbitControls stays off there; everywhere else,
-      // dragging empty space can freely orbit.
+      // dragging empty space orbits (3D) or slides (2D).
       controls.enabled = state.tab !== 'reta';
       if (state.tab === 'reta') {
         resetCameraView(); // reta's coordinate mapping assumes this exact fixed camera
@@ -1256,6 +1516,7 @@
       }
       medirTopo();
       rebuild();
+      if (Lab.aula) Lab.aula.trocouAba(); // modo aula: perguntas da aba nova, pergunta 1, passo 1
     });
   });
   document.querySelectorAll('.mmcmdc-mode-btn').forEach(btn => {
@@ -1266,6 +1527,7 @@
       document.getElementById('mdcParams').classList.toggle('hidden', btn.dataset.mode !== 'mdc');
       document.getElementById('mmcStats').classList.toggle('hidden', btn.dataset.mode !== 'mmc');
       document.getElementById('mdcStats').classList.toggle('hidden', btn.dataset.mode !== 'mdc');
+      vistaDaAba(); // engrenagens (2D de cima) e torres (2D de frente): cada modo volta à sua vista padrão
       atualizarDica();
       // The Torres view auto-frames the camera to whatever heights/count it has — without
       // resetting here, that leftover framing "leaks" into the gear view when switching back,
@@ -2571,8 +2833,10 @@
   // The fraction-operations screens lay everything out in a vertical X-Y plane facing the
   // camera, so dragging a fraction stack there needs its own plane to raycast against.
   const fracPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.4);
+  // Raios sempre pela câmera ATIVA (perspectiva na 3D, ortográfica na 2D).
+  function raioPor(ndc) { camAtiva.updateMatrixWorld(); raycaster.setFromCamera(ndc, camAtiva); }
   function fracPlaneHit() {
-    raycaster.setFromCamera(pointerNDC, camera);
+    raioPor(pointerNDC);
     const p = new THREE.Vector3();
     return raycaster.ray.intersectPlane(fracPlane, p) ? p : null;
   }
@@ -2591,13 +2855,13 @@
   }
   function updatePointerNDC(e) { ndcDe(e.clientX, e.clientY, pointerNDC); }
   function floorHit() {
-    raycaster.setFromCamera(pointerNDC, camera);
+    raioPor(pointerNDC);
     const p = new THREE.Vector3();
     return raycaster.ray.intersectPlane(floorPlane, p) ? p : null;
   }
   const ndcTmp = new THREE.Vector2();
   function floorHitEm(clientX, clientY) {
-    raycaster.setFromCamera(ndcDe(clientX, clientY, ndcTmp), camera);
+    raioPor(ndcDe(clientX, clientY, ndcTmp));
     const p = new THREE.Vector3();
     return raycaster.ray.intersectPlane(floorPlane, p) ? p : null;
   }
@@ -2622,8 +2886,9 @@
       if (ponteiros.size === 2) { iniciarPinca(); e.preventDefault(); return; }
       if (ponteiros.size > 2) return;
     }
+    if (vista.anim) return; // durante a transição 2D↔3D, nada se arrasta
     updatePointerNDC(e);
-    raycaster.setFromCamera(pointerNDC, camera);
+    raioPor(pointerNDC);
     const hits = raycaster.intersectObjects(vertexMeshes, false);
     if (hits.length > 0 && hits[0].object.userData.isNumberMarker) {
       dragMode = 'numberMarker';
@@ -2756,7 +3021,7 @@
       if (ponteiros.size < 2) { dragMode = null; pinca = null; }
       return;
     }
-    if (dragMode === 'gear' && state.tab === 'mmcmdc') controls.enabled = true;
+    if (dragMode === 'gear' && state.tab === 'mmcmdc' && !vista.anim) controls.enabled = true;
     if (dragMode === 'divFrac') {
       controls.enabled = state.tab !== 'reta';
       const d = state.fracoes.divisao;
@@ -2792,6 +3057,7 @@
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (Lab.aula && Lab.aula.ativo) return; // no modo aula, as setas passam os passos da aula
       const step = passoAtual();
       const idx = state.markerValue / step;
       const novoIdx = e.key === 'ArrowRight' ? Math.floor(idx + 1e-6) + 1 : Math.ceil(idx - 1e-6) - 1;
@@ -2978,6 +3244,7 @@
     requestAnimationFrame(animate);
     if (document.hidden) return;
     if (rebuildPendente) rebuild();
+    if (vista.anim) passoAnimacaoVista(performance.now());
     // The gear "girar até alinhar" animation just spins the persistent gear groups.
     const mmc = state.mmcmdc.mmc;
     if (state.tab === 'mmcmdc' && state.mmcmdc.mode === 'mmc' && mmc.animating && gearGroups.length === mmc.teeth.length) {
@@ -3008,10 +3275,318 @@
     if (controls.enabled) controls.update(); // com amortecimento, dispara 'change' enquanto se move
     if (precisaRender) {
       precisaRender = false;
-      renderer.render(scene, camera);
+      renderer.render(scene, camAtiva);
     }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pedirRender(); });
+
+  // ================= Modo aula: "Pergunte à turma" (Fase 2; js/aula.js) =================
+  // Cada pergunta: preparar() deixa o laboratório no ponto de partida; fazer() muda o laboratório
+  // e devolve o texto do que mudou. A resposta é exatamente o que o laboratório mostra depois do
+  // fazer() (conferido em node: revisao/testes-numeros/aula_numeros.js).
+  function clicar(sel) { const b = document.querySelector(sel); if (b) b.click(); }
+  // Reta: o número (texto como o professor digitaria, ou alvo pronto), a bolinha num lugar e a régua
+  // centrada em `centro`, com marcas de `passo` em `passo` (1 = inteiros, 0,1 = décimos).
+  function aulaReta(numero, bolinha, centro, passo) {
+    const alvo = typeof numero === 'string' ? parseCustomNumber(numero) : numero;
+    prepararPergunta(alvo, true);
+    state.markerValue = bolinha; // não conta como "moveu": o Verificar continua pedindo para arrastar
+    aulaVistaReta(centro, passo);
+  }
+  function aulaVistaReta(centro, passo) {
+    state.view.center = centro;
+    state.view.halfWidth = Math.max(minHalfWidthFor(state.target, R.divisoes), passo * R.divisoes / 2);
+    rebuild();
+  }
+  function aulaIrracional(label) {
+    const p = IRRACIONAIS.find(i => i.label === label);
+    return { kind: 'irracional', value: p.value, label: p.label, note: p.note, tol: 0.05 };
+  }
+  function aulaEngrenagens(dentes) {
+    if (state.mmcmdc.mode !== 'mmc') clicar('.mmcmdc-mode-btn[data-mode="mmc"]');
+    state.mmcmdc.mmc.teeth = dentes.slice();
+    clicar(`.mmc-count-btn[data-count="${dentes.length}"]`); // zera, refaz os campos e a cena
+  }
+  function aulaTrocarDentes(dentes) {
+    const st = state.mmcmdc.mmc;
+    st.teeth = dentes.slice();
+    zerarEngrenagens();
+    st.needsReframe = true;
+    renderTeethInputs();
+  }
+  function aulaTorres(valores, divisor) {
+    if (state.mmcmdc.mode !== 'mdc') clicar('.mmcmdc-mode-btn[data-mode="mdc"]');
+    const st = state.mmcmdc.mdc;
+    valores.forEach((v, i) => { st.values[i] = v; });
+    clicar(`.mdc-count-btn[data-count="${valores.length}"]`); // campos, divisores e cena; revelado = não
+    escolherDivisor(divisor);
+  }
+  function aulaMostrarMdc(divisor) {
+    escolherDivisor(divisor);
+    state.mmcmdc.mdc.revealed = true;
+    rebuild();
+  }
+  function aulaFracoesRefazer() { renderFracBarsInputs(); if (state.tab === 'fracoes') resetFracoesCamera(); rebuild(); }
+  function aulaComparar(barras) {
+    if (state.fracoes.mode !== 'comparar') clicar('.frac-mode-btn[data-mode="comparar"]');
+    barras.forEach(([n, d], i) => { state.fracoes.bars[i] = { num: n, den: d }; });
+    clicar(`.frac-count-btn[data-count="${barras.length}"]`);
+  }
+  function aulaBarra(i, n, d) { state.fracoes.bars[i] = { num: n, den: d }; aulaFracoesRefazer(); }
+  function aulaOperar(op, fracs) {
+    if (state.fracoes.mode !== 'operar') clicar('.frac-mode-btn[data-mode="operar"]');
+    clicar(`.frac-op-btn[data-op="${op}"]`);
+    fracs.forEach(([n, d, s], i) => { state.fracoes.opFracs[i] = { num: n, den: d, sign: s || 1 }; });
+    if (op !== 'dividir') clicar(`.frac-opcount-btn[data-count="${fracs.length}"]`);
+    state.fracoes.stepIndex = 0;
+    resetDivisao();
+    aulaFracoesRefazer();
+  }
+  function aulaDesconto(preco, percs) {
+    if (state.dinheiro.mode !== 'desconto') clicar('.dinheiro-mode-btn[data-mode="desconto"]');
+    const st = state.dinheiro.desconto;
+    st.preco = preco;
+    document.getElementById('descPrecoInput').value = Lab.fmtE(preco, 2);
+    document.getElementById('descAviso').textContent = '';
+    percs.forEach((p, i) => { st.percentuais[i] = p; });
+    clicar(`.desc-count-btn[data-count="${percs.length}"]`); // campos, câmera e cena
+  }
+  function aulaJuros(capital, taxa, tempo) {
+    if (state.dinheiro.mode !== 'juros') clicar('.dinheiro-mode-btn[data-mode="juros"]');
+    const st = state.dinheiro.juros;
+    st.capital = capital; st.taxa = taxa; st.tempo = tempo;
+    document.getElementById('jurosCapitalInput').value = Lab.fmtE(capital, 2);
+    document.getElementById('jurosTaxaInput').value = Lab.fmtE(taxa, 4);
+    document.getElementById('jurosTempoInput').value = tempo;
+    document.getElementById('jurosAviso').textContent = '';
+    if (state.tab === 'dinheiro') resetDinheiroCamera();
+    rebuild();
+  }
+  function aulaBalanca(a, b, c) {
+    document.getElementById('balA').value = a;
+    document.getElementById('balB').value = b;
+    document.getElementById('balC').value = c;
+    aplicarEntradasBalanca(null); // passo 1 da resolução
+  }
+  function aulaPassoBalanca(k) {
+    const n = computeBalancaSteps(state.balanca.a, state.balanca.b, state.balanca.c).length;
+    state.balanca.stepIndex = k < 0 ? n - 1 : Math.min(k, n - 1);
+    rebuild();
+  }
+
+  const M = MENOS;
+  const PERGUNTAS_AULA = {
+    'reta-numerica': [
+      { id: 'reta-negativos',
+        pergunta: `A bolinha amarela está no <b>${M}3</b>. Qual número é maior: <b>${M}8</b> ou <b>${M}3</b>?`,
+        alternativas: [`${M}8, porque 8 é maior que 3`, `${M}3, porque fica mais à direita`, 'São iguais: os dois são negativos'],
+        correta: 1,
+        preparar() { aulaReta(M + '8', -3, -4, 1); },
+        fazer() { reveal(); return `Mostrei onde fica o ${M}8 (bolinha azul, com o número em cima).`; },
+        resposta: `${M}3 é maior: o ${M}8 fica à esquerda do ${M}3.`,
+        porque: 'Na reta, quanto mais à direita, maior o número. Entre os negativos, o que está mais longe do zero é o menor.' },
+      { id: 'reta-decimal-negativo',
+        pergunta: `Onde fica o número <b>${M}3,5</b> na reta?`,
+        alternativas: [`Entre ${M}3 e ${M}2`, `Entre ${M}4 e ${M}3`, 'Entre 3 e 4', `Exatamente no ${M}3`],
+        correta: 1,
+        preparar() { aulaReta(M + '3,5', 0, -2, 1); },
+        fazer() { reveal(); return `Mostrei onde fica o ${M}3,5 (bolinha azul).`; },
+        resposta: `Entre ${M}4 e ${M}3, bem no meio.`,
+        porque: `${M}3,5 é o ${M}3 e mais meia unidade para a esquerda. Por isso ${M}3,5 é menor que ${M}3.` },
+      { id: 'reta-fracao',
+        pergunta: 'Onde fica a fração <b>7/4</b> na reta?',
+        alternativas: ['Entre 0 e 1', 'Entre 1 e 2', 'Entre 4 e 5', 'Entre 7 e 8'],
+        correta: 1,
+        preparar() { aulaReta('7/4', 0, 3, 1); },
+        fazer() { reveal(); return 'Mostrei onde fica o 7/4 (bolinha azul).'; },
+        resposta: 'Entre 1 e 2: 7/4 = 1,75.',
+        porque: '7/4 são 7 quartos. 4 quartos formam 1 inteiro e sobram 3 quartos: 7/4 = 1 + 3/4 = 1,75.' },
+      { id: 'reta-decimais',
+        pergunta: 'A bolinha amarela está no <b>0,5</b>. O número <b>0,45</b> fica à direita ou à esquerda dela?',
+        alternativas: ['À direita: 45 é maior que 5', 'À esquerda: 0,45 é menor que 0,5', 'No mesmo lugar'],
+        correta: 1,
+        preparar() { aulaReta('0,45', 0.5, 0.5, 0.1); },
+        fazer() { reveal(); return 'Mostrei onde fica o 0,45 (bolinha azul).'; },
+        resposta: 'À esquerda: 0,45 é menor que 0,5.',
+        porque: '0,5 = 0,50. Compare os centésimos: 45 centésimos é menos que 50 centésimos.' },
+      { id: 'reta-raiz',
+        pergunta: 'Onde fica <b>√2</b> na reta?',
+        alternativas: ['Exatamente no 2', 'Entre 1 e 2, perto do 1,4', 'Entre 2 e 3', 'Exatamente no 1,4'],
+        correta: 1,
+        preparar() { aulaReta(aulaIrracional('√2'), 0, 1, 1); },
+        fazer() { reveal(); aulaVistaReta(1.45, 0.1); return 'Mostrei o √2 e dei zoom: ele fica entre 1,4 e 1,5.'; },
+        resposta: 'Entre 1 e 2, perto do 1,4 (√2 ≈ 1,414).',
+        porque: '1,4 × 1,4 = 1,96 e 1,5 × 1,5 = 2,25: o número que vezes ele mesmo dá 2 está entre 1,4 e 1,5. E nunca cai numa marca: os decimais não terminam.' },
+    ],
+    'mmc-e-mdc': [
+      { id: 'mmc-4-6',
+        pergunta: 'As engrenagens têm <b>4</b> e <b>6</b> dentes. Depois de quantos dentes as marcas amarelas voltam a se encontrar no centro?',
+        alternativas: ['10', '12', '24', '2'],
+        correta: 1,
+        preparar() { aulaEngrenagens([4, 6]); },
+        fazer() { startGearAnimation(); return 'Girei as engrenagens até as marcas se alinharem.'; },
+        resposta: '12 dentes: MMC(4, 6) = 12.',
+        porque: 'A de 4 dentes passa por 4, 8, 12…; a de 6, por 6, 12, 18… O 12 é o primeiro número que aparece nas duas listas.' },
+      { id: 'mmc-4-5',
+        pergunta: 'Vou trocar a engrenagem de 6 dentes por uma de <b>5</b>. As marcas vão se alinhar antes ou depois do 12?',
+        alternativas: ['Antes: em 5 dentes', 'Antes: em 10 dentes', 'Depois: em 20 dentes', 'Igual: em 12 dentes'],
+        correta: 2,
+        preparar() { aulaEngrenagens([4, 6]); },
+        fazer() { aulaTrocarDentes([4, 5]); startGearAnimation(); return 'Troquei a 2ª engrenagem de 6 para 5 dentes e girei até alinhar.'; },
+        resposta: 'Depois: em 20 dentes. MMC(4, 5) = 20.',
+        porque: '4 e 5 só têm o 1 como divisor comum (são primos entre si), então o MMC é 4 × 5 = 20. Menos dentes não quer dizer alinhar antes.' },
+      { id: 'mdc-bodega',
+        pergunta: 'Na bodega há <b>24</b> rapaduras e <b>36</b> cocadas (as torres A e B). Os pacotes terão todos a mesma quantidade, sem sobrar doce. Qual é o maior pacote possível?',
+        alternativas: ['6 doces', '12 doces', '24 doces', '72 doces'],
+        correta: 1,
+        preparar() { aulaTorres([24, 36], 2); },
+        fazer() { aulaMostrarMdc(12); return 'Testei blocos de 12 e mostrei o MDC.'; },
+        resposta: '12 doces por pacote: MDC(24, 36) = 12.',
+        porque: '24 = 2 × 12 e 36 = 3 × 12, sem sobra. Blocos de 6 também servem, mas não são os maiores; 24 não divide 36, e 72 é o MMC.' },
+      { id: 'mdc-primos',
+        pergunta: 'Torres de <b>8</b> e <b>15</b> cubos. Qual é o maior bloco que divide as duas torres sem sobrar cubo?',
+        alternativas: ['1', '3', '5', '8'],
+        correta: 0,
+        preparar() { aulaTorres([8, 15], 2); },
+        fazer() { aulaMostrarMdc(1); return 'Testei blocos de 1 e mostrei o MDC.'; },
+        resposta: '1: MDC(8, 15) = 1.',
+        porque: 'Os divisores de 8 são 1, 2, 4 e 8; os de 15 são 1, 3, 5 e 15. Só o 1 é comum: 8 e 15 são primos entre si.' },
+    ],
+    'fracoes-equivalentes': [
+      { id: 'frac-oitavos',
+        pergunta: 'A barra A é <b>3/4</b>. A barra B está em oitavos. Com quantos oitavos a barra B termina no mesmo lugar que a A?',
+        alternativas: ['3/8', '4/8', '6/8', '7/8'],
+        correta: 2,
+        preparar() { aulaComparar([[3, 4], [1, 8]]); },
+        fazer() { aulaBarra(1, 6, 8); return 'Mudei a barra B de 1/8 para 6/8.'; },
+        resposta: '6/8: 3/4 e 6/8 são equivalentes.',
+        porque: 'Cada quarto se divide em 2 oitavos: 3 quartos = 3 × 2 = 6 oitavos. Multiplicar em cima e embaixo pelo mesmo número não muda o valor.' },
+      { id: 'frac-comparar',
+        pergunta: 'Qual fração é maior: <b>3/4</b> ou <b>3/5</b>?',
+        alternativas: ['3/5, porque 5 é maior que 4', '3/4: quartos são pedaços maiores', 'São iguais: as duas têm 3 pedaços'],
+        correta: 1,
+        preparar() { aulaComparar([[3, 4], [1, 5]]); },
+        fazer() { aulaBarra(1, 3, 5); return 'Mudei a barra B de 1/5 para 3/5.'; },
+        resposta: '3/4 é maior que 3/5.',
+        porque: 'Mesmo numerador: ganha quem tem pedaços maiores, e o inteiro em 4 partes dá pedaços maiores que em 5. 3/4 = 0,75 e 3/5 = 0,6.' },
+      { id: 'frac-impropria',
+        pergunta: 'Se a barra B passar de 3/4 para <b>5/4</b>, ela fica menor, igual ou maior que 1 inteiro?',
+        alternativas: ['Menor que 1 inteiro', 'Igual a 1 inteiro', 'Maior: 1 inteiro e 1/4'],
+        correta: 2,
+        preparar() { aulaComparar([[1, 4], [3, 4]]); },
+        fazer() { aulaBarra(1, 5, 4); return 'Mudei a barra B de 3/4 para 5/4.'; },
+        resposta: 'Maior que 1: 5/4 = 1 inteiro e 1/4.',
+        porque: '4/4 já formam 1 inteiro; com 5 quartos, passa 1 quarto. Quando o numerador é maior que o denominador, a fração é maior que 1.' },
+      { id: 'frac-somar',
+        pergunta: 'Quanto dá <b>1/2 + 1/3</b>?',
+        alternativas: ['2/5', '2/6', '5/6', '1/6'],
+        correta: 2,
+        preparar() { aulaOperar('somar', [[1, 2], [1, 3]]); },
+        fazer() { state.fracoes.stepIndex = 4; resetFracoesCamera(); rebuild(); return 'Fiz os 5 passos da conta (de cima para baixo): MMC, frações equivalentes e soma.'; },
+        resposta: '5/6.',
+        porque: 'Não se somam os denominadores: com o MMC(2, 3) = 6, 1/2 = 3/6 e 1/3 = 2/6. Então 3/6 + 2/6 = 5/6.' },
+      { id: 'frac-dividir',
+        pergunta: 'Quanto dá <b>1/2 ÷ 1/4</b>? (Quantos quartos cabem em meio?)',
+        alternativas: ['1/8', '1/6', '2', '4'],
+        correta: 2,
+        preparar() { aulaOperar('dividir', [[1, 2], [1, 4]]); },
+        fazer() { const d = state.fracoes.divisao; d.aPlaced = true; d.bPlaced = true; rebuild(); return 'Coloquei a 1ª fração e a 2ª invertida: 1/2 × 4/1.'; },
+        resposta: '2.',
+        porque: 'Dividir por 1/4 é multiplicar por 4: 1/2 × 4/1 = 4/2 = 2. Em meio inteiro cabem 2 quartos; o resultado ficou maior que 1/2.' },
+    ],
+    'descontos-e-juros': [
+      { id: 'desc-sucessivo',
+        pergunta: 'Numa loja de Sobral, um tênis de <b>R$ 200,00</b> tem 10% de desconto. Depois, mais <b>10%</b> sobre o novo preço. O desconto total é de 20%?',
+        alternativas: ['Sim: paga R$ 160,00', 'Não: paga R$ 162,00 (19% de desconto)', 'Não: paga R$ 180,00 (só vale um)'],
+        correta: 1,
+        preparar() { aulaDesconto(200, [10]); },
+        fazer() { state.dinheiro.desconto.percentuais[1] = 10; clicar('.desc-count-btn[data-count="2"]'); return 'Coloquei o 2º desconto, de 10%.'; },
+        resposta: 'Não: R$ 200,00 → R$ 180,00 → R$ 162,00. Economia de R$ 38,00 (19%).',
+        porque: 'O 2º desconto é 10% de R$ 180,00 (R$ 18,00), não de R$ 200,00. Por isso, dois descontos de 10% dão menos que 20%.' },
+      { id: 'desc-feira',
+        pergunta: 'Na feira de Coreaú, uma rede custa <b>R$ 40,00</b>, com 10% de desconto. Se o desconto subir para <b>25%</b>, quanto ela vai custar?',
+        alternativas: ['R$ 15,00', 'R$ 27,00', 'R$ 30,00', 'R$ 36,00'],
+        correta: 2,
+        preparar() { aulaDesconto(40, [10]); },
+        fazer() { state.dinheiro.desconto.percentuais[0] = 25; renderDescPercInputs(); rebuild(); return 'Mudei o desconto de 10% para 25%.'; },
+        resposta: 'R$ 30,00.',
+        porque: '25% é a quarta parte: R$ 40,00 ÷ 4 = R$ 10,00 de desconto. O novo desconto vale sobre os R$ 40,00, não sobre o preço com os 10%.' },
+      { id: 'juros-tempo',
+        pergunta: '<b>R$ 1.000,00</b> a juros simples de 2% ao mês rendem R$ 120,00 em 6 meses. E em <b>12 meses</b>, quanto rendem de juros?',
+        alternativas: ['R$ 120,00', 'R$ 240,00', 'R$ 480,00', 'R$ 1.240,00'],
+        correta: 1,
+        preparar() { aulaJuros(1000, 2, 6); },
+        fazer() { aulaJuros(1000, 2, 12); return 'Mudei o tempo de 6 para 12 meses (períodos).'; },
+        resposta: 'R$ 240,00 de juros.',
+        porque: 'No juro simples, cada mês rende o mesmo: 2% de R$ 1.000,00 = R$ 20,00. Em 12 meses, 12 × 20 = R$ 240,00: dobrou o tempo, dobrou o juro.' },
+      { id: 'juros-taxa',
+        pergunta: 'Com R$ 1.000,00 por 6 meses, se a taxa cair de 2% para <b>1% ao mês</b>, qual será o montante (capital + juros)?',
+        alternativas: ['R$ 1.006,00', 'R$ 1.060,00', 'R$ 1.120,00', 'R$ 1.600,00'],
+        correta: 1,
+        preparar() { aulaJuros(1000, 2, 6); },
+        fazer() { aulaJuros(1000, 1, 6); return 'Mudei a taxa de 2% para 1% ao mês.'; },
+        resposta: 'R$ 1.060,00.',
+        porque: '1% de R$ 1.000,00 = R$ 10,00 por mês; em 6 meses, R$ 60,00 de juros. Montante = 1.000 + 60 = R$ 1.060,00.' },
+    ],
+    'balanca-de-operacoes': [
+      { id: 'bal-primeiro-passo',
+        pergunta: 'A balança mostra <b>2x + 3 = 11</b>. Para começar a isolar o x, o que fazemos?',
+        alternativas: ['Tirar 3 dos dois pratos', 'Tirar 3 só do prato da esquerda', 'Dividir só o prato da esquerda por 2', 'Somar 3 nos dois pratos'],
+        correta: 0,
+        preparar() { aulaBalanca(2, 3, 11); },
+        fazer() { aulaPassoBalanca(1); return 'Tirei 3 dos dois pratos.'; },
+        resposta: 'Tirar 3 dos dois pratos: fica 2x = 8.',
+        porque: 'O que se faz de um lado tem de ser feito do outro, senão a balança desequilibra. Tirar 3 dos dois lados some com o + 3.' },
+      { id: 'bal-dividir',
+        pergunta: 'Agora a balança mostra <b>2x = 8</b>. Quanto vale cada x?',
+        alternativas: ['16', '6', '4', '10'],
+        correta: 2,
+        preparar() { aulaBalanca(2, 3, 11); aulaPassoBalanca(1); },
+        fazer() { aulaPassoBalanca(2); return 'Dividi os dois pratos por 2.'; },
+        resposta: 'x = 4.',
+        porque: 'Dois x pesam 8; dividindo os dois pratos por 2, um x pesa 8 ÷ 2 = 4. Conferindo: 2 × 4 + 3 = 11.' },
+      { id: 'bal-caju',
+        pergunta: 'Três sacos iguais de castanha de caju (x) e mais 2 kg pesam o mesmo que 14 kg: <b>3x + 2 = 14</b>. Quanto pesa cada saco?',
+        alternativas: ['4 kg', '12 kg', '16/3 kg (cerca de 5,33 kg)', '36 kg'],
+        correta: 0,
+        preparar() { aulaBalanca(3, 2, 14); },
+        fazer() { aulaPassoBalanca(-1); return 'Resolvi a balança: tirei 2 dos dois pratos e dividi os dois por 3.'; },
+        resposta: 'x = 4: cada saco pesa 4 kg.',
+        porque: 'Tirando 2 kg dos dois lados, 3x = 12; dividindo os dois lados por 3, x = 4. Conferindo: 3 × 4 + 2 = 14.' },
+      { id: 'bal-fracao',
+        pergunta: 'E na balança <b>2x + 1 = 6</b>: quanto vale x?',
+        alternativas: ['x = 2', 'x = 3', 'x = 5/2 = 2,5', 'Não tem solução: 5 não se divide por 2'],
+        correta: 2,
+        preparar() { aulaBalanca(2, 1, 6); },
+        fazer() { aulaPassoBalanca(-1); return 'Resolvi a balança: tirei 1 dos dois pratos e dividi os dois por 2.'; },
+        resposta: 'x = 5/2 = 2,5.',
+        porque: 'Tirando 1 dos dois lados, 2x = 5; dividindo por 2, x = 5/2 = 2,5 (a solução não precisa ser inteira). Conferindo: 2 × 2,5 + 1 = 6.' },
+    ],
+  };
+
+  // Painéis: no modo aula, recolhidos (o professor ainda abre pelo botão); ao sair, como estavam.
+  let paineisAntesDaAula = null;
+  if (Lab.aula) {
+    Lab.aula.iniciar({
+      perguntas: PERGUNTAS_AULA,
+      abaAtual: () => Lab.slug(NOMES_ABA[state.tab]),
+      aoEntrar() {
+        paineisAntesDaAula = { ctrl: controlsPanel.classList.contains('panel-collapsed'), stats: statsPanel.classList.contains('panel-collapsed') };
+        setControlsCollapsed(true);
+        setStatsCollapsed(true);
+      },
+      aoSair() {
+        if (paineisAntesDaAula) {
+          setControlsCollapsed(paineisAntesDaAula.ctrl);
+          setStatsCollapsed(paineisAntesDaAula.stats);
+          paineisAntesDaAula = null;
+        } else { medirTopo(); aplicarProjecao(); }
+      },
+      pedirRender,
+    });
+  }
+  // Para os testes em node (revisao/testes-numeros).
+  window.__numeros = { state, PERGUNTAS_AULA, R, valueToWorld, computeBalancaSteps };
 
   // ---------------- Início ----------------
   if (telaEstreita.matches) setStatsCollapsed(true);          // no celular os resultados começam fechados
@@ -3049,5 +3624,7 @@
 
   resetCameraView();
   newQuestion('inteiros');
+  atualizarBarraVista();
+  abrirAbaDoEndereco(); // numeros.html#aba=mmc-e-mdc abre direto na aba pedida
   animate();
 })();

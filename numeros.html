@@ -332,6 +332,19 @@
 
   .hidden { display: none !important; }
 
+  /* ---------- Vista 2D / 3D (canto superior esquerdo da área livre, abaixo do cabeçalho) ---------- */
+  #vistaBar {
+    position: fixed; top: calc(var(--header-h) + 8px); left: 374px; z-index: 4;
+    display: flex; flex-direction: column; gap: 6px; width: 132px;
+  }
+  body.controles-recolhidos #vistaBar { left: 38px; }
+  #vistaBar .ctrl-btn { background: var(--panel-bg); backdrop-filter: blur(6px); padding: 8px 10px; text-align: left; white-space: nowrap; }
+  #vistaBar .ctrl-btn:hover { background: rgba(40,70,120,0.95); }
+
+  /* ---------- Praticar: um botão por descritor, abre a lista de questões ---------- */
+  .pratica-btn { display: block; width: 100%; margin-top: 8px; text-decoration: none; text-align: left; line-height: 1.4; }
+  .pratica-btn b { color: var(--yellow); font-family: 'JetBrains Mono', monospace; }
+
   @media (max-width: 900px) {
     /* Celular/tablet em pé: cena no topo, controles numa gaveta inferior que recolhe. */
     body { --gaveta: 42vh; }
@@ -382,8 +395,27 @@
     #annotateToolbar:not(.aberta) .anot-extra { display: none; }
     .annotate-btn { width: 44px; height: 44px; }
     .annotate-swatches { margin-top: 0; align-items: center; }
+    /* Celular: acima da gaveta, no canto oposto ao da caneta; sobe quando a barra da caneta abre. */
+    #vistaBar, body.controles-recolhidos #vistaBar { top: auto; left: 8px; bottom: calc(var(--gaveta) + 12px); flex-direction: row; width: auto; transition: bottom 0.25s ease; }
+    #vistaBar .ctrl-btn { min-height: 44px; padding: 8px 10px; }
+    #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + 70px); }
   }
-</style></head><body>
+
+  /* ---------- Modo aula (Fase 2; o geral está em css/aula.css) ---------- */
+  /* No passo 1 a pílula do topo some: em algumas abas ela já mostraria o resultado. */
+  body.modo-aula.aula-passo-1 #shapeNameBanner { visibility: hidden; }
+  body.modo-aula #vistaBar { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); }
+  @media (max-width: 900px) {
+    body.modo-aula { --aula-base: var(--gaveta); }
+    body.modo-aula #shapeNameBanner { font-size: 15px; }
+    body.modo-aula #statsToggle, body.modo-aula #statsToggle.panel-collapsed { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); }
+    body.modo-aula #stats { top: calc(var(--header-h) + var(--aula-cartao-h) + 60px); max-height: max(120px, calc(100% - var(--header-h) - var(--aula-cartao-h) - 60px - var(--gaveta) - var(--aula-barra-h) - 80px)); }
+    body.modo-aula #vistaBar, body.modo-aula.controles-recolhidos #vistaBar { top: auto; bottom: calc(var(--gaveta) + var(--aula-barra-h) + 12px); }
+    body.modo-aula #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + var(--aula-barra-h) + 70px); }
+  }
+</style>
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase2">
+</head><body>
 
 <div id="scene-container"></div>
 <canvas id="annotateCanvas"></canvas>
@@ -400,6 +432,11 @@
     <button type="button" class="annotate-swatch" data-color="#ff5c5c" style="background:#ff5c5c;" aria-label="Caneta vermelha" aria-pressed="false"></button>
     <button type="button" class="annotate-swatch" data-color="#ffffff" style="background:#ffffff;" aria-label="Caneta branca" aria-pressed="false"></button>
   </div>
+</div>
+
+<div id="vistaBar" class="hidden" role="group" aria-label="Vista da cena">
+  <button class="ctrl-btn" id="vistaBtn" title="Ver em 3D (tecla V)" aria-label="Ver em 3D (tecla V)">🧊 Ver em 3D</button>
+  <button class="ctrl-btn" id="vistaPadraoBtn" title="Voltar à vista padrão (tecla 0)" aria-label="Vista padrão (tecla 0)">⟲ Vista padrão</button>
 </div>
 
 <div class="topbar">
@@ -476,6 +513,8 @@
       <div class="group-title"><span class="num">•</span> Placar</div>
       <div style="text-align:center; font-size:22px; font-weight:800;" id="retaScoreDisplay" aria-label="Placar: acertos de tentativas">0 / 0</div>
     </div>
+
+    <div class="group praticar" data-praticar="reta"></div>
   </div>
 
   <div class="tabpanel hidden" data-tab="mmcmdc">
@@ -526,6 +565,8 @@
       <button class="ctrl-btn" id="mdcRevealBtn" style="width:100%; margin-top:10px; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">🔍 Revelar MDC</button>
       <button class="ctrl-btn" id="mdcGuideBtn" style="width:100%; margin-top:14px;">📖 Guia de divisibilidade</button>
     </div>
+
+    <div class="group praticar" data-praticar="mmcmdc"></div>
   </div>
 
   <div class="tabpanel hidden" data-tab="fracoes">
@@ -575,6 +616,8 @@
       <button class="ctrl-btn" id="fracStepNextBtn" style="width:48%; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">Próximo passo ▶</button>
       <div style="text-align:center; margin-top:8px; font-size:13px; color:var(--ink-soft);" id="fracStepIndicator">Passo 1 de 5</div>
     </div>
+
+    <div class="group praticar" data-praticar="fracoes"></div>
   </div>
 
   <div class="tabpanel hidden" data-tab="dinheiro">
@@ -613,6 +656,8 @@
       <input type="number" id="jurosTempoInput" class="campo" inputmode="numeric" min="1" max="24" value="6">
       <div class="aviso" id="jurosAviso" aria-live="polite"></div>
     </div>
+
+    <div class="group praticar" data-praticar="dinheiro"></div>
   </div>
 
   <div class="tabpanel hidden" data-tab="balanca">
@@ -645,6 +690,8 @@
       <button class="ctrl-btn" id="balStepNextBtn" style="width:48%; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">Próximo ▶</button>
       <div style="text-align:center; margin-top:8px; font-size:13px; color:var(--ink-soft);" id="balStepIndicator">Passo 1 de 3</div>
     </div>
+
+    <div class="group praticar" data-praticar="balanca"></div>
   </div>
 
 </div>
@@ -714,6 +761,7 @@
 
 <script src="vendor/three.r128.min.js?v=2026-12-fase1"></script>
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
-<script src="js/comum.js?v=2026-12-fase1"></script>
-<script src="js/numeros.js?v=2026-12-fase1"></script>
+<script src="js/comum.js?v=2026-12-fase2"></script>
+<script src="js/aula.js?v=2026-12-fase2"></script>
+<script src="js/numeros.js?v=2026-12-fase2"></script>
 </body></html>

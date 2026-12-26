@@ -566,8 +566,12 @@
     return { w: Math.max(1, w), h: Math.max(1, h) };
   }
   const size0 = containerSize();
-  const camera = new THREE.PerspectiveCamera(45, size0.w / size0.h, 0.1, 150);
-  camera.position.set(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y, CAMERA_DEFAULT.z);
+  // Duas câmeras: perspectiva (vista 3D) e ortográfica de cima (vista 2D, sem distorção: ângulo reto
+  // aparece reto, quadrado aparece quadrado). `camera` é sempre a câmera ATIVA (desenho, raycast, controles).
+  const perspCam = new THREE.PerspectiveCamera(45, size0.w / size0.h, 0.1, 150);
+  perspCam.position.set(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y, CAMERA_DEFAULT.z);
+  const orthoCam = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 150);
+  let camera = perspCam;
   const BASE_CAMERA_DIST = Math.hypot(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y - FLOAT_HEIGHT, CAMERA_DEFAULT.z);
 
   const renderer = new THREE.WebGLRenderer({ antialias: !Lab.toque || (window.devicePixelRatio || 1) < 2 });
@@ -587,7 +591,11 @@
   controls.target.set(0, FLOAT_HEIGHT, 0);
   controls.minDistance = 3.5;
   controls.maxDistance = 45;
-  controls.maxPolarAngle = Math.PI; // allow full 360° orbit, including from below
+  // Vista 3D: órbita limitada a 85° (nunca por baixo da figura). Vista 2D: sem giro, só arrastar e zoom.
+  const MAX_POLAR_3D = 85 * Math.PI / 180;
+  controls.maxPolarAngle = MAX_POLAR_3D;
+  controls.minZoom = 0.25;
+  controls.maxZoom = 8;
 
   scene.add(new THREE.AmbientLight(0x8fa8d6, 0.55));
   const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
@@ -828,7 +836,8 @@
     volume: {
       instances: [ makeVolumeInstance(1, 'cubo', 0, 0) ],
       selectedId: 1,
-      nextId: 2
+      nextId: 2,
+      xray: false   // "Transparente": faces quase transparentes e arestas escondidas tracejadas
     },
     pitagoras: { b: 3, c: 4, showSquares: true, showValues: true, showLetters: true },
     relacoes: { b: 3, c: 4, show: { pyth: true, bn: true, cm: true, hmn: true, ahbc: true } },
@@ -1590,6 +1599,37 @@
   }
 
   const VOLUME_FILL_MAT = sharedStdMat(COLORS.volumeFill, { transparent: true, opacity: 0.55, roughness: 0.4, metalness: 0.2, side: THREE.DoubleSide });
+  // ---- "Transparente" (Volume): faces quase transparentes; as arestas e vértices de trás ficam
+  // escondidos pelas faces da frente (desenhados depois delas, com teste de profundidade) e cada aresta
+  // ganha uma cópia TRACEJADA desenhada por cima de tudo. Onde a aresta é visível, o tracejado some
+  // dentro da haste da mesma cor; onde ela está escondida, só o tracejado aparece.
+  const VOLUME_XRAY_MAT = sharedStdMat(COLORS.volumeFill, { transparent: true, opacity: 0.2, roughness: 0.4, metalness: 0.2, side: THREE.DoubleSide, depthWrite: true });
+  const XRAY_EDGE_MAT = sharedStdMat(COLORS.side, { transparent: true, opacity: 1 });
+  const XRAY_VERTEX_MAT = sharedStdMat(COLORS.vertex, { emissive: 0x0d3a5c, emissiveIntensity: 0.35, metalness: 0.35, roughness: 0.3, transparent: true, opacity: 1 });
+  const XRAY_DASH_MAT = sharedStdMat(COLORS.side, { transparent: true, opacity: 0.95, depthTest: false, depthWrite: false });
+  const XRAY_DASH_R = 0.022;
+  function addXrayDashes(group, segs) {
+    const inst = addSegmentsInstanced(group, segs, XRAY_DASH_R, COLORS.side);
+    if (inst) { inst.material = XRAY_DASH_MAT; inst.renderOrder = 3; inst.userData.xrayDash = true; }
+    return inst;
+  }
+  function ringDashSegs(cx, cy, cz, r, n) {
+    const segs = [];
+    for (let i = 0; i < n; i += 2) {
+      const a0 = (i / n) * Math.PI * 2, a1 = ((i + 1) / n) * Math.PI * 2;
+      segs.push([{ x: cx + r * Math.cos(a0), y: cy, z: cz + r * Math.sin(a0) }, { x: cx + r * Math.cos(a1), y: cy, z: cz + r * Math.sin(a1) }]);
+    }
+    return segs;
+  }
+  function applyXray(root) {
+    const edgeMat = sharedStdMat(COLORS.side);
+    root.traverse(o => {
+      if (!o.isMesh || o.userData.xrayDash) return;
+      if (o.material === VOLUME_FILL_MAT) { o.material = VOLUME_XRAY_MAT; o.renderOrder = 1; }
+      else if (o.material === edgeMat) { o.material = XRAY_EDGE_MAT; o.renderOrder = 2; }
+      else if (o.material === VERTEX_MAT) { o.material = XRAY_VERTEX_MAT; o.renderOrder = 2; }
+    });
+  }
   function hLabelSprite(text) { return makeTextSprite(text, { color: '#2a1652', bg: '#c084fc', fontSize: 40, scale: 0.6 }); }
   function vertexHandle(parent, v, index) {
     const hit = new THREE.Mesh(HIT_SPHERE, INVISIBLE_MAT);
@@ -1627,6 +1667,7 @@
         verts.forEach(v => { centroid.x += v.x; centroid.y += v.y; centroid.z += v.z; });
         centroid.x /= verts.length; centroid.y /= verts.length; centroid.z /= verts.length;
 
+        if (state.volume.xray) addXrayDashes(oriented, [].concat(...def.edges.map(([i, j]) => dashSegments(verts[i], verts[j], 0.12, 0.09))));
         def.edges.forEach(([i, j]) => {
           const a = verts[i], b = verts[j];
           oriented.add(makeEdgeCylinder(a, b, 0.035, COLORS.side));
@@ -1685,6 +1726,7 @@
       if (showSides) {
         addSolidRing(oriented, 0, halfH, 0, p.raio, COLORS.side);
         addSolidRing(oriented, 0, -halfH, 0, p.raio, COLORS.side);
+        if (state.volume.xray) addXrayDashes(oriented, ringDashSegs(0, halfH, 0, p.raio, 40).concat(ringDashSegs(0, -halfH, 0, p.raio, 40)));
       }
       if (showVertices) {
         const topC = sphereMesh(0.09, VERTEX_MAT); topC.position.set(0, halfH, 0); oriented.add(topC);
@@ -1724,7 +1766,10 @@
       const capMesh = new THREE.Mesh(capGeo, mat);
       [lateralMesh, capMesh].forEach(m => { m.castShadow = true; m.receiveShadow = true; m.userData.isFigureBody = true; oriented.add(m); figureBodyMeshes.push(m); });
 
-      if (showSides) addSolidRing(oriented, baseCenter.x, baseCenter.y, baseCenter.z, r, COLORS.side);
+      if (showSides) {
+        addSolidRing(oriented, baseCenter.x, baseCenter.y, baseCenter.z, r, COLORS.side);
+        if (state.volume.xray) addXrayDashes(oriented, ringDashSegs(baseCenter.x, baseCenter.y, baseCenter.z, r, 40));
+      }
       if (showVertices) {
         const apexSph = sphereMesh(0.09, VERTEX_MAT);
         apexSph.position.set(apex.x, apex.y, apex.z);
@@ -1766,6 +1811,7 @@
       if (showSides) {
         addSolidRing(oriented, 0, halfH, 0, p.rMenor, COLORS.side);
         addSolidRing(oriented, 0, -halfH, 0, p.rMaior, COLORS.side);
+        if (state.volume.xray) addXrayDashes(oriented, ringDashSegs(0, halfH, 0, p.rMenor, 40).concat(ringDashSegs(0, -halfH, 0, p.rMaior, 40)));
       }
       if (showVertices) {
         const topC = sphereMesh(0.09, VERTEX_MAT); topC.position.set(0, halfH, 0); oriented.add(topC);
@@ -1777,6 +1823,7 @@
       oriented.add(tcLabel);
     }
 
+    if (state.volume.xray) applyXray(oriented);
     return group;
   }
 
@@ -2496,18 +2543,21 @@
   }
 
   // ---------------- Dica do topo: sempre a da aba / opção atual ----------------
-  const HINT_TOQUE = 'arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom';
   function hintForMode() {
     const m = state.mode;
-    if (m === 'volume') return 'Toque ou clique num sólido para selecioná-lo · arraste um vértice: deforma o sólido · arraste o sólido: move no espaço · ' + HINT_TOQUE;
-    if (m === 'pitagoras' || m === 'relacoes') return 'Arraste o vértice B ou C: muda os catetos · arraste a figura: move no espaço · ' + HINT_TOQUE;
+    // vista 2D: arrastar o vazio move a vista (sem girar); a figura fica parada de frente
+    const vazio = view2D ? 'arraste o vazio: move a vista · pinça ou roda do mouse: zoom'
+      : 'arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom';
+    const mover = (o) => (figureLocked() ? '' : 'arraste ' + o + ': move no espaço · ');
+    if (m === 'volume') return 'Toque ou clique num sólido para selecioná-lo · arraste um vértice: deforma o sólido · arraste o sólido: move no espaço · ' + vazio;
+    if (m === 'pitagoras' || m === 'relacoes') return 'Arraste o vértice B ou C: muda os catetos · ' + mover('a figura') + vazio;
     if (m === 'trigonometria') {
       if (state.trig.mode === 'circulo') return 'Arraste o ponto P sobre o círculo: muda θ · vista de frente fixa (0° à direita, 90° em cima) · pinça ou roda do mouse: zoom';
-      return 'Use os controles do painel para mudar o ângulo e os lados · arraste a figura: move no espaço · ' + HINT_TOQUE;
+      return 'Use os controles do painel para mudar o ângulo e os lados · ' + mover('a figura') + vazio;
     }
-    if (m === 'area' && state.area.shapeType === 'circulo') return 'Use o controle do raio · arraste o círculo: move no espaço · ' + HINT_TOQUE;
+    if (m === 'area' && state.area.shapeType === 'circulo') return 'Use o controle do raio · ' + mover('o círculo') + vazio;
     if (m === 'triangulos' && !lastPts.length) return 'Ajuste os lados no painel até formar um triângulo (a soma de dois lados deve ser maior que o terceiro)';
-    return 'Arraste um vértice: muda a forma · arraste a figura: move no espaço · ' + HINT_TOQUE;
+    return 'Arraste um vértice: muda a forma · ' + mover('a figura') + vazio;
   }
   const hintMsg = document.getElementById('hintMsg');
   function updateHint() {
@@ -2515,48 +2565,363 @@
     if (hintMsg && hintMsg.textContent !== t) hintMsg.textContent = t;
   }
 
-  // ---------------- Câmera conforme a aba ----------------
-  // Triângulos: a câmera se afasta para enquadrar o triângulo inteiro (lados até 10).
-  // Círculo trigonométrico: vista de cima, alinhada — 0° à direita, 90° no topo da tela, anti-horário;
-  // rotação e inclinação ficam desligadas para o círculo nunca ficar de perfil.
-  let circleView = false;
+  // ---------------- Câmera conforme a aba: vista 2D (ortográfica, de cima) ou vista 3D ----------------
+  // Para LER ângulo e comparar comprimento a figura fica DE FRENTE e SEM PERSPECTIVA (vista 2D, padrão
+  // nas abas planas); para forma e volume, a vista 3D (padrão no Volume). "Ver em 3D / Ver em 2D"
+  // (tecla V) alterna com uma animação curta da câmera; "Vista padrão" (tecla 0) volta à vista da aba.
+  // Na vista 2D (fora do Volume) a figura não gira, não inclina, não flutua e não se translada.
+  // Círculo trigonométrico: sempre na vista 2D (0° à direita, 90° no topo, anti-horário).
+  const ABAS_2D = ['poligonos', 'triangulos', 'quadrilateros', 'area', 'pitagoras', 'relacoes', 'trigonometria'];
+  const ORTHO_DIST = 20;      // altura da câmera ortográfica acima da figura (não muda o tamanho na tela)
+  const MIN_HALF_2D = 2.9;    // meia-largura mínima enquadrada na vista 2D (figura pequena não fica gigante)
+  const CAM_ANIM_MS = 420;    // duração da animação 2D ↔ 3D
+  let view2D = false;         // vista atual (setMode põe a vista padrão da aba)
+  let circleView = false;     // círculo trigonométrico: vista 2D obrigatória
+  let pendingViewReset = true; // na próxima reconstrução: vista padrão da aba (início e troca de aba)
+  let view2DTouched = false;  // o professor arrastou ou aproximou a vista 2D
+  let fit2DKey = '';          // aba + opção do último enquadramento 2D
+  let saved3D = null;         // última vista 3D desta aba (o "Ver em 3D" volta para ela)
+  let camAnim = null;         // animação da câmera em curso (só durante a transição)
   let triFitActive = false;
   let triFitKey = '';
-  const CIRCLE_LOCK_IDS = ['rotSlider', 'rotMinus', 'rotPlus', 'toggleAutoRotate', 'tiltSlider', 'tiltFlat', 'tiltUp'];
-  function lockCircleTransforms() {
-    transformGroup.rotation.y = 0;
-    floatGroup.rotation.x = 0;
-  }
-  function setCircleView(on) {
-    circleView = on;
-    controls.enableRotate = !on;
-    ['rotGroup', 'tiltGroup'].forEach(id => {
-      const g = document.getElementById(id);
-      if (!g) return;
-      g.classList.toggle('is-disabled', on);
-      g.querySelectorAll('input, button').forEach(el => { el.disabled = on; });
-    });
-    CIRCLE_LOCK_IDS.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = on; });
-    const note = document.getElementById('circleViewNote');
-    if (note) note.classList.toggle('hidden', !on);
-    if (on) lockCircleTransforms();
-    else if (state.mode !== 'volume') {
+  let lastViewUIKey = '';
+  const LOCK_2D_IDS = ['rotSlider', 'rotMinus', 'rotPlus', 'toggleAutoRotate', 'toggleFloat', 'tiltSlider', 'tiltFlat', 'tiltUp', 'txSlider', 'tzSlider'];
+  const LOCK_2D_GROUPS = [['rotGroup', 'rot3dNote'], ['tiltGroup', 'tilt3dNote'], ['transGroup', 'trans3dNote']];
+  const viewToggleBtn = document.getElementById('viewToggleBtn');
+  const viewResetBtn = document.getElementById('viewResetBtn');
+  function reduzMovimento() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  function defaultView2D(mode) { return ABAS_2D.includes(mode); }
+  // Figura travada de frente: vista 2D fora do Volume (no Volume cada sólido tem seus próprios controles).
+  function figureLocked() { return view2D && state.mode !== 'volume'; }
+  function applyFigureLock() {
+    if (state.mode === 'volume') return; // no Volume o transformGroup fica neutro (ver setMode)
+    if (figureLocked()) {
+      transformGroup.rotation.y = 0;
+      transformGroup.position.set(0, 0, 0);
+      floatGroup.rotation.x = 0;
+      floatGroup.position.y = FLOAT_HEIGHT;
+    } else {
       transformGroup.rotation.y = THREE.MathUtils.degToRad(state.rotationY);
+      transformGroup.position.set(state.tx, 0, state.tz);
       floatGroup.rotation.x = THREE.MathUtils.degToRad(state.tiltX);
     }
-    resetCamera();
   }
+  function syncViewUI() {
+    const key = view2D + '|' + circleView + '|' + state.mode;
+    if (key === lastViewUIKey) return;
+    lastViewUIKey = key;
+    const locked = figureLocked();
+    LOCK_2D_GROUPS.forEach(([gid, nid]) => {
+      const g = document.getElementById(gid);
+      if (g) {
+        g.classList.toggle('is-disabled', locked);
+        g.querySelectorAll('input, button').forEach(el => { el.disabled = locked; });
+      }
+      const n = document.getElementById(nid);
+      if (n) n.classList.toggle('hidden', !locked || circleView);
+    });
+    LOCK_2D_IDS.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = locked; });
+    const note = document.getElementById('circleViewNote');
+    if (note) note.classList.toggle('hidden', !circleView);
+    if (viewToggleBtn) {
+      viewToggleBtn.textContent = view2D ? 'Ver em 3D' : 'Ver em 2D';
+      viewToggleBtn.disabled = circleView;
+      const t = circleView ? 'No círculo trigonométrico a vista fica sempre de frente (2D)'
+        : (view2D ? 'Ver a figura em 3D, com perspectiva (tecla V)' : 'Ver a figura de frente, sem perspectiva (tecla V)');
+      viewToggleBtn.title = t;
+      viewToggleBtn.setAttribute('aria-label', t);
+    }
+    controls.enableRotate = !view2D;
+    controls.mouseButtons.LEFT = view2D ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    controls.touches.ONE = view2D ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+  }
+  function useCamera(cam) { camera = cam; controls.object = cam; }
+  // Zera a inércia da órbita (senão o resto do giro continuaria depois da troca de câmera).
+  function killInertia() {
+    const d = controls.enableDamping;
+    controls.enableDamping = false; controls.update(); controls.enableDamping = d;
+  }
+  function stopCamAnim() { if (camAnim) { camAnim = null; controls.enabled = true; } }
+
+  // ---- Vista 2D: a figura inteira (com rótulos) enquadrada na área livre, sem perspectiva ----
+  const _bb = new THREE.Box3(), _bv = new THREE.Vector3(), _bm = new THREE.Matrix4();
+  // Retângulo (no plano x, z do mundo) que a figura ocupa vista de cima: malhas, linhas e rótulos.
+  // `corpo` = só malhas e linhas (sem rótulos): o enquadramento centraliza o CORPO da figura e
+  // estende a moldura por igual dos dois lados até caber cada rótulo (a figura não fica descentrada).
+  function contentBoundsXZ() {
+    scene.updateMatrixWorld();
+    const b = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+    const c = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+    const ext = (r, x, z) => { if (x < r.x0) r.x0 = x; if (x > r.x1) r.x1 = x; if (z < r.z0) r.z0 = z; if (z > r.z1) r.z1 = z; };
+    const add = (x, z) => { ext(b, x, z); ext(c, x, z); };
+    shapeGroup.traverse(o => {
+      if (o.userData && o.userData.isVertexHandle) {
+        // folga em volta de cada vértice arrastável (letra, arco do ângulo, dedo)
+        o.getWorldPosition(_bv);
+        ext(b, _bv.x - 0.6, _bv.z - 0.6); ext(b, _bv.x + 0.6, _bv.z + 0.6);
+        return;
+      }
+      if (!o.visible) return;
+      if (o.isSprite) {
+        o.getWorldPosition(_bv); o.getWorldScale(_ws);
+        const hx = Math.abs(_ws.x) / 2, hz = Math.abs(_ws.y) / 2;
+        ext(b, _bv.x - hx, _bv.z - hz); ext(b, _bv.x + hx, _bv.z + hz);
+        return;
+      }
+      if (!o.geometry || (o.material && o.material.visible === false)) return;
+      if (o.isInstancedMesh) {
+        for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _bm); _bv.setFromMatrixPosition(_bm).applyMatrix4(o.matrixWorld); add(_bv.x, _bv.z); }
+        return;
+      }
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      _bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+      if (_bb.isEmpty()) return;
+      add(_bb.min.x, _bb.min.z); add(_bb.max.x, _bb.max.z);
+    });
+    if (!isFinite(b.x0)) return null;
+    b.corpo = isFinite(c.x0) ? c : b;
+    return b;
+  }
+  function fit2DParams() {
+    const { w, h } = containerSize();
+    const aspect = w / h;
+    const fr = freeRectNDC();
+    const b = contentBoundsXZ() || { x0: -2, x1: 2, z0: -2, z1: 2, corpo: { x0: -2, x1: 2, z0: -2, z1: 2 } };
+    const cx = (b.corpo.x0 + b.corpo.x1) / 2, cz = (b.corpo.z0 + b.corpo.z1) / 2;
+    const ex = Math.max(MIN_HALF_2D, Math.max(cx - b.x0, b.x1 - cx) * 1.04 + 0.15);
+    const ez = Math.max(MIN_HALF_2D, Math.max(cz - b.z0, b.z1 - cz) * 1.04 + 0.15);
+    // meia-altura do quadro (mundo) para que a figura caiba na área livre, nas duas direções
+    const halfH = Math.max(2 * ez / (fr.y1 - fr.y0), 2 * ex / ((fr.x1 - fr.x0) * aspect));
+    const halfW = halfH * aspect;
+    // o centro da figura vai para o centro da área livre (painéis, cabeçalho, nome da figura)
+    const ncx = (fr.x0 + fr.x1) / 2, ncy = (fr.y0 + fr.y1) / 2;
+    floatGroup.getWorldPosition(_bv);
+    return { halfH, target: new THREE.Vector3(cx - ncx * halfW, _bv.y, cz + ncy * halfH) };
+  }
+  function applyOrtho(halfH, target, zoom) {
+    const { w, h } = containerSize();
+    const halfW = halfH * w / h;
+    orthoCam.left = -halfW; orthoCam.right = halfW; orthoCam.top = halfH; orthoCam.bottom = -halfH;
+    orthoCam.zoom = zoom || 1;
+    orthoCam.updateProjectionMatrix();
+    controls.target.copy(target);
+    // de cima, com desvio mínimo em +z: o "para cima" da tela é o −z do mundo (como na vista 3D)
+    orthoCam.position.set(target.x, target.y + ORTHO_DIST, target.z + ORTHO_DIST * 1e-3);
+    orthoCam.lookAt(target);
+    orthoCam.updateMatrixWorld();
+  }
+  // Rótulos na vista 2D: quando a figura é grande e a vista se afasta para mostrá-la inteira, os
+  // rótulos crescem (até 1,6×) para ficar pelo menos do tamanho que teriam na vista 3D padrão.
+  let labelBoost = 1;
+  // Modo aula (projetor): rótulos da cena 1,3× maiores, nas duas vistas.
+  const AULA_ROTULOS = 1.3;
+  function fatorAula() { return document.body && document.body.classList.contains('modo-aula') ? AULA_ROTULOS : 1; }
+  function setLabelBoost(k) {
+    shapeGroup.traverse(o => {
+      if (!o.isSprite) return;
+      const k0 = o.userData.boost || 1;
+      if (k0 !== k) { o.scale.multiplyScalar(k / k0); o.userData.boost = k; }
+    });
+    labelBoost = k;
+  }
+  function boostFor(halfH) {
+    const { w, h } = containerSize();
+    const ref = cameraDistanceFor(w / h, BASE_CAMERA_DIST) * Math.tan(perspCam.fov * Math.PI / 360); // meia-altura visível na 3D padrão
+    return THREE.MathUtils.clamp(halfH / ref, 1, 1.6) * fatorAula();
+  }
+  // Parâmetros do enquadramento já com o tamanho certo dos rótulos (aplica o reforço nos sprites).
+  function fit2DWithLabels() {
+    setLabelBoost(labelBoost); // rótulos recém-criados ainda estão no tamanho natural
+    let f = fit2DParams();
+    const k = boostFor(f.halfH);
+    if (Math.abs(k - labelBoost) > 1e-3) { setLabelBoost(k); f = fit2DParams(); }
+    return f;
+  }
+  function fit2D() {
+    const f = fit2DWithLabels();
+    applyOrtho(f.halfH, f.target, 1);
+    view2DTouched = false;
+    fit2DKey = figureKey();
+    if (camera === orthoCam) controls.update();
+    updateHitRadii();
+    requestRender();
+  }
+  function figureKey() {
+    const m = state.mode;
+    return m + '|' + (m === 'quadrilateros' ? state.quad.type : m === 'area' ? state.area.shapeType : m === 'trigonometria' ? state.trig.mode : '');
+  }
+  // A figura (com a mesma folga do enquadramento) ainda está inteira na área livre?
+  function contentFitsView() {
+    const b = contentBoundsXZ();
+    if (!b) return true;
+    const fr = freeRectNDC(), tol = 2e-3;
+    const cx = (b.corpo.x0 + b.corpo.x1) / 2, cz = (b.corpo.z0 + b.corpo.z1) / 2;
+    const m = (v, c) => c + (v - c) * 1.04 + Math.sign(v - c) * 0.15;
+    orthoCam.updateMatrixWorld();
+    for (const [x, z] of [[m(b.x0, cx), m(b.z0, cz)], [m(b.x1, cx), m(b.z0, cz)], [m(b.x0, cx), m(b.z1, cz)], [m(b.x1, cx), m(b.z1, cz)]]) {
+      _bv.set(x, controls.target.y, z).project(orthoCam);
+      if (_bv.x < fr.x0 - tol || _bv.x > fr.x1 + tol || _bv.y < fr.y0 - tol || _bv.y > fr.y1 + tol) return false;
+    }
+    return true;
+  }
+  // Depois de cada reconstrução na vista 2D: reenquadra se mudou a opção (tipo de figura), se a figura
+  // saiu da área livre ou, sem arrasto/zoom do professor, se o tamanho mudou bastante (> 12%).
+  // Mudanças pequenas não mexem na vista; durante o arrasto de um vértice a vista fica parada.
+  function maybeRefit2D() {
+    if (dragMode || camAnim || camera !== orthoCam) return;
+    if (figureKey() !== fit2DKey || !contentFitsView()) { fit2D(); return; }
+    if (view2DTouched) return;
+    const f = fit2DParams(), cur = orthoCam.top / orthoCam.zoom;
+    if (Math.abs(f.halfH - cur) > 0.12 * cur) fit2D();
+  }
+
+  // ---- Vista 3D (perspectiva) ----
+  function triFitWanted() {
+    return state.mode === 'triangulos' && lastPts.length > 0 && !(overridePts.triangulos && overridePts.triangulos.length === 3);
+  }
+  // Vista 3D inicial da aba (calculada na câmera em perspectiva; devolve posição e alvo).
+  function pose3DDefault() {
+    controls.target.set(0, FLOAT_HEIGHT, 0);
+    perspCam.position.set(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y, CAMERA_DEFAULT.z);
+    updateViewOffset();
+    triFitActive = triFitWanted();
+    triFitKey = triFitActive ? state.tri.ab + '|' + state.tri.bc + '|' + state.tri.ca : '';
+    fitCameraDistance();
+    perspCam.lookAt(controls.target);
+    perspCam.updateMatrixWorld();
+    return { target: controls.target.clone(), pos: perspCam.position.clone() };
+  }
+  function setPerspPose(p) {
+    controls.target.copy(p.target);
+    perspCam.position.copy(p.pos);
+    perspCam.lookAt(p.target);
+    perspCam.updateMatrixWorld();
+  }
+  function resetCamera() {
+    useCamera(perspCam);
+    setPerspPose(pose3DDefault());
+    controls.update();
+    requestRender();
+  }
+  // A mesma imagem da vista 2D, vista de cima pela câmera em perspectiva (início/fim da animação).
+  function perspTopPoseFromOrtho() {
+    const { w } = containerSize();
+    const halfH = orthoCam.top / orthoCam.zoom, halfW = orthoCam.right / orthoCam.zoom;
+    const t = controls.target.clone();
+    t.x += viewOffsetX() * 2 * halfW / w; // a perspectiva desloca o centro para o meio da área livre
+    const d = Math.max(controls.minDistance, halfH / Math.tan(perspCam.fov * Math.PI / 360));
+    return { target: t, pos: new THREE.Vector3(t.x, t.y + d, t.z + d * 1e-3) };
+  }
+  const _sA = new THREE.Spherical(), _sB = new THREE.Spherical(), _sC = new THREE.Spherical(), _off = new THREE.Vector3(), _tgt = new THREE.Vector3();
+  function startCamAnim(from, to, onEnd) {
+    camAnim = { t0: performance.now(), from, to, onEnd };
+    controls.enabled = false;
+    useCamera(perspCam);
+    stepCamAnim(0);
+  }
+  // Interpola alvo, distância, inclinação e giro (coordenadas esféricas): a câmera "desce" ou "sobe".
+  function stepCamAnim(forceK) {
+    const a = camAnim;
+    if (!a) return;
+    let k = forceK !== undefined ? forceK : (performance.now() - a.t0) / CAM_ANIM_MS;
+    k = Math.min(1, Math.max(0, k));
+    const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    _sA.setFromVector3(_off.subVectors(a.from.pos, a.from.target));
+    _sB.setFromVector3(_off.subVectors(a.to.pos, a.to.target));
+    let dTh = _sB.theta - _sA.theta;
+    while (dTh > Math.PI) dTh -= 2 * Math.PI;
+    while (dTh < -Math.PI) dTh += 2 * Math.PI;
+    _sC.set(_sA.radius * Math.pow(_sB.radius / Math.max(1e-6, _sA.radius), e), _sA.phi + (_sB.phi - _sA.phi) * e, _sA.theta + dTh * e);
+    _tgt.copy(a.from.target).lerp(a.to.target, e);
+    setPerspPose({ target: _tgt, pos: _off.setFromSpherical(_sC).add(_tgt) });
+    requestRender();
+    if (k >= 1) { camAnim = null; controls.enabled = true; if (a.onEnd) a.onEnd(); }
+  }
+  // Troca 2D ↔ 3D. opts.animar = false: sem animação (também com prefers-reduced-motion).
+  function setView(want2D, opts) {
+    opts = opts || {};
+    if (circleView) want2D = true;
+    if (want2D === view2D) return;
+    const animar = opts.animar !== false && !reduzMovimento();
+    const vinhaDe3D = !view2D && !camAnim;
+    killInertia();
+    const from = camera === perspCam ? { target: controls.target.clone(), pos: perspCam.position.clone() } : perspTopPoseFromOrtho();
+    stopCamAnim();
+    if (want2D) {
+      if (vinhaDe3D) saved3D = from;
+      view2D = true;
+      applyFigureLock(); syncViewUI(); updateHint();
+      const f = fit2DWithLabels();
+      const fim = () => {
+        applyOrtho(f.halfH, f.target, 1);
+        useCamera(orthoCam);
+        view2DTouched = false; fit2DKey = figureKey();
+        controls.update(); updateHitRadii(); requestRender();
+      };
+      if (animar) { applyOrtho(f.halfH, f.target, 1); startCamAnim(from, perspTopPoseFromOrtho(), fim); }
+      else fim();
+    } else {
+      view2D = false;
+      applyFigureLock(); syncViewUI(); updateHint();
+      setLabelBoost(fatorAula());
+      useCamera(perspCam);
+      updateViewOffset();
+      const to = saved3D || pose3DDefault();
+      const fim = () => { controls.update(); updateHitRadii(); requestRender(); };
+      if (animar) startCamAnim(from, to, fim);
+      else { setPerspPose(to); fim(); }
+    }
+    requestRender();
+  }
+  // "Vista padrão" (botão e tecla 0): volta à vista inicial da aba, sem trocar entre 2D e 3D.
+  function resetView(animar) {
+    if (view2D) { stopCamAnim(); useCamera(orthoCam); fit2D(); return; }
+    saved3D = null;
+    killInertia();
+    const from = { target: controls.target.clone(), pos: perspCam.position.clone() };
+    stopCamAnim();
+    useCamera(perspCam);
+    const to = pose3DDefault();
+    if (animar && !reduzMovimento()) startCamAnim(from, to, () => { controls.update(); updateHitRadii(); });
+    else { setPerspPose(to); controls.update(); updateHitRadii(); }
+    requestRender();
+  }
+  if (viewToggleBtn) viewToggleBtn.addEventListener('click', () => setView(!view2D));
+  if (viewResetBtn) viewResetBtn.addEventListener('click', () => resetView(true));
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target, tag = t && t.tagName;
+    if ((tag === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type)) || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+    if (e.key === 'v' || e.key === 'V') { if (!circleView) { setView(!view2D); e.preventDefault(); } }
+    else if (e.key === '0') { resetView(true); e.preventDefault(); }
+  });
+
   function updateCameraForMode() {
     const isCircle = state.mode === 'trigonometria' && state.trig.mode === 'circulo';
-    if (isCircle !== circleView) setCircleView(isCircle);
-    else if (isCircle) lockCircleTransforms();
+    if (isCircle !== circleView) {
+      circleView = isCircle;
+      if (isCircle && !view2D) { view2D = true; pendingViewReset = true; } // círculo: sempre 2D
+    }
+    if (pendingViewReset) {
+      pendingViewReset = false;
+      stopCamAnim();
+      killInertia();
+      applyFigureLock(); syncViewUI();
+      if (view2D) { useCamera(orthoCam); fit2D(); }
+      else { setLabelBoost(fatorAula()); resetCamera(); }
+      return;
+    }
+    applyFigureLock(); syncViewUI();
+    if (view2D) { setLabelBoost(labelBoost); maybeRefit2D(); return; }
+    setLabelBoost(fatorAula()); // rótulos recém-criados (1 fora do modo aula: não muda nada)
+    if (camAnim) return;
 
+    // vista 3D, Triângulos: a câmera se afasta para enquadrar o triângulo inteiro (lados até 10)
     if (state.mode !== 'triangulos') {
       if (triFitActive) { triFitActive = false; triFitKey = ''; fitCameraDistance(); controls.update(); }
       return;
     }
-    const dragged = !!(overridePts.triangulos && overridePts.triangulos.length === 3);
-    if (dragged || !lastPts.length) return; // arrastando vértices ou sem triângulo: câmera parada
+    if (!triFitWanted()) return; // arrastando vértices ou sem triângulo: câmera parada
     const key = state.tri.ab + '|' + state.tri.bc + '|' + state.tri.ca;
     if (triFitActive && key === triFitKey) return;
     triFitActive = true;
@@ -2572,15 +2937,17 @@
     const bannerH = (banner && banner.offsetHeight) || 36;
     if (!narrow) {
       const top = document.querySelector('.topbar');
+      // modo aula: a cena começa abaixo do cartão (css/aula.css) e o nome da figura fica 8 px abaixo dele
+      const emAula = document.body && document.body.classList.contains('modo-aula');
       return {
         l: (controlsPanel.classList.contains('panel-collapsed') ? 0 : controlsPanel.offsetWidth) + 34,
         r: (statsPanel.classList.contains('panel-collapsed') ? 0 : statsPanel.offsetWidth + 22) + 34,
-        t: ((top && top.offsetHeight) || 100) + 6 + bannerH + 10,
+        t: (emAula ? 8 : ((top && top.offsetHeight) || 100) + 6) + bannerH + 10,
         b: 82
       };
     }
     // celular: a cena já fica entre o cabeçalho e a gaveta; em cima o nome e o botão "Dados",
-    // embaixo a barra da caneta
+    // embaixo a barra da caneta e os botões da vista
     return { l: 10, r: 10, t: 6 + Math.max(46, bannerH) + 8, b: 76 };
   }
   function freeRectNDC() {
@@ -2591,23 +2958,23 @@
     if (y1 - y0 < 0.4) { y0 = -0.95; y1 = 0.95; }
     return { x0, x1, y0, y1 };
   }
-  // Menor distância (na direção atual da câmera, nunca abaixo de minDist) em que todos os pontos
-  // aparecem dentro da área livre.
+  // Menor distância (na direção atual da câmera em perspectiva, nunca abaixo de minDist) em que
+  // todos os pontos aparecem dentro da área livre.
   const _fitV = new THREE.Vector3(), _fitDir = new THREE.Vector3();
   function fitDistanceToPoints(worldPts, minDist) {
     const fr = freeRectNDC();
-    _fitDir.subVectors(camera.position, controls.target);
+    _fitDir.subVectors(perspCam.position, controls.target);
     if (_fitDir.lengthSq() < 1e-9) _fitDir.set(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y - FLOAT_HEIGHT, CAMERA_DEFAULT.z);
     _fitDir.normalize();
     const place = (d) => {
-      camera.position.copy(controls.target).addScaledVector(_fitDir, d);
-      camera.lookAt(controls.target);
-      camera.updateMatrixWorld();
+      perspCam.position.copy(controls.target).addScaledVector(_fitDir, d);
+      perspCam.lookAt(controls.target);
+      perspCam.updateMatrixWorld();
     };
     const fits = (d) => {
       place(d);
       for (const p of worldPts) {
-        _fitV.copy(p).project(camera);
+        _fitV.copy(p).project(perspCam);
         if (!(Math.abs(_fitV.z) < 1) || _fitV.x < fr.x0 || _fitV.x > fr.x1 || _fitV.y < fr.y0 || _fitV.y > fr.y1) return false;
       }
       return true;
@@ -2635,78 +3002,72 @@
     lastPts.forEach(p => { for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; around.push({ x: p.x + 1.2 * Math.cos(a), z: p.z + 1.2 * Math.sin(a) }); } });
     fitDistanceToPoints(figureWorldPoints(around, 0.4), base);
   }
-  function frameCircle() {
-    // de cima, com um desvio mínimo em +z: assim o "para cima" da tela é o −z do mundo, que é o
-    // eixo do seno (+z local, grupo espelhado) → 90° exatamente no topo
-    camera.position.set(controls.target.x, controls.target.y + 10, controls.target.z + 0.01);
-    updateViewOffset();
-    const ring = [];
-    for (let k = 0; k < 24; k++) { const a = k * Math.PI / 12; ring.push({ x: 3.75 * Math.cos(a), z: 3.45 * Math.sin(a) }); }
-    fitDistanceToPoints(figureWorldPoints(ring, 0), 6);
-  }
 
-  // Alvos de toque dos vértices: raio invisível que dá ≥ 44 px na tela (≥ 56 px em toque).
+  // Alvos de toque dos vértices: raio invisível que dá ≥ 44 px na tela (≥ 56 px em toque),
+  // nas duas câmeras (na ortográfica o tamanho na tela não depende da distância).
   const _wp = new THREE.Vector3(), _ws = new THREE.Vector3();
   function updateHitRadii() {
     if (!vertexMeshes.length) return;
     const { h } = containerSize();
     const px = Lab.toque ? 28 : 22;
+    const ortho = camera.isOrthographicCamera;
+    const wpp = ortho ? (camera.top - camera.bottom) / camera.zoom / Math.max(1, h) : 0;
     scene.updateMatrixWorld();
     vertexMeshes.forEach(m => {
       m.getWorldPosition(_wp);
-      const d = Math.max(0.5, camera.position.distanceTo(_wp));
-      const rWorld = worldRadiusForPixels(px, d, camera.fov, h);
+      const rWorld = ortho ? px * wpp : worldRadiusForPixels(px, Math.max(0.5, camera.position.distanceTo(_wp)), camera.fov, h);
       m.parent.getWorldScale(_ws);
       m.scale.setScalar(Math.max(0.12, rWorld / Math.max(1e-3, Math.abs(_ws.x))));
     });
   }
 
-  // ---------------- Câmera: enquadramento conforme a proporção da área da cena ----------------
+  // ---------------- Câmera 3D: enquadramento conforme a proporção da área da cena ----------------
   // Em retrato (largura < altura) a câmera se afasta para a figura caber inteira.
   function fitCameraDistance() {
-    if (circleView) { frameCircle(); return; }
     if (triFitActive) { frameTriangle(); return; }
     const { w, h } = containerSize();
     const want = cameraDistanceFor(w / h, BASE_CAMERA_DIST);
-    const dir = new THREE.Vector3().subVectors(camera.position, controls.target);
+    const dir = new THREE.Vector3().subVectors(perspCam.position, controls.target);
     if (dir.lengthSq() < 1e-9) dir.set(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y - FLOAT_HEIGHT, CAMERA_DEFAULT.z);
     dir.setLength(Math.min(controls.maxDistance, want));
-    camera.position.copy(controls.target).add(dir);
-  }
-  function resetCamera() {
-    controls.target.set(0, FLOAT_HEIGHT, 0);
-    camera.position.set(CAMERA_DEFAULT.x, CAMERA_DEFAULT.y, CAMERA_DEFAULT.z);
-    updateViewOffset();
-    fitCameraDistance();
-    controls.update();
-    requestRender();
+    perspCam.position.copy(controls.target).add(dir);
   }
 
-  // Desloca o centro da imagem para o meio da área que os painéis laterais deixam livre (telas largas).
-  // No círculo trigonométrico também centraliza na vertical (o cabeçalho e o nome ocupam o topo).
+  // Desloca o centro da imagem (perspectiva) para o meio da área que os painéis laterais deixam livre.
+  // Na vista 2D o mesmo efeito vem do enquadramento (fit2D).
+  function viewOffsetX() {
+    if (window.innerWidth <= 900) return 0;
+    const left = controlsPanel.classList.contains('panel-collapsed') ? 0 : controlsPanel.offsetWidth;
+    const right = statsPanel.classList.contains('panel-collapsed') ? 0 : (statsPanel.offsetWidth + 22);
+    return (left - right) / 2;
+  }
   function updateViewOffset() {
     const { w, h } = containerSize();
-    let sx = 0, sy = 0;
-    if (window.innerWidth > 900) {
-      const left = controlsPanel.classList.contains('panel-collapsed') ? 0 : controlsPanel.offsetWidth;
-      const right = statsPanel.classList.contains('panel-collapsed') ? 0 : (statsPanel.offsetWidth + 22);
-      sx = (left - right) / 2;
-    }
-    if (circleView) { const f = freeInsetsPx(); sy = (f.t - f.b) / 2; }
-    if (Math.abs(sx) < 1 && Math.abs(sy) < 1) camera.clearViewOffset();
-    else camera.setViewOffset(w, h, -sx, -sy, w, h);
+    const sx = viewOffsetX();
+    if (Math.abs(sx) < 1) perspCam.clearViewOffset();
+    else perspCam.setViewOffset(w, h, -sx, 0, w, h);
+  }
+  // Painéis abriram/fecharam ou o cabeçalho mudou: reenquadra a figura na nova área livre.
+  function refreshFraming() {
+    if (camAnim) return;
+    updateViewOffset();
+    if (view2D) { if (camera === orthoCam) fit2D(); }
+    else if (triFitActive) { fitCameraDistance(); controls.update(); }
+    updateHitRadii();
+    requestRender();
   }
 
   let lastSceneSize = '';
   function onSceneResize() {
     const { w, h } = containerSize();
     lastSceneSize = w + 'x' + h + '@' + (window.devicePixelRatio || 1);
-    camera.aspect = w / h;
+    perspCam.aspect = w / h;
     renderer.setPixelRatio(Lab.pixelRatio());
     renderer.setSize(w, h);
     updateViewOffset();
-    fitCameraDistance();
-    camera.updateProjectionMatrix();
+    if (!view2D && !camAnim) fitCameraDistance();
+    perspCam.updateProjectionMatrix();
+    if (view2D && camera === orthoCam && !camAnim) fit2D();
     controls.update();
     updateHitRadii();
     requestRender();
@@ -2731,7 +3092,12 @@
     [rotSlider, tiltSlider, txSlider, tzSlider, scaleSlider].forEach(sl => sl.dispatchEvent(new Event('lab:sync')));
   }
 
-  function setMode(mode) {
+  function setMode(mode, semEndereco) {
+    if (!visByTab[mode]) mode = 'poligonos';
+    // vista padrão da aba nova (2D nas abas planas, 3D no Volume): a escolha não "vaza" entre abas
+    stopCamAnim();
+    view2D = defaultView2D(mode);
+    saved3D = null; triFitActive = false; triFitKey = ''; pendingViewReset = true;
     // guarda os componentes visíveis da aba que está saindo e carrega os da nova aba
     if (visByTab[state.mode]) VIS_KEYS.forEach(k => { visByTab[state.mode][k] = state[k]; });
     state.mode = mode;
@@ -2775,11 +3141,52 @@
       trigonometria: 'Aprofundamento (Ensino Médio) · seno, cosseno, tangente · leis dos senos e dos cossenos · círculo'
     };
     document.getElementById('topSubtitle').textContent = subtitles[mode];
+    renderPraticar(mode);
     rebuild();
+    if (!semEndereco) atualizaEndereco(mode);
+    if (Lab.aula) Lab.aula.trocouAba(); // modo aula: perguntas da aba nova, pergunta 1, passo 1
   }
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => setMode(btn.dataset.tab));
   });
+
+  // ---------------- Endereço da aba (#aba=<slug>) e bloco "Praticar" (laboratório ↔ lista) ----------------
+  // Slug = nome da aba no botão passado por Lab.slug ('Relações Métricas' → 'relacoes-metricas').
+  const ABA_SLUG = { poligonos: 'poligonos', triangulos: 'triangulos', quadrilateros: 'quadrilateros', area: 'area',
+    volume: 'volume', pitagoras: 'pitagoras', relacoes: 'relacoes-metricas', trigonometria: 'trigonometria' };
+  const SLUG_ABA = { relacoes: 'relacoes', 'trigonometria-em': 'trigonometria' };
+  Object.keys(ABA_SLUG).forEach(m => { SLUG_ABA[ABA_SLUG[m]] = m; });
+  document.querySelectorAll('.tab-btn').forEach(btn => { const sl = Lab.slug(btn.textContent); if (sl && !SLUG_ABA[sl]) SLUG_ABA[sl] = btn.dataset.tab; });
+  function modoDoEndereco() {
+    try { const sl = Lab.abaDoEndereco(); return sl && SLUG_ABA[sl] ? SLUG_ABA[sl] : null; } catch (e) { return null; }
+  }
+  function atualizaEndereco(mode) {
+    try {
+      const novo = '#aba=' + ABA_SLUG[mode];
+      if (location.hash !== novo && window.history && history.replaceState) history.replaceState(null, '', novo);
+    } catch (e) { /* endereço sem suporte: segue sem atualizar */ }
+  }
+  window.addEventListener('hashchange', () => { const m = modoDoEndereco(); if (m && m !== state.mode) setMode(m); });
+
+  // Descritores SAMAC praticados em cada aba; o nome é o título da lista (js/listas/g*-*.js).
+  const QUESTOES_POR_LISTA = 25;
+  const PRATICAR = {
+    poligonos: [['9G6', 'Polígonos: ângulos, diagonais e mosaicos'], ['9G5', 'Ampliação e redução de figuras'], ['9G3', 'Ângulos: giros, retos e não retos']],
+    triangulos: [['9G4', 'Figuras planas: identificar e classificar'], ['9G7', 'Semelhança: triângulos, sombras, Tales e escalas']],
+    quadrilateros: [['9G4', 'Figuras planas: identificar e classificar']],
+    area: [['9M3', 'Área de figuras planas'], ['9M2', 'Perímetro e comprimento da circunferência']],
+    volume: [['9M4', 'Volume de prismas e cilindros'], ['9M1', 'Unidades de medida'], ['9G2', 'Sólidos geométricos e planificações']],
+    pitagoras: [['9G8', 'Teorema de Pitágoras']],
+    relacoes: [['9G9', 'Relações métricas no triângulo retângulo']]
+  };
+  function renderPraticar(mode) {
+    const grupo = document.getElementById('praticarGroup'), lista = document.getElementById('praticarList');
+    if (!grupo || !lista) return;
+    const itens = PRATICAR[mode] || [];
+    grupo.classList.toggle('hidden', !itens.length);
+    lista.innerHTML = itens.map(([d, nome]) =>
+      `<a class="praticar-btn" href="${Lab.urlLista(d)}"><b>${d}</b> · ${nome} — ${QUESTOES_POR_LISTA} questões</a>`).join('');
+  }
 
   // ---------------- Retractable panels (lateral no computador, gaveta inferior no celular) ----------------
   const controlsPanel = document.getElementById('controls');
@@ -2812,8 +3219,7 @@
     controlsToggle.title = label;
     controlsToggle.setAttribute('aria-label', label);
     controlsToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    updateViewOffset();
-    if (circleView || triFitActive) { fitCameraDistance(); controls.update(); }
+    refreshFraming();
     queueLayoutSync(true);
     requestRender();
   }
@@ -2825,8 +3231,7 @@
     statsToggle.title = label;
     statsToggle.setAttribute('aria-label', label);
     statsToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    updateViewOffset();
-    if (circleView || triFitActive) { fitCameraDistance(); controls.update(); }
+    refreshFraming();
     queueLayoutSync(true);
     requestRender();
   }
@@ -2911,17 +3316,19 @@
   }
 
   // ---------------- Wire up: Quadriláteros ----------------
-  document.querySelectorAll('.quad-type-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.quad.type = btn.dataset.type;
-      document.querySelectorAll('.quad-type-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
-      ['Quadrado','Retangulo','Losango','Paralelogramo','Trapezio'].forEach(name => {
-        const el = document.getElementById('quadParams' + name);
-        if (el) el.classList.toggle('hidden', name.toLowerCase() !== btn.dataset.type);
-      });
-      overridePts.quadrilateros = null;
-      requestRebuild();
+  // Escolhe o tipo de quadrilátero (o mesmo que tocar no botão; também usado pelo modo aula).
+  function setQuadType(type) {
+    state.quad.type = type;
+    document.querySelectorAll('.quad-type-btn').forEach(b => { const on = b.dataset.type === type; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    ['Quadrado','Retangulo','Losango','Paralelogramo','Trapezio'].forEach(name => {
+      const el = document.getElementById('quadParams' + name);
+      if (el) el.classList.toggle('hidden', name.toLowerCase() !== type);
     });
+    overridePts.quadrilateros = null;
+    requestRebuild();
+  }
+  document.querySelectorAll('.quad-type-btn').forEach(btn => {
+    btn.addEventListener('click', () => setQuadType(btn.dataset.type));
   });
 
   const fixQuadTrap = lockPair(state.quad, 'trapb', 'trapB', 'trapbSlider', 'trapBSlider', 'trapWarn', 'A base menor precisa ser menor que a base maior — ajustei o outro valor.', false);
@@ -2961,17 +3368,19 @@
   });
 
   // ---------------- Wire up: Área ----------------
-  document.querySelectorAll('.area-type-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.area.shapeType = btn.dataset.type;
-      document.querySelectorAll('.area-type-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
-      ['Triangulo','Quadrado','Retangulo','Losango','Paralelogramo','Trapezio','Poligono','Circulo'].forEach(name => {
-        const el = document.getElementById('areaParams' + name);
-        if (el) el.classList.toggle('hidden', name.toLowerCase() !== btn.dataset.type);
-      });
-      overridePts.area = null;
-      requestRebuild();
+  // Escolhe a figura da aba Área (o mesmo que tocar no botão; também usado pelo modo aula).
+  function setAreaType(type) {
+    state.area.shapeType = type;
+    document.querySelectorAll('.area-type-btn').forEach(b => { const on = b.dataset.type === type; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    ['Triangulo','Quadrado','Retangulo','Losango','Paralelogramo','Trapezio','Poligono','Circulo'].forEach(name => {
+      const el = document.getElementById('areaParams' + name);
+      if (el) el.classList.toggle('hidden', name.toLowerCase() !== type);
     });
+    overridePts.area = null;
+    requestRebuild();
+  }
+  document.querySelectorAll('.area-type-btn').forEach(btn => {
+    btn.addEventListener('click', () => setAreaType(btn.dataset.type));
   });
 
   const fixAreaTrap = lockPair(state.area.quad, 'trapb', 'trapB', 'areaTrapbSlider', 'areaTrapBSlider', 'areaTrapWarn', 'A base menor precisa ser menor que a base maior — ajustei o outro valor.', false);
@@ -3083,6 +3492,11 @@
     if (legendBtn) legendBtn.addEventListener('click', () => { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); });
     syncLegend();
   });
+
+  // "Transparente": vale para todos os sólidos da cena
+  const toggleVolXray = document.getElementById('toggleVolXray');
+  toggleVolXray.checked = state.volume.xray;
+  toggleVolXray.addEventListener('change', () => { state.volume.xray = toggleVolXray.checked; requestRebuild(); });
 
   document.getElementById('volAddInstanceBtn').addEventListener('click', () => {
     const id = state.volume.nextId++;
@@ -3207,7 +3621,7 @@
     return { inst, grp: inst ? volumeInstanceGroups[inst.id] : null };
   }
   function applyRotY(deg) {
-    if (circleView) return; // círculo trigonométrico: sempre de frente (controles desligados)
+    if (figureLocked()) return; // vista 2D (e círculo): figura sempre de frente (controles desligados)
     rotVal.textContent = Math.round(deg) + '°';
     rotSlider.value = deg;
     rotSlider.dispatchEvent(new Event('lab:sync')); // caixinha digitável acompanha os botões de 45°
@@ -3246,7 +3660,7 @@
   const tiltSlider = document.getElementById('tiltSlider');
   const tiltVal = document.getElementById('tiltVal');
   function applyTilt(deg) {
-    if (circleView) return; // círculo trigonométrico: nunca de perfil
+    if (figureLocked()) return; // vista 2D (e círculo): nunca de perfil
     tiltSlider.value = deg;
     tiltVal.textContent = Math.round(deg) + '°';
     tiltSlider.dispatchEvent(new Event('lab:sync')); // caixinha acompanha os botões Em pé / Deitado
@@ -3269,6 +3683,7 @@
   const tzSlider = document.getElementById('tzSlider');
   const tzVal = document.getElementById('tzVal');
   function applyTranslate(axis, v) {
+    if (figureLocked()) return; // vista 2D: a figura fica no centro (arrastar o vazio move a vista)
     (axis === 'x' ? txVal : tzVal).textContent = f1(v);
     if (state.mode === 'volume') {
       const { inst, grp } = selectedVolGroup();
@@ -3322,7 +3737,8 @@
     floatGroup.rotation.x = 0;
     transformGroup.position.set(0, 0, 0);
     transformGroup.scale.set(1, 1, 1);
-    resetCamera();
+    applyFigureLock();
+    resetView(false);
     overridePts[state.mode] = null;
     requestRebuild();
   });
@@ -3404,7 +3820,7 @@
       e.preventDefault();
       return;
     }
-    const bHits = raycaster.intersectObjects(figureBodyMeshes, false);
+    const bHits = figureLocked() ? [] : raycaster.intersectObjects(figureBodyMeshes, false);
     if (bHits.length) {
       dragMode = 'figure';
       dragPointerId = e.pointerId;
@@ -3445,7 +3861,7 @@
           const ev = hoverPending; hoverPending = null;
           setRayFromPointer(ev);
           renderer.domElement.style.cursor = raycaster.intersectObjects(vertexMeshes, false).length ? 'grab'
-            : raycaster.intersectObjects(figureBodyMeshes, false).length ? 'move' : 'default';
+            : (!figureLocked() && raycaster.intersectObjects(figureBodyMeshes, false).length) ? 'move' : 'default';
         });
       } else { hoverPending.clientX = e.clientX; hoverPending.clientY = e.clientY; }
       return;
@@ -3557,6 +3973,7 @@
   window.addEventListener('orientationchange', () => { queueResize(); queueLayoutSync(true); });
 
   controls.addEventListener('change', () => { requestRender(); hitRadiiDirty = true; });
+  controls.addEventListener('start', () => { if (view2D) view2DTouched = true; });
   let hitRadiiDirty = false;
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { clock.getDelta(); requestRender(); } });
 
@@ -3568,12 +3985,12 @@
     if (document.hidden) return; // aba oculta: não gasta bateria
     const dt = Math.min(clock.getDelta(), 0.1);
     if (needsRebuild) rebuild();
-    if (state.float && !dragMode) {
+    if (state.float && !dragMode && !figureLocked()) {
       floatTime += dt;
       floatGroup.position.y = FLOAT_HEIGHT + Math.sin(floatTime * BOB_SPEED) * BOB_AMPLITUDE;
       needsRender = true;
     }
-    if (state.autoRotate && !circleView) {
+    if (state.autoRotate && !figureLocked()) {
       const step = 21 * dt; // ~0,35° por quadro a 60 fps
       const antes = Math.round(parseFloat(rotSlider.value));
       if (state.mode === 'volume') {
@@ -3594,7 +4011,8 @@
       if (Math.round(parseFloat(rotSlider.value)) !== antes) rotSlider.dispatchEvent(new Event('lab:sync'));
       needsRender = true;
     }
-    if (controls.update()) needsRender = true; // amortecimento ainda em movimento
+    if (camAnim) stepCamAnim();                    // transição 2D ↔ 3D (só enquanto dura)
+    else if (controls.update()) needsRender = true; // amortecimento ainda em movimento
     if (!needsRender) return;
     needsRender = false;
     if (hitRadiiDirty && !dragMode) { hitRadiiDirty = false; updateHitRadii(); }
@@ -3715,7 +4133,7 @@
     changed = setLayoutVar('--free-left', fl) || changed;
     changed = setLayoutVar('--free-right', fr) || changed;
     changed = setLayoutVar('--banner-h', shapeNameBanner.offsetHeight) || changed;
-    if (changed && (circleView || triFitActive)) { updateViewOffset(); fitCameraDistance(); controls.update(); updateHitRadii(); requestRender(); }
+    if (changed) refreshFraming();
   }
   syncLayoutVars();
   if (window.ResizeObserver) {
@@ -3832,10 +4250,401 @@
     }).catch(() => {});
   }
 
+  // ================= Modo aula: "Pergunte à turma" (Fase 2; js/aula.js) =================
+  // Cada pergunta: preparar() deixa o laboratório no ponto de partida (a mesma figura para todos);
+  // fazer() muda o laboratório pelos mesmos caminhos dos controles e devolve o texto do que mudou.
+  // A resposta é o que o laboratório mostra depois do fazer() (conferido em node com uma conta
+  // independente: revisao/testes-geometria/t14_aula.js). Trigonometria (Ensino Médio): sem perguntas.
+  function aulaSlider(id, v) {
+    const s = document.getElementById(id);
+    s.value = v;
+    s.dispatchEvent(new Event('input')); // como o professor mexendo no controle
+  }
+  function aulaMarcar(id, on) {
+    const c = document.getElementById(id);
+    if (c.checked === on) return;
+    c.checked = on;
+    c.dispatchEvent(new Event('change'));
+  }
+  const AULA_VIS = { showVertices: 'toggleVertices', showSides: 'toggleSides', showInterior: 'toggleInterior',
+    showExterior: 'toggleExterior', showExtension: 'toggleExtension', showBigLabel: 'toggleBigLabel' };
+  // Componentes visíveis da aba atual (só os que a pergunta pede; o modo aula devolve tudo ao sair).
+  function aulaVer(vis) { Object.keys(vis).forEach(k => aulaMarcar(AULA_VIS[k], !!vis[k])); }
+  const VER_INTERNOS = { showVertices: true, showSides: true, showInterior: true, showExterior: false, showExtension: false, showBigLabel: true };
+  const VER_EXTERNOS = { showVertices: true, showSides: true, showInterior: true, showExterior: true, showExtension: true, showBigLabel: true };
+  const VER_AREA = { showVertices: true, showSides: true, showInterior: false, showExterior: false, showExtension: false, showBigLabel: true };
+  const VER_TRIANGULO = { showVertices: true, showSides: true, showBigLabel: true };
+  function aulaRefazer() { rebuild(); requestRender(); }
+  // Vista padrão da aba (2D nas abas planas, 3D no Volume), sem animação.
+  function aulaVistaPadrao() {
+    const quer2D = defaultView2D(state.mode);
+    if (view2D !== quer2D) setView(quer2D, { animar: false });
+    else resetView(false);
+  }
+  const lido = (id) => document.getElementById(id).textContent;
+  function aulaPoligono(n, vis) { aulaVer(vis); overridePts.poligonos = null; aulaSlider('nSlider', n); aulaRefazer(); }
+  function aulaTriangulo(ab, bc, ca) {
+    overridePts.triangulos = null;
+    aulaSlider('triAbSlider', ab); aulaSlider('triBcSlider', bc); aulaSlider('triCaSlider', ca);
+    aulaRefazer();
+  }
+  // valores: [[id do controle, valor], ...] na ordem dada (diagonal menor antes da maior: sem trava)
+  function aulaQuad(tipo, valores) { setQuadType(tipo); (valores || []).forEach(([id, v]) => aulaSlider(id, v)); aulaRefazer(); }
+  function aulaArea(tipo, valores) { aulaVer(VER_AREA); setAreaType(tipo); (valores || []).forEach(([id, v]) => aulaSlider(id, v)); aulaRefazer(); }
+  // Volume: a cena fica só com os sólidos pedidos ([tipo, medidas, deslocamento em x]); o último fica selecionado.
+  function aulaSolidos(lista) {
+    state.volume.instances = lista.map(([tipo, medidas, tx]) => {
+      const inst = makeVolumeInstance(state.volume.nextId++, tipo, tx || 0, 0);
+      Object.assign(inst.params, medidas);
+      return inst;
+    });
+    state.volume.selectedId = state.volume.instances[state.volume.instances.length - 1].id;
+    aulaMarcar('toggleVolXray', false);
+    syncVolumePanelToSelection();
+    aulaRefazer();
+  }
+  function aulaNovoSolido(tipo, medidas, tx) { // como "+ Adicionar sólido"
+    const inst = makeVolumeInstance(state.volume.nextId++, tipo, tx, 0);
+    Object.assign(inst.params, medidas);
+    state.volume.instances.push(inst);
+    state.volume.selectedId = inst.id;
+    syncVolumePanelToSelection();
+    aulaRefazer();
+  }
+  function aulaTrocarSolido(tipo) { // como tocar no botão do tipo de sólido
+    const inst = getSelectedVolumeInstance();
+    inst.type = tipo; inst.params = defaultParamsForType(tipo); inst.override = null;
+    syncVolumePanelToSelection();
+    aulaRefazer();
+  }
+  function aulaPitagoras(b, c, comValores) {
+    aulaVer(VER_TRIANGULO);
+    aulaMarcar('togglePitSquares', true); aulaMarcar('togglePitValues', comValores !== false); aulaMarcar('togglePitLetters', true);
+    aulaSlider('pitBSlider', b); aulaSlider('pitCSlider', c);
+    aulaRefazer();
+  }
+  const REL_IDS = { pyth: 'toggleRelPyth', bn: 'toggleRelBn', cm: 'toggleRelCm', hmn: 'toggleRelHmn', ahbc: 'toggleRelAhbc' };
+  // todas = false: só a relação de Pitágoras (sem a altura h e as projeções m e n na figura)
+  function aulaRelacoes(b, c, todas) {
+    aulaVer(VER_TRIANGULO);
+    Object.keys(REL_IDS).forEach(k => aulaMarcar(REL_IDS[k], !!todas || k === 'pyth'));
+    aulaSlider('relBSlider', b); aulaSlider('relCSlider', c);
+    aulaRefazer();
+  }
+  // Pentágono "amassado": o vértice A puxado para dentro (fica côncavo).
+  const AULA_A_DENTRO = { x: 0, z: 0 }; // no centro: ângulos 216°, 54°, 108°, 108° e 54° (rótulos somam 540,0°)
+  // Quadrilátero torto (convexo, sem lados paralelos), para a soma dos ângulos internos.
+  const AULA_QUAD_TORTO = [{ x: -2.0, z: -1.3 }, { x: 2.2, z: -0.9 }, { x: 1.0, z: 1.8 }, { x: -1.1, z: 1.1 }]; // rótulos somam 360,0°
+
+  const PERGUNTAS_AULA = {
+    poligonos: [
+      { id: 'pol-soma-6',
+        pergunta: 'Os 5 ângulos internos do pentágono somam 540°. Se eu passar para <b>6 lados</b>, quanto vai dar a soma dos ângulos internos?',
+        alternativas: ['540°: a soma não muda', '648°: 6 × 108°', '720°', '1080°'],
+        correta: 2,
+        preparar() { aulaPoligono(5, VER_INTERNOS); aulaVistaPadrao(); },
+        fazer() { aulaPoligono(6, VER_INTERNOS); return `Mudei de 5 para 6 lados. Cada ângulo interno mede ${lido('statInt')}; a soma (painel Dados) dá ${lido('statSumInt')}.`; },
+        resposta: '720°.',
+        porque: 'Cada lado a mais acrescenta um triângulo: (6 − 2) × 180° = 720°. Por isso cada ângulo do hexágono regular mede 720° ÷ 6 = 120°, e não 108°.' },
+      { id: 'pol-octogono',
+        pergunta: 'No hexágono regular, cada ângulo interno mede 120°. E no <b>octógono regular</b> (8 lados)?',
+        alternativas: ['120°, igual ao hexágono', '135°', '45°', '180°'],
+        correta: 1,
+        preparar() { aulaPoligono(6, VER_INTERNOS); aulaVistaPadrao(); },
+        fazer() { aulaPoligono(8, VER_INTERNOS); return `Mudei de 6 para 8 lados. A soma dos internos (painel Dados) é ${lido('statSumInt')}.`; },
+        resposta: '135°.',
+        porque: 'Soma = (8 − 2) × 180° = 1080° e 1080° ÷ 8 = 135°. Quanto mais lados, maior cada ângulo interno; 45° é o ângulo externo.' },
+      { id: 'pol-externos',
+        pergunta: 'No pentágono, cada ângulo externo (amarelo) mede 72° e os cinco somam 360°. Com <b>10 lados</b>, quanto dá a soma dos ângulos externos?',
+        alternativas: ['360°', '720°: dobra com o dobro de lados', '1440°', '180°'],
+        correta: 0,
+        preparar() { aulaPoligono(5, VER_EXTERNOS); aulaVistaPadrao(); },
+        fazer() { aulaPoligono(10, VER_EXTERNOS); return `Mudei de 5 para 10 lados. Cada ângulo externo mede ${lido('statExt')}; a soma (painel Dados) dá ${lido('statSumExt')}.`; },
+        resposta: 'Continua 360°.',
+        porque: 'Andando por todo o contorno, damos exatamente uma volta: 360°, com qualquer número de lados. Com 10 lados, cada externo mede 360° ÷ 10 = 36° (1440° é a soma dos internos).' },
+      { id: 'pol-concavo',
+        pergunta: 'Vou puxar o vértice <b>A</b> para dentro do pentágono (ele fica “amassado”, côncavo). O que acontece com a soma dos ângulos internos?',
+        alternativas: ['Diminui: o polígono ficou menor', 'Continua 540°', 'Aumenta: um ângulo passa de 180°', 'Não dá mais para somar'],
+        correta: 1,
+        preparar() { aulaPoligono(5, VER_INTERNOS); aulaVistaPadrao(); },
+        fazer() {
+          const p = polygonPoints(5); p[0] = { x: AULA_A_DENTRO.x, z: AULA_A_DENTRO.z };
+          overridePts.poligonos = p; aulaRefazer();
+          return `Puxei o vértice A para dentro: o ângulo em A agora mede ${g1(polygonAngles(lastPts).interior[0])}. A soma (painel Dados): ${lido('statSumInt')}.`;
+        },
+        resposta: 'Continua 540°.',
+        porque: 'O ângulo em A passou de 180°, mas os vizinhos fecharam e compensaram. A soma só depende do número de lados: (5 − 2) × 180° = 540°.' },
+    ],
+    triangulos: [
+      { id: 'tri-existe-8',
+        pergunta: 'Os lados são 3, 4 e 5. Se o lado CA passar de 5 para <b>8</b> (com AB = 3 e BC = 4), ainda existe triângulo?',
+        alternativas: ['Sim: quaisquer três medidas formam um triângulo', 'Sim, mas fica obtusângulo', 'Não: 3 + 4 = 7, que é menor que 8', 'Não: o lado maior tem de ser 5'],
+        correta: 2,
+        preparar() { aulaVer(VER_INTERNOS); aulaTriangulo(3, 4, 5); aulaVistaPadrao(); },
+        fazer() { aulaTriangulo(3, 4, 8); return `Mudei CA de 5 para 8. O laboratório não desenhou nada e avisou: “${lido('triBanner').replace(/^✗\s*/, '')}”`; },
+        resposta: 'Não existe triângulo.',
+        porque: 'Mesmo bem abertos, os lados 3 e 4 alcançam só 7. Em todo triângulo, cada lado é menor que a soma dos outros dois.' },
+      { id: 'tri-limite-7',
+        pergunta: 'E com lados 3, 4 e <b>7</b> (exatamente 3 + 4)?',
+        alternativas: ['Forma um triângulo bem fino', 'Não forma: os lados ficam deitados numa reta', 'Forma um triângulo retângulo'],
+        correta: 1,
+        preparar() { aulaVer(VER_INTERNOS); aulaTriangulo(3, 4, 5); aulaVistaPadrao(); },
+        fazer() { aulaTriangulo(3, 4, 7); return `Mudei CA de 5 para 7. O laboratório não desenhou nada e avisou: “${lido('triBanner').replace(/^✗\s*/, '')}”`; },
+        resposta: 'Não existe triângulo.',
+        porque: 'Os lados 3 e 4 só chegam a 7 esticados em linha reta, sem abertura nenhuma. A soma de dois lados tem de ser MAIOR que o terceiro, não igual.' },
+      { id: 'tri-obtuso',
+        pergunta: 'O triângulo 3, 4, 5 é retângulo (o ângulo em B mede 90°). Se o lado maior, CA, passar de 5 para <b>6</b>, o triângulo fica…',
+        alternativas: ['Acutângulo (todos os ângulos menores que 90°)', 'Continua retângulo', 'Obtusângulo (um ângulo maior que 90°)', 'Deixa de existir'],
+        correta: 2,
+        preparar() { aulaVer(VER_INTERNOS); aulaTriangulo(3, 4, 5); aulaVistaPadrao(); },
+        fazer() { aulaTriangulo(3, 4, 6); return `Mudei CA de 5 para 6. O ângulo em B passou de 90° para ${lido('triAngB')}.`; },
+        resposta: 'Obtusângulo: o ângulo em B mede cerca de 117°.',
+        porque: 'Quando o lado maior cresce, o ângulo do lado oposto abre. Na conta: 6² = 36 é maior que 3² + 4² = 25, então esse ângulo passa de 90°.' },
+      { id: 'tri-equilatero',
+        pergunta: 'Se os três lados ficarem iguais a <b>5</b>, quanto vai medir cada ângulo?',
+        alternativas: ['90°', '60°', '45°', '120°'],
+        correta: 1,
+        preparar() { aulaVer(VER_INTERNOS); aulaTriangulo(3, 4, 5); aulaVistaPadrao(); },
+        fazer() { aulaTriangulo(5, 5, 5); return `Mudei os lados para 5, 5 e 5. Os ângulos: ${lido('triAngA')}, ${lido('triAngB')} e ${lido('triAngC')}.`; },
+        resposta: '60° cada um.',
+        porque: 'Lados iguais, ângulos iguais. Os três ângulos de qualquer triângulo somam 180°: 180° ÷ 3 = 60°.' },
+    ],
+    quadrilateros: [
+      { id: 'quad-soma',
+        pergunta: 'No quadrado, os 4 ângulos somam 360°. Se eu arrastar os vértices e o quadrilátero ficar todo torto, a soma dos ângulos internos…',
+        alternativas: ['Continua 360°', 'Fica menor que 360°', 'Fica maior que 360°', 'Depende do tamanho dos lados'],
+        correta: 0,
+        preparar() { aulaVer(VER_INTERNOS); aulaQuad('quadrado', [['quadLadoSlider', 3]]); aulaVistaPadrao(); },
+        fazer() {
+          overridePts.quadrilateros = AULA_QUAD_TORTO.map(p => ({ x: p.x, z: p.z })); aulaRefazer();
+          const a = polygonAngles(lastPts).interior.map(g1);
+          return `Arrastei os quatro vértices. Os ângulos agora medem ${a.slice(0, 3).join(', ')} e ${a[3]}; a soma (painel Dados) dá ${lido('quadSumInt')}.`;
+        },
+        resposta: 'Continua 360°.',
+        porque: 'Uma diagonal divide qualquer quadrilátero em 2 triângulos: 2 × 180° = 360°. Mudar a forma muda cada ângulo, mas não a soma.' },
+      { id: 'quad-para-vizinho',
+        pergunta: 'Neste paralelogramo, um ângulo mede 65° e o vizinho, 115°. Se eu mudar o ângulo para <b>50°</b>, quanto vai medir o ângulo vizinho?',
+        alternativas: ['50°: todos ficam iguais', '115°: o vizinho não muda', '130°', '40°'],
+        correta: 2,
+        preparar() { aulaVer(VER_INTERNOS); aulaQuad('paralelogramo', [['paraBaseSlider', 4], ['paraLadoSlider', 2.6], ['paraAnguloSlider', 65]]); aulaVistaPadrao(); },
+        fazer() {
+          aulaQuad('paralelogramo', [['paraAnguloSlider', 50]]);
+          const a = polygonAngles(lastPts).interior.map(g1);
+          return `Mudei o ângulo de 65° para 50°. Os quatro ângulos: ${a.slice(0, 3).join(', ')} e ${a[3]}.`;
+        },
+        resposta: '130°.',
+        porque: 'Dois ângulos vizinhos do paralelogramo somam 180° (os lados opostos são paralelos): 180° − 50° = 130°. Os opostos são iguais: 50°, 130°, 50° e 130°.' },
+      { id: 'quad-para-90',
+        pergunta: 'Se o ângulo do paralelogramo passar de 65° para <b>90°</b>, que figura aparece?',
+        alternativas: ['Um retângulo', 'Um quadrado', 'Um losango', 'Um trapézio'],
+        correta: 0,
+        preparar() { aulaVer(VER_INTERNOS); aulaQuad('paralelogramo', [['paraBaseSlider', 4], ['paraLadoSlider', 2.6], ['paraAnguloSlider', 65]]); aulaVistaPadrao(); },
+        fazer() {
+          aulaQuad('paralelogramo', [['paraAnguloSlider', 90]]);
+          const nota = (lido('quadDesc').match(/Com ângulo de 90°[^.]*\./) || [''])[0];
+          return 'Mudei o ângulo de 65° para 90°: os quatro ângulos ficaram retos.' + (nota ? ` O painel Dados diz: “${nota}”` : '');
+        },
+        resposta: 'Um retângulo.',
+        porque: 'Continua com lados opostos paralelos e agora tem 4 ângulos de 90°: todo retângulo é um paralelogramo. Não é quadrado porque os lados (4 e 2,6) são diferentes.' },
+      { id: 'quad-losango',
+        pergunta: 'No losango, as diagonais medem 4,5 e 2,8. Se as duas diagonais ficarem <b>iguais</b> (4 e 4), o losango vira…',
+        alternativas: ['Um retângulo de lados diferentes', 'Um quadrado', 'Um trapézio', 'Um losango mais “deitado”'],
+        correta: 1,
+        preparar() { aulaVer(VER_INTERNOS); aulaQuad('losango', [['losdSlider', 2.8], ['losDSlider', 4.5]]); aulaVistaPadrao(); },
+        fazer() {
+          aulaQuad('losango', [['losdSlider', 4], ['losDSlider', 4]]);
+          const nota = (lido('quadDesc').match(/Com as duas diagonais iguais[^.]*\./) || [''])[0];
+          return 'Mudei as diagonais para 4 e 4: os quatro ângulos ficaram retos.' + (nota ? ` O painel Dados diz: “${nota}”` : '');
+        },
+        resposta: 'Um quadrado.',
+        porque: 'Continua com 4 lados iguais e agora tem 4 ângulos de 90°: é um quadrado. Todo quadrado também é um losango.' },
+    ],
+    area: [
+      { id: 'area-canteiro',
+        pergunta: 'Na horta da escola, um canteiro de coentro é um quadrado de 2 m de lado: área de 4 m². Se o lado <b>dobrar</b> para 4 m, qual será a área?',
+        alternativas: ['8 m²: dobra também', '16 m²', '6 m²', '12 m²'],
+        correta: 1,
+        preparar() { aulaArea('quadrado', [['areaQuadLadoSlider', 2]]); aulaVistaPadrao(); },
+        fazer() { aulaArea('quadrado', [['areaQuadLadoSlider', 4]]); return `Mudei o lado de 2 para 4 (aqui, u = m). A área ficou ${lido('areaStatValue')}.`; },
+        resposta: '16 m²: 4 vezes a área do canteiro antigo.',
+        porque: 'Área = lado × lado = 4 × 4 = 16. Dobram a largura e o comprimento, então a área fica 2 × 2 = 4 vezes maior: cabem 4 canteiros antigos no novo.' },
+      { id: 'area-triangulo',
+        pergunta: 'O retângulo de 4 cm por 3 cm tem área 12 cm². Cortando pela diagonal, saem dois triângulos de lados 3, 4 e 5. Qual é a área de <b>um</b> desses triângulos?',
+        alternativas: ['12 cm² (3 + 4 + 5)', '6 cm²', '7,5 cm² (5 × 3 ÷ 2)', '24 cm²'],
+        correta: 1,
+        preparar() { aulaArea('retangulo', [['areaRetBaseSlider', 4], ['areaRetAlturaSlider', 3]]); aulaVistaPadrao(); },
+        fazer() { aulaArea('triangulo', [['areaTriAbSlider', 3], ['areaTriBcSlider', 4], ['areaTriCaSlider', 5]]); return `Troquei o retângulo pelo triângulo de lados 3, 4 e 5 (aqui, u = cm). A área ficou ${lido('areaStatValue')}.`; },
+        resposta: '6 cm²: a metade do retângulo.',
+        porque: 'Área do triângulo = (base × altura) ÷ 2 = (4 × 3) ÷ 2 = 6. Cuidado: 3 + 4 + 5 = 12 é o perímetro, não a área.' },
+      { id: 'area-circulo',
+        pergunta: 'Um círculo de raio 1 cm tem área de cerca de 3,14 cm². Se o raio <b>dobrar</b> para 2 cm, a área vai ficar perto de…',
+        alternativas: ['6,28 cm² (o dobro)', '12,57 cm² (4 vezes)', '9,42 cm² (3 vezes)', '25,13 cm² (8 vezes)'],
+        correta: 1,
+        preparar() { aulaArea('circulo', [['areaCirculoRaioSlider', 1]]); aulaVistaPadrao(); },
+        fazer() { aulaArea('circulo', [['areaCirculoRaioSlider', 2]]); return `Mudei o raio de 1 para 2 (aqui, u = cm). A área ficou ${lido('areaStatValue')}.`; },
+        resposta: 'Cerca de 12,57 cm²: 4 vezes a área do círculo de raio 1.',
+        porque: 'Área = π × r² = π × 2 × 2 ≈ 12,57: o raio entra duas vezes na conta. Já 6,28 = 2 × π × 1 é o comprimento da circunferência de raio 1.' },
+      { id: 'area-paralelogramo',
+        pergunta: 'O retângulo de base 5 cm e altura 2 cm tem área 10 cm². Vou “entortar” para um paralelogramo com a <b>mesma base e a mesma altura</b>; o lado inclinado mede 4 cm. A área fica…',
+        alternativas: ['20 cm² (base × lado: 5 × 4)', '10 cm², igual à do retângulo', 'Menor que 10 cm², porque entortou', '9 cm² (5 + 4)'],
+        correta: 1,
+        preparar() { aulaArea('retangulo', [['areaRetBaseSlider', 5], ['areaRetAlturaSlider', 2]]); aulaVistaPadrao(); },
+        fazer() {
+          aulaArea('paralelogramo', [['areaParaBaseSlider', 5], ['areaParaLadoSlider', 4], ['areaParaAnguloSlider', 30]]);
+          return `Troquei pelo paralelogramo de base 5 e lado 4, inclinado a 30° (aqui, u = cm): a altura é ${lido('areaStatHeight')} e a área ficou ${lido('areaStatValue')}.`;
+        },
+        resposta: '10 cm², igual à do retângulo.',
+        porque: 'Cortando o triângulo de uma ponta e encaixando na outra, o paralelogramo vira o retângulo de 5 por 2. A conta é base × altura (a altura, não o lado inclinado).' },
+    ],
+    volume: [
+      { id: 'vol-cubo',
+        pergunta: 'Um cubo de 2 cm de aresta tem volume de 8 cm³. Se a aresta <b>dobrar</b> para 4 cm, o volume fica…',
+        alternativas: ['16 cm³ (o dobro)', '32 cm³ (4 vezes)', '64 cm³ (8 vezes)', '12 cm³'],
+        correta: 2,
+        preparar() { aulaSolidos([['cubo', { lado: 2 }, 0]]); aulaVistaPadrao(); },
+        fazer() { aulaSlider('volCuboLadoSlider', 4); aulaRefazer(); return `Mudei a aresta de 2 para 4 (aqui, u = cm). O volume ficou ${lido('volStatValue')}.`; },
+        resposta: '64 cm³: 8 vezes o volume do cubo pequeno.',
+        porque: 'Volume = aresta × aresta × aresta = 4 × 4 × 4 = 64. Dobram o comprimento, a largura e a altura: 2 × 2 × 2 = 8 vezes, e cabem 8 cubos pequenos no grande.' },
+      { id: 'vol-cone',
+        pergunta: 'O cilindro tem raio 1,5 cm, altura 3 cm e volume de cerca de 21,21 cm³. Um cone com a <b>mesma base e a mesma altura</b> tem volume…',
+        alternativas: ['Igual: cerca de 21,21 cm³', 'A metade: cerca de 10,60 cm³', 'A terça parte: cerca de 7,07 cm³', 'O dobro: cerca de 42,41 cm³'],
+        correta: 2,
+        preparar() { aulaSolidos([['cilindro', { raio: 1.5, altura: 3 }, -1.8]]); aulaVistaPadrao(); },
+        fazer() { aulaNovoSolido('cone', { raio: 1.5, altura: 3 }, 1.8); return `Coloquei ao lado um cone de raio 1,5 e altura 3 (aqui, u = cm). O volume dele: ${lido('volStatValue')}.`; },
+        resposta: 'A terça parte: cerca de 7,07 cm³. Três cones cheios enchem o cilindro.',
+        porque: 'Volume do cone = (π × raio² × altura) ÷ 3. Ele vai afinando até a ponta, por isso guarda só um terço: 21,21 ÷ 3 = 7,07.' },
+      { id: 'vol-cisterna',
+        pergunta: 'Uma cisterna de placas, das que guardam água da chuva no sertão, tem raio de 1,5 m e altura de 2 m: cabem 14,14 m³ (cerca de 14.000 litros). Se o raio <b>dobrar</b> para 3 m, com a mesma altura, quanto vai caber?',
+        alternativas: ['Cerca de 28.000 litros (o dobro)', 'Cerca de 56.500 litros (4 vezes)', 'Cerca de 16.000 litros', 'Cerca de 113.000 litros (8 vezes)'],
+        correta: 1,
+        preparar() { aulaSolidos([['cilindro', { raio: 1.5, altura: 2 }, 0]]); aulaVistaPadrao(); },
+        fazer() { aulaSlider('volCilRaioSlider', 3); aulaRefazer(); return `Mudei o raio de 1,5 para 3 (aqui, u = m). O volume ficou ${lido('volStatValue')}.`; },
+        resposta: '56,55 m³: cerca de 56.500 litros, 4 vezes mais.',
+        porque: 'Volume = π × raio² × altura: o raio entra duas vezes na conta, então dobrá-lo multiplica por 2 × 2 = 4. E 1 m³ = 1.000 litros.' },
+      { id: 'vol-piramide',
+        pergunta: 'O cubo tem 12 arestas. Se eu trocar por uma <b>pirâmide de base quadrada</b>, quantas arestas ela vai ter?',
+        alternativas: ['5', '8', '12, igual ao cubo', '4'],
+        correta: 1,
+        preparar() { aulaSolidos([['cubo', { lado: 2.5 }, 0]]); aulaVistaPadrao(); },
+        fazer() {
+          aulaTrocarSolido('piramide'); aulaMarcar('toggleVolXray', true); aulaRefazer();
+          return 'Troquei o cubo pela pirâmide de base quadrada e liguei o “Transparente”: as arestas de trás aparecem tracejadas.';
+        },
+        resposta: '8 arestas: 4 na base e 4 que sobem até a ponta.',
+        porque: 'A base quadrada tem 4 arestas, e de cada canto da base sai uma aresta até o vértice de cima: 4 + 4 = 8. A pirâmide tem 5 vértices e 5 faces.' },
+    ],
+    pitagoras: [
+      { id: 'pit-quadrados',
+        pergunta: 'Sobre cada lado há um quadrado. Os quadrados dos catetos (2 e 3) têm áreas 4 e 9. Qual é a área do quadrado verde, sobre a hipotenusa?',
+        alternativas: ['5 (2 + 3)', '13', '36 (4 × 9)', '25 (5 × 5)'],
+        correta: 1,
+        preparar() { aulaPitagoras(2, 3, false); aulaVistaPadrao(); },
+        fazer() { aulaMarcar('togglePitValues', true); aulaRefazer(); return 'Liguei os valores das áreas dos quadrados.'; },
+        resposta: '13: a = √13 ≈ 3,61.',
+        porque: 'É o teorema de Pitágoras: a área do quadrado da hipotenusa é a soma das outras duas, 4 + 9 = 13. Por isso a² = b² + c².' },
+      { id: 'pit-iguais',
+        pergunta: 'Agora os dois catetos vão medir <b>2</b>. A hipotenusa mede 4 (2 + 2)?',
+        alternativas: ['Sim: 2 + 2 = 4', 'Não: mede √8 ≈ 2,83', 'Não: mede 8 (2² + 2²)', 'Não: mede 2, igual aos catetos'],
+        correta: 1,
+        preparar() { aulaPitagoras(3, 4); aulaVistaPadrao(); },
+        fazer() { aulaPitagoras(2, 2); return 'Mudei os catetos para 2 e 2.'; },
+        resposta: 'Não: a = √8 = 2√2 ≈ 2,83.',
+        porque: 'a² = 2² + 2² = 8, então a = √8 ≈ 2,83. A hipotenusa é o maior lado, mas é sempre menor que a soma dos catetos.' },
+      { id: 'pit-dobro',
+        pergunta: 'Com catetos 3 e 4, a hipotenusa mede 5. Se os dois catetos <b>dobrarem</b> (6 e 8), a hipotenusa vai medir…',
+        alternativas: ['10 (o dobro)', '14 (6 + 8)', '20 (4 vezes)', '100 (6² + 8²)'],
+        correta: 0,
+        preparar() { aulaPitagoras(3, 4); aulaVistaPadrao(); },
+        fazer() { aulaPitagoras(6, 8); return 'Mudei os catetos de 3 e 4 para 6 e 8.'; },
+        resposta: '10.',
+        porque: 'a² = 36 + 64 = 100, então a = √100 = 10: o triângulo é uma ampliação do 3-4-5. Os lados dobram; as áreas dos quadrados ficam 4 vezes maiores.' },
+      { id: 'pit-cajueiro',
+        pergunta: 'Para tirar caju, uma escada de <b>5 m</b> fica encostada no tronco do cajueiro, com o pé a 3 m do tronco. A que altura do tronco ela encosta?',
+        alternativas: ['2 m (5 − 3)', '4 m', '8 m (5 + 3)', 'Cerca de 5,83 m'],
+        correta: 1,
+        preparar() { aulaPitagoras(2, 3); aulaVistaPadrao(); },
+        fazer() { aulaPitagoras(4, 3); return 'Deixei o chão em 3 (cateto c) e testei a altura 4 no tronco (cateto b). A escada é a hipotenusa.'; },
+        resposta: '4 m: com catetos 3 e 4, a hipotenusa dá exatamente 5.',
+        porque: '5² = 3² + altura²: 25 = 9 + altura², então altura² = 16 e altura = 4. Com 2 m, a escada teria só √13 ≈ 3,61 m.' },
+    ],
+    'relacoes-metricas': [
+      { id: 'rel-altura',
+        pergunta: 'Triângulo retângulo de catetos 3 e 4 e hipotenusa 5. A altura <b>h</b> sai do ângulo reto e cai perpendicular na hipotenusa. Quanto ela mede?',
+        alternativas: ['2,4', '3,5 (a média dos catetos)', '2,5 (a metade da hipotenusa)', '1,2'],
+        correta: 0,
+        preparar() { aulaRelacoes(3, 4, false); aulaVistaPadrao(); },
+        fazer() { aulaRelacoes(3, 4, true); return 'Liguei as outras relações: apareceram a altura h e as projeções m e n.'; },
+        resposta: 'h = 2,4.',
+        porque: 'Pela relação a · h = b · c: 5 · h = 3 · 4 = 12, então h = 12 ÷ 5 = 2,4. É a área do triângulo vista de dois jeitos: 3 × 4 ÷ 2 = 5 × h ÷ 2.' },
+      { id: 'rel-projecoes',
+        pergunta: 'A altura divide a hipotenusa (5) em duas partes, <b>m</b> e <b>n</b>. Elas são iguais?',
+        alternativas: ['Sim: 2,5 e 2,5', 'Não: 3,2 (junto do cateto 4) e 1,8 (junto do cateto 3)', 'Não: 4 e 1', 'Não: 3 e 2'],
+        correta: 1,
+        preparar() { aulaRelacoes(3, 4, false); aulaVistaPadrao(); },
+        fazer() { aulaRelacoes(3, 4, true); return 'Liguei as outras relações: apareceram a altura h e as projeções m e n.'; },
+        resposta: 'Não: m = 3,2 e n = 1,8.',
+        porque: 'Cada cateto ao quadrado é a hipotenusa vezes a sua projeção: 4² = 5 · m, m = 3,2; 3² = 5 · n, n = 1,8. Confere: 3,2 + 1,8 = 5.' },
+      { id: 'rel-isosceles',
+        pergunta: 'Se os dois catetos ficarem <b>iguais</b> (3 e 3), onde vai cair o pé da altura (H) na hipotenusa?',
+        alternativas: ['Bem no meio: m = n', 'Mais perto de B', 'Mais perto de C', 'Fora da hipotenusa'],
+        correta: 0,
+        preparar() { aulaRelacoes(3, 4, true); aulaVistaPadrao(); },
+        fazer() { aulaRelacoes(3, 3, true); return 'Mudei o cateto c de 4 para 3: agora b = c = 3.'; },
+        resposta: 'Bem no meio: m = n ≈ 2,12.',
+        porque: 'Com catetos iguais o triângulo é isósceles, e a altura corta a hipotenusa ao meio. Pelas relações, m = 3² ÷ a = n (a ≈ 4,24).' },
+      { id: 'rel-dobro',
+        pergunta: 'Com catetos 3 e 4, a altura h mede 2,4. Se os catetos <b>dobrarem</b> (6 e 8), a altura h…',
+        alternativas: ['Dobra: 4,8', 'Fica 4 vezes maior: 9,6', 'Não muda: 2,4', 'Aumenta 3: 5,4'],
+        correta: 0,
+        preparar() { aulaRelacoes(3, 4, true); aulaVistaPadrao(); },
+        fazer() { aulaRelacoes(6, 8, true); return 'Mudei os catetos de 3 e 4 para 6 e 8.'; },
+        resposta: 'Dobra: h = 4,8.',
+        porque: 'O triângulo novo é uma ampliação do antigo (tudo × 2): a · h = b · c dá 10 · h = 6 · 8 = 48, h = 4,8. Comprimentos dobram; só as áreas ficam 4 vezes maiores.' },
+    ],
+  };
+
+  // Ao entrar: painéis recolhidos (o professor ainda abre pelo botão) e rótulos 1,3×.
+  // Ao sair: painéis, componentes visíveis e "Transparente" como estavam antes da aula.
+  let aulaAntes = null;
+  function aulaRotulos() {
+    if (view2D) { if (camera === orthoCam && !camAnim) fit2D(); }
+    else setLabelBoost(fatorAula());
+    requestRender();
+  }
+  if (Lab.aula) {
+    Lab.aula.iniciar({
+      perguntas: PERGUNTAS_AULA,
+      abaAtual: () => ABA_SLUG[state.mode],
+      aoEntrar() {
+        VIS_KEYS.forEach(k => { visByTab[state.mode][k] = state[k]; });
+        aulaAntes = { ctrl: controlsPanel.classList.contains('panel-collapsed'), stats: statsPanel.classList.contains('panel-collapsed'),
+          vis: JSON.parse(JSON.stringify(visByTab)), xray: state.volume.xray };
+        setControlsCollapsed(true);
+        setStatsCollapsed(true);
+        aulaRotulos();
+      },
+      aoSair() {
+        if (aulaAntes) {
+          const a = aulaAntes; aulaAntes = null;
+          Object.keys(a.vis).forEach(t => { if (t !== state.mode) Object.assign(visByTab[t], a.vis[t]); });
+          aulaVer(a.vis[state.mode]);
+          aulaMarcar('toggleVolXray', a.xray);
+          setControlsCollapsed(a.ctrl);
+          setStatsCollapsed(a.stats);
+        }
+        rebuild();
+        aulaRotulos();
+      },
+      pedirRender: requestRender,
+    });
+  }
+  // Para os testes em node (revisao/testes-geometria/t14_aula.js).
+  window.__geometria = { PERGUNTAS_AULA, AULA_A_DENTRO, AULA_QUAD_TORTO };
+
   // ---------------- Início ----------------
   applyNarrowDefaults();
   syncVisibilityControls();
   onSceneResize();
-  rebuild();
+  setMode(modoDoEndereco() || 'poligonos', true); // o endereço só muda quando o professor troca de aba
   animate();
 })();

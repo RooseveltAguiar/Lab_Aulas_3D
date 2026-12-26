@@ -366,6 +366,32 @@
 
   #drawerBar, .hint-mobile { display: none; }
 
+  /* ---------- Vista da cena: 2D (de frente/de cima, sem perspectiva) ou 3D ---------- */
+  /* Canto superior esquerdo da área livre, abaixo do cabeçalho e do letreiro da equação. */
+  #viewBar {
+    position: fixed; top: calc(var(--header-h) + 58px); left: calc(var(--ctrl-cur) + 40px); z-index: 4;
+    display: flex; gap: 8px; pointer-events: none;
+  }
+  #viewBar > * { pointer-events: auto; }
+  .view-btn {
+    background: var(--panel-bg); backdrop-filter: blur(6px); border: 1px solid var(--line); color: var(--cream);
+    font-family: 'Manrope', sans-serif; font-weight: 800; font-size: 13px;
+    padding: 9px 14px; border-radius: 999px; cursor: pointer; min-height: 40px; white-space: nowrap;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.3); transition: background 0.15s;
+  }
+  .view-btn:hover { background: var(--navy-mid); }
+  .view-btn.view-primary { background: var(--yellow); border-color: var(--yellow); color: var(--navy-deep); }
+  .view-btn.view-primary:hover { background: #ffd65e; }
+  @media (pointer: coarse) { .view-btn { min-height: 44px; } }
+
+  .praticar-btn {
+    display: block; width: 100%; margin-bottom: 8px; text-align: left; text-decoration: none;
+    line-height: 1.35; color: var(--cream);
+  }
+  .praticar-btn:last-child { margin-bottom: 0; }
+  .praticar-btn b { color: var(--yellow); }
+  .praticar-btn:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+
   /* ---------- Telas estreitas (celular/tablet em pé): cena em cima, gaveta embaixo ---------- */
   @media (max-width: 900px) {
     .topbar { padding: 8px 12px; gap: 6px; background: var(--navy-deep); }
@@ -414,6 +440,9 @@
 
     #shapeNameBanner { font-size: 13px; padding: 5px 12px; max-width: 92vw; }
 
+    #viewBar { top: auto; left: 8px; bottom: calc(var(--drawer-cur) + 12px); gap: 6px; }
+    .view-btn { font-size: 12.5px; padding: 8px 12px; }
+
     /* Barra de anotações: só a caneta à vista; o resto aparece quando a caneta está ligada. */
     #annotateToolbar { left: auto; right: 8px; bottom: calc(var(--drawer-cur) + 12px); padding: 6px; gap: 6px; }
     #annotateToolbar:not(.open) .annotate-extra { display: none; }
@@ -438,8 +467,23 @@
     .prop-table { font-size: 14px; }
     .point-verify-line, .line-instance-item { font-size: 15px; }
     #shapeNameBanner { font-size: 21px; }
+    .view-btn { font-size: 15.5px; padding: 11px 18px; }
+  }
+
+  /* ---------- Modo aula (Fase 2; o geral está em css/aula.css) ---------- */
+  /* No passo 1 o letreiro some: em algumas atividades ele já mostraria a resposta
+     (fatoração, valor numérico, tempo das torneiras). */
+  body.modo-aula.aula-passo-1 #shapeNameBanner { visibility: hidden; }
+  @media (min-width: 901px) {
+    body.modo-aula #viewBar { top: calc(var(--header-h) + var(--aula-cartao-h) + 58px); }
+  }
+  @media (max-width: 900px) {
+    body.modo-aula { --aula-base: var(--drawer-cur); }
+    body.modo-aula #shapeNameBanner { font-size: 15px; }
+    body.modo-aula #viewBar { bottom: calc(var(--drawer-cur) + var(--aula-barra-h) + 12px); }
   }
 </style>
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase2">
 </head>
 <body>
 
@@ -711,7 +755,12 @@
     </div>
   </div>
 
-  <button class="ctrl-btn" id="resetAll" style="width:100%; margin-top:8px; background: rgba(240,137,28,0.15); border-color: rgba(240,137,28,0.4); color: var(--yellow);">↺ Resetar câmera</button>
+  <button class="ctrl-btn" id="resetAll" style="width:100%; margin-top:8px; background: rgba(240,137,28,0.15); border-color: rgba(240,137,28,0.4); color: var(--yellow);">↺ Vista padrão (tecla 0)</button>
+
+  <div class="group" id="praticarGroup" style="margin-top: 22px;">
+    <div class="group-title"><span class="num">✎</span> Praticar</div>
+    <div id="praticarLista"></div>
+  </div>
 </div>
 
 <div id="stats" role="region" aria-label="Resultados">
@@ -819,9 +868,15 @@
 
 <div id="shapeNameBanner">y = x</div>
 
+<div id="viewBar" role="group" aria-label="Vista da cena">
+  <button type="button" class="view-btn view-primary" id="viewToggleBtn" aria-keyshortcuts="V" title="Trocar a vista (tecla V)">🧊 Ver em 3D</button>
+  <button type="button" class="view-btn" id="viewResetBtn" aria-keyshortcuts="0" title="Voltar à vista padrão desta atividade (tecla 0)">⟲ Vista padrão</button>
+</div>
+
 <script src="vendor/three.r128.min.js?v=2026-12-fase1"></script>
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
-<script src="js/comum.js?v=2026-12-fase1"></script>
-<script src="js/algebra.js?v=2026-12-fase1"></script>
+<script src="js/comum.js?v=2026-12-fase2"></script>
+<script src="js/aula.js?v=2026-12-fase2"></script>
+<script src="js/algebra.js?v=2026-12-fase2"></script>
 </body>
 </html>

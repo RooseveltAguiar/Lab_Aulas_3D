@@ -3604,8 +3604,21 @@
     queueLayoutSync(true);
     requestRender();
   }
-  controlsToggle.addEventListener('click', () => setControlsCollapsed(!controlsPanel.classList.contains('panel-collapsed')));
-  statsToggle.addEventListener('click', () => setStatsCollapsed(!statsPanel.classList.contains('panel-collapsed')));
+  // 27/12 (teste no celular 360×740, modo aula): com a gaveta e "Dados" abertos ao mesmo tempo, a cena
+  // ficava com menos de 100 px de altura e o cartão "Propriedades da figura" (no mínimo 120 px) cobria
+  // "Ver em 3D"/"Padrão" e a caneta. No celular, no modo aula, abrir um fecha o outro: abrir "Dados"
+  // recolhe a gaveta (fica a barrinha "Controles ▴") e abrir os controles esconde "Dados".
+  function umPainelPorVez() { return mqNarrow.matches && !!(Lab.aula && Lab.aula.ativo); }
+  controlsToggle.addEventListener('click', () => {
+    const abrir = controlsPanel.classList.contains('panel-collapsed');
+    if (abrir && umPainelPorVez() && !statsPanel.classList.contains('panel-collapsed')) setStatsCollapsed(true);
+    setControlsCollapsed(!abrir);
+  });
+  statsToggle.addEventListener('click', () => {
+    const abrir = statsPanel.classList.contains('panel-collapsed');
+    if (abrir && umPainelPorVez() && !controlsPanel.classList.contains('panel-collapsed')) setControlsCollapsed(true);
+    setStatsCollapsed(!abrir);
+  });
   // No celular as propriedades começam recolhidas (nada cobre a figura por padrão).
   function applyNarrowDefaults() {
     setControlsCollapsed(controlsPanel.classList.contains('panel-collapsed'));

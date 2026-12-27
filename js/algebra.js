@@ -226,7 +226,7 @@
   }
   function resetCameraView() {
     toque3D = false; // vista padrão: a vista 3D volta a se enquadrar sozinha (Valor numérico)
-    if (ehValorNumerico() && enquadrarValor3D()) return;
+    if (enquadraSozinha() && enquadrarAuto3D()) return;
     frameOn(defaultFramingCenter(), defaultFramingRadius(), false);
   }
 
@@ -344,8 +344,17 @@
       return true;
     };
     sprite.userData.setText(text);
+    // Largura (no mundo, sem ampliação) que o rótulo teria com o texto t, sem redesenhar: o
+    // enquadramento da piscina reserva o lugar do relógio já com o texto mais comprido (27/12).
+    sprite.userData.larguraPara = t => {
+      if (!medidorRotulo) medidorRotulo = document.createElement('canvas').getContext('2d');
+      medidorRotulo.font = (o.bold ? 'bold ' : '') + o.fontSize + 'px Manrope, sans-serif';
+      const cw = Math.max(Math.ceil(medidorRotulo.measureText(t).width + 44), o.minWidth || 0);
+      return 0.62 * o.scale * cw / Math.ceil(o.fontSize + 28);
+    };
     return sprite;
   }
+  let medidorRotulo = null; // contexto 2D só para medir texto (larguraPara)
 
   // Materiais e geometrias reaproveitados (marcados como "shared": o rebuild não os descarta).
   const sharedMats = new Map();
@@ -2270,9 +2279,25 @@
       const on = Number(btn.dataset.n) === x;
       btn.classList.toggle('active', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    updateShapeNameBanner(x > 0
-      ? `${fmtE(x, 0)} torneira${x === 1 ? '' : 's'} → ${tempoExato(k / x)} para encher (k = ${fmtE(k)}) · ⏱ ${tempoTexto(st.elapsed)}`
-      : `Piscina de k = ${fmtE(k)} — abra uma torneira`);
+    updateShapeNameBanner(letreiroInversa(k, x, tempoTexto(st.elapsed)));
+    conferirReservaLetreiro();
+  }
+  function letreiroInversa(k, x, tempoTxt) {
+    return x > 0
+      ? `${fmtE(x, 0)} torneira${x === 1 ? '' : 's'} → ${tempoExato(k / x)} para encher (k = ${fmtE(k)}) · ⏱ ${tempoTxt}`
+      : `Piscina de k = ${fmtE(k)} — abra uma torneira`;
+  }
+  // Tempos que o relógio (e o letreiro) ainda podem mostrar até a piscina encher, com o mais
+  // comprido entre eles: o enquadramento reserva o lugar do texto mais largo, e a câmera não
+  // pula no meio do enchimento ("1 min 59 s" é mais comprido que "2 min").
+  function temposPossiveisInversa() {
+    const st = state.prop.inversa, x = inversaOpenTaps();
+    const out = [tempoTexto(st.elapsed)];
+    if (x > 0) {
+      const T = st.k / x, m = Math.floor(T);
+      out.push(tempoTexto(T), m >= 1 ? `${fmtE(m, 0)} min 59 s` : '59 s');
+    }
+    return out;
   }
 
   // ---------------- Rebuild ----------------
@@ -2363,7 +2388,8 @@
     }
     // Valor numérico: a vista 3D também acompanha as barras até o professor girar/aproximar
     // (com os valores de sempre ela fica onde estava; só se afasta quando algo sairia da área livre).
-    if (ehValorNumerico() && !camAnim && !toque3D) enquadrarValor3D();
+    // Piscina (27/12): idem, para o relógio e os rótulos não ficarem atrás do letreiro do topo.
+    if (enquadraSozinha() && !camAnim && !toque3D) enquadrarAuto3D();
     syncVistas();
     needsRender = true;
   }
@@ -2509,17 +2535,30 @@
   // As áreas livres possíveis com os botões fora: a área livre inteira, se os botões não caem
   // dentro dela; senão, ela com uma das quatro bordas empurrada para longe dos botões.
   function areasSemBotoes() {
-    const f = freeRect(), bt = retanguloBotoesVista(f);
-    if (!bt) return [f];
-    if (bt.r <= f.l || bt.l >= f.w - f.r || bt.b <= f.t || bt.t >= f.h - f.b) return [f]; // fora da área livre
+    const f = freeRect();
+    return areasLivres(f, [retanguloBotoesVista(f)]);
+  }
+  // Para cada retângulo ocupado (botões, letreiro…), cada área possível vira as quatro versões
+  // dela com uma borda empurrada para longe dele (as que ainda deixam uma área razoável).
+  function areasLivres(f, ocupados) {
+    let areas = [f];
     const g = BOTOES_FOLGA;
-    const opcoes = [
-      Object.assign({}, f, { t: Math.max(f.t, bt.b + g) }),
-      Object.assign({}, f, { b: Math.max(f.b, f.h - bt.t + g) }),
-      Object.assign({}, f, { l: Math.max(f.l, bt.r + g) }),
-      Object.assign({}, f, { r: Math.max(f.r, f.w - bt.l + g) }),
-    ].filter(o => o.w - o.l - o.r >= o.w * 0.3 && o.h - o.t - o.b >= o.h * 0.3);
-    return opcoes.length ? opcoes : [f];
+    ocupados.forEach(bt => {
+      if (!bt) return;
+      const novas = [];
+      areas.forEach(a => {
+        if (bt.r <= a.l || bt.l >= a.w - a.r || bt.b <= a.t || bt.t >= a.h - a.b) { novas.push(a); return; } // fora da área livre
+        const opcoes = [
+          Object.assign({}, a, { t: Math.max(a.t, bt.b + g) }),
+          Object.assign({}, a, { b: Math.max(a.b, a.h - bt.t + g) }),
+          Object.assign({}, a, { l: Math.max(a.l, bt.r + g) }),
+          Object.assign({}, a, { r: Math.max(a.r, a.w - bt.l + g) }),
+        ].filter(o => o.w - o.l - o.r >= o.w * 0.3 && o.h - o.t - o.b >= o.h * 0.3);
+        if (opcoes.length) opcoes.forEach(o => novas.push(o)); else novas.push(a);
+      });
+      areas = novas;
+    });
+    return areas;
   }
   function freeRectSemBotoes(box) {
     const opcoes = areasSemBotoes();
@@ -2581,7 +2620,9 @@
   // Câmera mais próxima (na direção padrão) com todos os pontos em f; centrados na área livre.
   // Pondo a câmera em c0 + a·direita + b·cima − s·frente, cada ponto dá um intervalo para a e
   // outro para b (as condições são lineares); s mínimo = o menor em que os dois intervalos existem.
-  function camaraQueCabe(pts, f) {
+  // posRef (opcional): a câmera não chega mais perto da figura do que uma câmera em posRef (a cena
+  // não fica maior do que na vista padrão; só desliza ou se afasta).
+  function camaraQueCabe(pts, f, posRef) {
     const MARGEM = 6; // px entre a figura e a borda da área livre
     const L = f.l + MARGEM, R = f.w - f.r - MARGEM, Tp = f.t + MARGEM, B = f.h - f.b - MARGEM;
     if (R - L < 20 || B - Tp < 20) return null;
@@ -2599,10 +2640,15 @@
       }
       return aLo <= aHi && bLo <= bHi ? { aLo, aHi, bLo, bHi } : null;
     };
-    let lo = zMin, hi = Math.max(zMin, 1) * 2;
-    while (!intervalos(hi)) { lo = hi; hi *= 2; if (hi > 1e4) return null; }
-    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (intervalos(m)) hi = m; else lo = m; }
-    const s = hi * 1.01, iv = intervalos(s) || intervalos(hi);
+    const sMin = posRef ? c0.clone().sub(posRef).dot(_vFwd) : -Infinity;
+    let s, iv;
+    if (sMin >= zMin && (iv = intervalos(sMin))) s = sMin;
+    else {
+      let lo = Math.max(zMin, sMin), hi = Math.max(lo, 1) * 2;
+      while (!intervalos(hi)) { lo = hi; hi *= 2; if (hi > 1e4) return null; }
+      for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (intervalos(m)) hi = m; else lo = m; }
+      s = hi * 1.01; iv = intervalos(s) || intervalos(hi);
+    }
     // Dentro dos intervalos, a posição em que sobra a mesma folga dos dois lados (com perspectiva,
     // o meio do intervalo não é o meio na tela): bisseção, porque a folga muda em sentido único.
     const centrar = (lo2, hi2, eixo, A, Bd, sinal) => {
@@ -2637,6 +2683,106 @@
     frameOn(melhor.target, melhor.dist * Math.sin(Math.min(vfov, hfov) / 2), false);
     return true;
   }
+  // ---- Vista 3D da piscina (Proporção inversa): nada atrás do letreiro do topo (27/12) ----
+  // O letreiro branco (#shapeNameBanner) é HTML por cima da cena, no alto e no meio, e o relógio
+  // 3D fica no alto da cena: com cabeçalho alto (TV) ou no celular, o letreiro cobria o relógio.
+  // Agora o letreiro (com o texto mais comprido que ele ainda vai ter até a piscina encher) e os
+  // botões da vista contam como área ocupada, como os painéis. Se na vista padrão tudo já cabe
+  // fora deles, nada muda; senão a câmera mantém a direção e o tamanho da cena e só desliza (para
+  // baixo ou para o lado), e só se afasta quando nem assim cabe (celular no modo aula).
+  function ehInversa() { return state.mode === 'prop' && state.prop.mode === 'inversa'; }
+  let reservaLetreiro = null; // retângulo do letreiro (px da cena) que o último enquadramento reservou
+  // Retângulo do letreiro na cena (px do container); com `textos`, a união dos retângulos que ele
+  // teria com cada texto (o texto de agora volta no fim, sem desenhar no meio).
+  function retanguloLetreiro(f, textos) {
+    const el = document.getElementById('shapeNameBanner');
+    if (!el || !el.getBoundingClientRect || el.classList.contains('hidden-banner')) return null;
+    const rc = container.getBoundingClientRect(), antes = el.textContent;
+    let u = null;
+    (textos && textos.length ? textos : [null]).forEach(t => {
+      if (t !== null) el.textContent = t;
+      const r = el.getBoundingClientRect();
+      if (!(r.width > 0 && r.height > 0) || r.height > f.h * 0.4) return; // escondido ou medida sem sentido
+      const q = { l: r.left - rc.left, t: r.top - rc.top, r: r.right - rc.left, b: r.bottom - rc.top };
+      u = u ? { l: Math.min(u.l, q.l), t: Math.min(u.t, q.t), r: Math.max(u.r, q.r), b: Math.max(u.b, q.b) } : q;
+    });
+    if (el.textContent !== antes) el.textContent = antes;
+    return u;
+  }
+  // Pontos que precisam aparecer, em grupos (um por objeto): a piscina com as torneiras e os 4
+  // cantos de cada rótulo; o relógio e a porcentagem com o texto mais largo que ainda vão mostrar.
+  function pontosInversa3D() {
+    const grupos = [];
+    if (!inversaAnim) return grupos;
+    planeGroup.updateMatrixWorld(true);
+    const { w, d, h } = PROP_POOL, m = planeGroup.matrixWorld, piscina = [];
+    for (const x of [-w / 2, w / 2]) for (const y of [0, h + 0.9]) for (const z of [-d / 2 - 0.3, d / 2]) piscina.push(new THREE.Vector3(x, y, z).applyMatrix4(m));
+    grupos.push(piscina);
+    const rel = inversaAnim.clockLbl, pct = inversaAnim.pctLbl, larg = new Map();
+    const textosRel = [];
+    temposPossiveisInversa().forEach(t => textosRel.push(`⏱ ${t}`, `⏱ ${t} — cheia!`, `⏱ ${t} — parada`));
+    if (rel.userData.larguraPara) larg.set(rel, Math.max(...textosRel.map(rel.userData.larguraPara)));
+    if (pct.userData.larguraPara) larg.set(pct, Math.max(pct.userData.larguraPara('100% — piscina cheia'), pct.userData.larguraPara('↑ 99% cheia')));
+    const p = new THREE.Vector3();
+    planeGroup.traverse(o => {
+      if (!o.isSprite || !o.userData.bh || !o.visible) return;
+      o.getWorldPosition(p);
+      const hw = Math.max(o.userData.bw, larg.get(o) || 0) / 2, hh = o.userData.bh / 2, g = [];
+      for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) g.push(p.clone().addScaledVector(_vRight, a * hw).addScaledVector(_vUp, c * hh));
+      grupos.push(g);
+    });
+    return grupos;
+  }
+  // Vista de uma câmera em `pos` (direção padrão): cada objeto (caixa do grupo na tela) cai dentro
+  // da área livre f e longe (4 px) de cada retângulo ocupado? Mais justo que exigir um retângulo
+  // livre só: os botões no canto não "ocupam" a faixa inteira em que estão.
+  function cabeSemOcupar(grupos, pos, f, ocupados) {
+    const fpx = (f.h / 2) / Math.tan(THREE.MathUtils.degToRad(FOV3D) / 2), d = new THREE.Vector3();
+    return grupos.every(g => {
+      let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
+      for (const q of g) {
+        d.subVectors(q, pos);
+        const z = d.dot(_vFwd);
+        if (!(z > 0.2)) return false;
+        const x = f.w / 2 + fpx * d.dot(_vRight) / z, y = f.h / 2 - fpx * d.dot(_vUp) / z;
+        l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y);
+      }
+      if (l < f.l - 0.5 || r > f.w - f.r + 0.5 || t < f.t - 0.5 || b > f.h - f.b + 0.5) return false;
+      return ocupados.every(o => !o || o.r + 4 <= l || r + 4 <= o.l || o.b + 4 <= t || b + 4 <= o.t);
+    });
+  }
+  function enquadrarInversa3D() {
+    if (!ehInversa() || !inversaAnim || !planeGroup.children.length) return false;
+    baseCameraPadrao();
+    const grupos = pontosInversa3D(), pts = [].concat(...grupos);
+    const st = state.prop.inversa, x = inversaOpenTaps(), f = freeRect();
+    reservaLetreiro = retanguloLetreiro(f, temposPossiveisInversa().map(t => letreiroInversa(st.k, x, t)));
+    const ocupados = [retanguloBotoesVista(f), reservaLetreiro];
+    const c = defaultFramingCenter(), r = defaultFramingRadius();
+    const padrao = c.clone().addScaledVector(DEFAULT_DIR, fitDistance(r));
+    if (cabeSemOcupar(grupos, padrao, f, ocupados)) { frameOn(c, r, false); return true; } // a vista de sempre
+    const areas = areasLivres(f, ocupados);
+    let melhor = null;
+    areas.forEach(a => { const k = camaraQueCabe(pts, a, padrao); if (k && (!melhor || k.dist < melhor.dist - 1e-9)) melhor = k; });
+    if (!melhor) { frameOn(c, r, false); return true; }
+    const vfov = THREE.MathUtils.degToRad(FOV3D), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+    frameOn(melhor.target, melhor.dist * Math.sin(Math.min(vfov, hfov) / 2), false);
+    return true;
+  }
+  // O texto do letreiro mudou e ele cresceu além do que foi reservado (ex.: quebrou em mais uma
+  // linha): reenquadra uma vez, se o professor não girou/aproximou a vista nem arrastou o letreiro
+  // (arrastado, ele fica onde o professor pôs, e a cena não "foge" dele no meio do enchimento).
+  function conferirReservaLetreiro() {
+    if (!reservaLetreiro || !ehInversa() || toque3D || camAnim || !inversaAnim || !planeGroup.children.length) return;
+    const el = document.getElementById('shapeNameBanner');
+    if (el && el.style && el.style.transform === 'none') return; // arrastado pelo professor
+    const r = retanguloLetreiro(freeRect(), null), q = reservaLetreiro;
+    if (r && (r.b > q.b + 1 || r.t < q.t - 1 || r.l < q.l - 1 || r.r > q.r + 1)) enquadrarInversa3D();
+  }
+  // Valor numérico e piscina: a vista 3D se enquadra sozinha (até o professor girar/aproximar).
+  function enquadraSozinha() { return ehValorNumerico() || ehInversa(); }
+  function enquadrarAuto3D() { return ehValorNumerico() ? enquadrarValor3D() : enquadrarInversa3D(); }
+
   // Para o controle de vez (sem inércia sobrando de um arraste anterior).
   function assentar(ctl) { const d = ctl.enableDamping; ctl.enableDamping = false; ctl.update(); ctl.enableDamping = d; }
 
@@ -2667,7 +2813,7 @@
   function refitOrtho(soSeIntocada) {
     // Valor numérico: a área livre mudou (painel, modo aula, tela girada): a vista 3D também
     // reenquadra, se o professor não a girou/aproximou.
-    if (ehValorNumerico() && !toque3D) { if (camAnim) finishCamAnim(); enquadrarValor3D(); }
+    if (enquadraSozinha() && !toque3D) { if (camAnim) finishCamAnim(); enquadrarAuto3D(); }
     if (!view2DKind || (soSeIntocada && viewTouched)) return;
     if (camAnim) finishCamAnim();
     aplicarOrtho(view2DKind, caixa2D());
@@ -4285,6 +4431,8 @@
     if (hh === lastHeaderH) return;
     lastHeaderH = hh;
     document.documentElement.style.setProperty('--header-h', hh + 'px');
+    // o letreiro desce junto com o cabeçalho: a piscina reenquadra fora dele (27/12)
+    if (ehInversa() && !toque3D && !camAnim) enquadrarInversa3D();
   }
   function queueHeaderSync() {
     if (headerRaf) return;

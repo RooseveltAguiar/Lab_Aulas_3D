@@ -560,6 +560,10 @@
       top: auto; left: auto; right: 10px; bottom: calc(var(--drawer-h) - 52px); width: 96px; z-index: 8;
     }
     body.modo-aula:not(.controls-collapsed) #controlsToggle { right: 114px; }
+    /* 27/12: no modo aula, abrir "Dados" recolhe a gaveta e vice-versa (js/poligonos.js). Para telas
+       ainda mais baixas, os botões da vista e a caneta ficam acima do cartão "Propriedades da figura"
+       (z-index 7 do css/aula.css): nunca escondidos nem atrás dele. */
+    body.modo-aula #viewBox, html body.modo-aula #annotateToolbar { z-index: 8; }
   }
 </style>
 <link rel="stylesheet" href="css/aula.css?v=2026-12-fase4c">
@@ -1442,6 +1446,6 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/poligonos.js?v=2026-12-fase4c"></script>
+<script src="js/poligonos.js?v=2026-12-fase5a"></script>
 </body>
 </html>

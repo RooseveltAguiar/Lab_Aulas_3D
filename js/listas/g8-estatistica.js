@@ -522,7 +522,7 @@
   anos: [7, 8, 9],
   eixo: 'Probabilidade e estatística',
   descritores: ['9P1'],
-  lab: null,
+  lab: { pagina: 'dados.html', aba: 'Média, moda e mediana' },
   objetivo: 'Calcular e interpretar média aritmética (simples e ponderada), moda e mediana de um conjunto de dados (listas, tabelas e gráficos), inclusive mediana com número par de dados, e decidir qual medida representa melhor os dados.',
   questoes: [
     {

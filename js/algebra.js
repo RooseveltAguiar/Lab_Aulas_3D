@@ -225,6 +225,8 @@
     applyFraming(keepDirection);
   }
   function resetCameraView() {
+    toque3D = false; // vista padrão: a vista 3D volta a se enquadrar sozinha (Valor numérico)
+    if (ehValorNumerico() && enquadrarValor3D()) return;
     frameOn(defaultFramingCenter(), defaultFramingRadius(), false);
   }
 
@@ -886,7 +888,7 @@
       const sph = new THREE.Mesh(GEO.point, mat);
       sph.position.set(pt.x * e, pt.z * e, 0.09);
       group.add(sph);
-      addPointHandle(group, { x: pt.x * e, y: pt.z * e, z: 0.09 }, { isFreePoint: true, pointId: pt.id }, 1);
+      addPointHandle(group, { x: pt.x * e, y: pt.z * e, z: 0.09 }, { isFreePoint: true, pointId: pt.id }, 2); // por cima da alça da reta
 
       const lbl = makeTextSprite(Lab.ponto(pt.x, pt.z, 6), { color: '#4a3a00', bg: '#ffd93d', fontSize: 26, bold: false, scale: 0.34 });
       lbl.position.set(pt.x * e, pt.z * e + 0.5, 0.5);
@@ -2114,8 +2116,12 @@
 
     // The pool — a fixed size, transparent-walled container so the water level is always visible.
     const wallGeo = new THREE.BoxGeometry(w, h, d);
-    const wallMesh = new THREE.Mesh(wallGeo, new THREE.MeshStandardMaterial({ color: 0x2c4570, transparent: true, opacity: 0.22, roughness: 1 }));
+    // 26/12: a parede transparente não grava profundidade e é desenhada DEPOIS da água. Antes, com a
+    // piscina cheia, o centro da água coincidia com o da parede; no empate a parede ia primeiro e a
+    // profundidade dela escondia a água inteira (ao chegar a 100% a água sumia).
+    const wallMesh = new THREE.Mesh(wallGeo, new THREE.MeshStandardMaterial({ color: 0x2c4570, transparent: true, opacity: 0.22, roughness: 1, depthWrite: false }));
     wallMesh.position.set(0, h / 2, 0);
+    wallMesh.renderOrder = 2;
     group.add(wallMesh);
     const wallEdges = new THREE.LineSegments(new THREE.EdgesGeometry(wallGeo), new THREE.LineBasicMaterial({ color: 0x6c85ad }));
     wallEdges.position.copy(wallMesh.position);
@@ -2123,6 +2129,7 @@
 
     // Água: caixa de altura 1, esticada em y conforme o nível.
     const water = new THREE.Mesh(new THREE.BoxGeometry(w - 0.15, 1, d - 0.15), new THREE.MeshStandardMaterial({ color: 0x4fc3f7, transparent: true, opacity: 0.8, roughness: 0.3 }));
+    water.renderOrder = 1; // antes da parede (ver acima)
     group.add(water);
 
     const spacing = w / (maxTaps + 1);
@@ -2155,7 +2162,10 @@
     }
 
     const clockLbl = makeDynamicLabel('⏱ 0 s', { color: '#0a2540', bg: 'rgba(255,199,44,0.95)', fontSize: 30, scale: 0.42, minWidth: 420 });
-    clockLbl.position.set(0, h + 1.5, 0);
+    // 26/12: o relógio fica mais alto que o letreiro das torneiras (antes, com "10 torneiras abertas
+    // (6 desenhadas)", os dois se encostavam na vista padrão); revisao/testes-algebra/ajustes2612.js
+    // confere que as caixas dos dois não se tocam no celular, no notebook e na TV.
+    clockLbl.position.set(0, h + 2.1, 0);
     group.add(clockLbl);
     const x = inversaOpenTaps();
     const tapsLbl = makeTextSprite(`${fmtE(x, 0)} torneira${x === 1 ? '' : 's'} aberta${x === 1 ? '' : 's'}` + (x > maxTaps ? ` (${maxTaps} desenhadas)` : ''), { color: '#0d3a1c', bg: 'rgba(62,207,142,0.95)', fontSize: 24, bold: true, scale: 0.3 });
@@ -2351,6 +2361,9 @@
     } else if (view2DKind === 'front' && !camAnim && (state.mode === 'linear' || state.mode === 'quad') && orthoR !== janela.W) {
       aplicarOrtho('front', caixa2D()); // mudou o alcance dos eixos: a grade nova cabe inteira
     }
+    // Valor numérico: a vista 3D também acompanha as barras até o professor girar/aproximar
+    // (com os valores de sempre ela fica onde estava; só se afasta quando algo sairia da área livre).
+    if (ehValorNumerico() && !camAnim && !toque3D) enquadrarValor3D();
     syncVistas();
     needsRender = true;
   }
@@ -2401,6 +2414,7 @@
   let view = '3d', view2DKind = null;
   let boost2D = 1;          // ampliação dos rótulos na vista 2D enquadrada
   let viewTouched = false;  // o aluno já mexeu no zoom/posição da vista 2D (aí ela não reenquadra sozinha)
+  let toque3D = false;      // idem na vista 3D: girou/aproximou (o Valor numérico para de se enquadrar sozinho)
   let camAnim = null;       // transição 2D ↔ 3D em andamento
   let orthoR = null;        // alcance dos eixos com que a vista de frente foi enquadrada
   const FOV_MIN = 1, ANIM_MS = 420;
@@ -2477,17 +2491,159 @@
     if (h - t - b < h * 0.4) { t = b = h * 0.3; }
     return { w, h, l, r, t, b };
   }
+  // 26/12: os botões "Ver em 3D"/"Vista padrão" (#viewBar) também ocupam a cena, como os painéis.
+  // Se eles caem dentro da área livre (no computador e na TV ficam no canto de cima, à esquerda), a
+  // vista 2D do Valor numérico empurra a borda da área livre que custar menos à figura (de cima, de
+  // baixo, da esquerda ou da direita), e os rótulos no topo das barras não ficam atrás deles.
+  // Nos gráficos (1º/2º grau) e nas peças a grade/mesa passa por baixo dos botões sem esconder
+  // nada que se leia, e o enquadramento aprovado continua o mesmo (usarBotoes só no Valor numérico).
+  const BOTOES_FOLGA = 8; // px entre os botões e a figura
+  function retanguloBotoesVista(f) {
+    const bar = document.getElementById('viewBar');
+    if (!bar || !bar.getBoundingClientRect || bar.classList.contains('hidden')) return null;
+    const rb = bar.getBoundingClientRect(), rc = container.getBoundingClientRect();
+    // escondido (tamanho 0) ou medida sem sentido: não tira nada da área livre
+    if (!(rb.width > 0 && rb.height > 0) || rb.width > f.w * 0.6 || rb.height > f.h * 0.4) return null;
+    return { l: rb.left - rc.left, t: rb.top - rc.top, r: rb.right - rc.left, b: rb.bottom - rc.top };
+  }
+  // As áreas livres possíveis com os botões fora: a área livre inteira, se os botões não caem
+  // dentro dela; senão, ela com uma das quatro bordas empurrada para longe dos botões.
+  function areasSemBotoes() {
+    const f = freeRect(), bt = retanguloBotoesVista(f);
+    if (!bt) return [f];
+    if (bt.r <= f.l || bt.l >= f.w - f.r || bt.b <= f.t || bt.t >= f.h - f.b) return [f]; // fora da área livre
+    const g = BOTOES_FOLGA;
+    const opcoes = [
+      Object.assign({}, f, { t: Math.max(f.t, bt.b + g) }),
+      Object.assign({}, f, { b: Math.max(f.b, f.h - bt.t + g) }),
+      Object.assign({}, f, { l: Math.max(f.l, bt.r + g) }),
+      Object.assign({}, f, { r: Math.max(f.r, f.w - bt.l + g) }),
+    ].filter(o => o.w - o.l - o.r >= o.w * 0.3 && o.h - o.t - o.b >= o.h * 0.3);
+    return opcoes.length ? opcoes : [f];
+  }
+  function freeRectSemBotoes(box) {
+    const opcoes = areasSemBotoes();
+    const unidPorPx = o => Math.max(box.w / (o.w - o.l - o.r), box.h / (o.h - o.t - o.b));
+    return opcoes.reduce((m, o) => (unidPorPx(o) < unidPorPx(m) - 1e-12 ? o : m));
+  }
   // Pixels por unidade da vista 3D padrão desta atividade (referência para o tamanho dos rótulos).
+  // No Valor numérico vale o raio padrão (a vista 3D pode ter se afastado para caber barras altas,
+  // e os rótulos da vista 2D continuam do tamanho aprovado).
   function pxRef3D() {
     const { h } = containerSize();
-    return h / (2 * fitDistance(framing.radius) * Math.tan(THREE.MathUtils.degToRad(FOV3D) / 2));
+    const r = ehValorNumerico() ? defaultFramingRadius() : framing.radius;
+    return h / (2 * fitDistance(r) * Math.tan(THREE.MathUtils.degToRad(FOV3D) / 2));
+  }
+
+  // ---- Vista 3D do Valor numérico: barras e rótulos dentro da área livre (26/12) ----
+  // O enquadramento padrão (centro y = 1,8, raio 6,2) continua valendo sempre que tudo cabe nele.
+  // Quando algum rótulo ou barra sairia da área livre (barras de 7 de altura com números grandes,
+  // tela estreita, painéis abertos), a câmera mantém a mesma direção de olhar e só anda: para trás
+  // o mínimo necessário e para o lado/para cima até tudo caber, longe dos botões da vista.
+  function ehValorNumerico() { return state.mode === 'expr' && state.expr.mode === 'valor'; }
+  const _vRight = new THREE.Vector3(), _vUp = new THREE.Vector3(), _vFwd = new THREE.Vector3();
+  // Base da câmera olhando na direção padrão (a mesma que o lookAt do three monta, com "cima" = +y).
+  function baseCameraPadrao() {
+    _vFwd.copy(DEFAULT_DIR).negate();
+    _vRight.crossVectors(camera.up, DEFAULT_DIR).normalize();
+    _vUp.crossVectors(DEFAULT_DIR, _vRight).normalize();
+  }
+  // Pontos que precisam aparecer: os 8 cantos de cada barra e os 4 cantos de cada rótulo (o rótulo
+  // fica de frente para a câmera, com o tamanho da vista 3D, sem a ampliação da vista 2D).
+  function pontosValor3D() {
+    const pts = [];
+    planeGroup.updateMatrixWorld(true);
+    const bb = new THREE.Box3(), p = new THREE.Vector3();
+    planeGroup.traverse(o => {
+      if (o.isMesh && o.geometry && o.geometry.type === 'BoxGeometry') {
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+        for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) pts.push(new THREE.Vector3(x, y, z));
+      } else if (o.isSprite && o.userData.bh) {
+        o.getWorldPosition(p);
+        const hw = o.userData.bw / 2, hh = o.userData.bh / 2;
+        for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) pts.push(p.clone().addScaledVector(_vRight, a * hw).addScaledVector(_vUp, c * hh));
+      }
+    });
+    return pts;
+  }
+  // Os pontos, vistos de uma câmera em `pos` olhando na direção padrão, caem todos dentro de f?
+  function cabeNaArea(pts, pos, f) {
+    const fpx = (f.h / 2) / Math.tan(THREE.MathUtils.degToRad(FOV3D) / 2), d = new THREE.Vector3();
+    return pts.every(q => {
+      d.subVectors(q, pos);
+      const z = d.dot(_vFwd);
+      if (!(z > 0.2)) return false;
+      const x = f.w / 2 + fpx * d.dot(_vRight) / z, y = f.h / 2 - fpx * d.dot(_vUp) / z;
+      return x >= f.l - 0.5 && x <= f.w - f.r + 0.5 && y >= f.t - 0.5 && y <= f.h - f.b + 0.5;
+    });
+  }
+  // Câmera mais próxima (na direção padrão) com todos os pontos em f; centrados na área livre.
+  // Pondo a câmera em c0 + a·direita + b·cima − s·frente, cada ponto dá um intervalo para a e
+  // outro para b (as condições são lineares); s mínimo = o menor em que os dois intervalos existem.
+  function camaraQueCabe(pts, f) {
+    const MARGEM = 6; // px entre a figura e a borda da área livre
+    const L = f.l + MARGEM, R = f.w - f.r - MARGEM, Tp = f.t + MARGEM, B = f.h - f.b - MARGEM;
+    if (R - L < 20 || B - Tp < 20) return null;
+    const fpx = (f.h / 2) / Math.tan(THREE.MathUtils.degToRad(FOV3D) / 2);
+    const c0 = new THREE.Vector3();
+    pts.forEach(q => c0.add(q)); c0.multiplyScalar(1 / pts.length);
+    const Q = pts.map(q => { const d = q.clone().sub(c0); return [d.dot(_vRight), d.dot(_vUp), d.dot(_vFwd)]; });
+    const zMin = Math.max(...Q.map(q => -q[2])) + 1; // s a partir do qual tudo fica na frente da câmera
+    const intervalos = s => {
+      let aLo = -Infinity, aHi = Infinity, bLo = -Infinity, bHi = Infinity;
+      for (const [x, y, zq] of Q) {
+        const z = zq + s;
+        aLo = Math.max(aLo, x - (R - f.w / 2) * z / fpx); aHi = Math.min(aHi, x - (L - f.w / 2) * z / fpx);
+        bLo = Math.max(bLo, y - (f.h / 2 - Tp) * z / fpx); bHi = Math.min(bHi, y - (f.h / 2 - B) * z / fpx);
+      }
+      return aLo <= aHi && bLo <= bHi ? { aLo, aHi, bLo, bHi } : null;
+    };
+    let lo = zMin, hi = Math.max(zMin, 1) * 2;
+    while (!intervalos(hi)) { lo = hi; hi *= 2; if (hi > 1e4) return null; }
+    for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (intervalos(m)) hi = m; else lo = m; }
+    const s = hi * 1.01, iv = intervalos(s) || intervalos(hi);
+    // Dentro dos intervalos, a posição em que sobra a mesma folga dos dois lados (com perspectiva,
+    // o meio do intervalo não é o meio na tela): bisseção, porque a folga muda em sentido único.
+    const centrar = (lo2, hi2, eixo, A, Bd, sinal) => {
+      for (let i = 0; i < 40; i++) {
+        const m = (lo2 + hi2) / 2;
+        let mn = Infinity, mx = -Infinity;
+        for (const q of Q) { const v = sinal * fpx * (q[eixo] - m) / (q[2] + s); mn = Math.min(mn, v); mx = Math.max(mx, v); }
+        // a maior leva a figura para a esquerda; b maior, para baixo (daí o sinal)
+        if (sinal * ((mn - A) - (Bd - mx)) > 0) lo2 = m; else hi2 = m;
+      }
+      return (lo2 + hi2) / 2;
+    };
+    const a = centrar(iv.aLo, iv.aHi, 0, L - f.w / 2, R - f.w / 2, 1);
+    const b = centrar(iv.bLo, iv.bHi, 1, Tp - f.h / 2, B - f.h / 2, -1);
+    return { target: c0.clone().addScaledVector(_vRight, a).addScaledVector(_vUp, b), dist: s };
+  }
+  // Enquadra a câmera 3D do Valor numérico. Devolve false se não há o que enquadrar (cena vazia).
+  function enquadrarValor3D() {
+    if (!ehValorNumerico()) return false;
+    baseCameraPadrao();
+    const pts = pontosValor3D();
+    if (!pts.length) return false;
+    const c = defaultFramingCenter(), r = defaultFramingRadius();
+    const padrao = c.clone().addScaledVector(DEFAULT_DIR, fitDistance(r));
+    const areas = areasSemBotoes();
+    if (areas.some(f => cabeNaArea(pts, padrao, f))) { frameOn(c, r, false); return true; }
+    let melhor = null;
+    areas.forEach(f => { const k = camaraQueCabe(pts, f); if (k && (!melhor || k.dist < melhor.dist)) melhor = k; });
+    if (!melhor) { frameOn(c, r, false); return true; }
+    const vfov = THREE.MathUtils.degToRad(FOV3D), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+    // raio que, em fitDistance, dá exatamente essa distância (redimensionar refaz a conta)
+    frameOn(melhor.target, melhor.dist * Math.sin(Math.min(vfov, hfov) / 2), false);
+    return true;
   }
   // Para o controle de vez (sem inércia sobrando de um arraste anterior).
   function assentar(ctl) { const d = ctl.enableDamping; ctl.enableDamping = false; ctl.update(); ctl.enableDamping = d; }
 
   // Enquadra a câmera ortográfica: a caixa inteira cabe na área livre, centrada nela.
   function aplicarOrtho(kind, box) {
-    const o = ORTHO[kind], cam = o.cam, f = freeRect();
+    const usarBotoes = state.mode === 'expr' && state.expr.mode === 'valor';
+    const o = ORTHO[kind], cam = o.cam, f = usarBotoes ? freeRectSemBotoes(box) : freeRect();
     const fw = f.w - f.l - f.r, fh = f.h - f.t - f.b;
     const sc = Math.max(box.w / fw, box.h / fh); // unidades do mundo por pixel
     const fcx = f.l + fw / 2, fcy = f.t + fh / 2;
@@ -2509,6 +2665,9 @@
   }
   // Depois de mudar o tamanho da cena (girar o aparelho, abrir/fechar painel).
   function refitOrtho(soSeIntocada) {
+    // Valor numérico: a área livre mudou (painel, modo aula, tela girada): a vista 3D também
+    // reenquadra, se o professor não a girou/aproximou.
+    if (ehValorNumerico() && !toque3D) { if (camAnim) finishCamAnim(); enquadrarValor3D(); }
     if (!view2DKind || (soSeIntocada && viewTouched)) return;
     if (camAnim) finishCamAnim();
     aplicarOrtho(view2DKind, caixa2D());
@@ -2573,6 +2732,7 @@
     // Indo para a 2D sem o aluno ter mexido nela: enquadra o que a cena tem agora (ex.: o prédio
     // mudou de altura na 3D e a sombra ficou mais comprida).
     if (alvo === '2d' && !viewTouched) aplicarOrtho(view2DKind, caixa2D());
+    if (alvo === '3d' && ehValorNumerico() && !toque3D) enquadrarValor3D(); // a 3D de agora, antes de animar até ela
     if (reducedMotion()) { setActiveView(alvo); return; }
     startCamAnim(alvo);
   }
@@ -2655,6 +2815,7 @@
   }
 
   ALL_CTLS.forEach(c => { if (c !== controls) { c.addEventListener('change', () => requestRender()); c.addEventListener('start', () => { viewTouched = true; requestRender(); }); } });
+  controls.addEventListener('start', () => { toque3D = true; }); // girou/aproximou a vista 3D
   document.getElementById('viewToggleBtn').addEventListener('click', toggleView);
   document.getElementById('viewResetBtn').addEventListener('click', resetView);
   // Teclas: V alterna 2D/3D, 0 volta à vista padrão (fora de campos de texto).
@@ -3110,7 +3271,12 @@
   document.getElementById('addPointBtn').addEventListener('click', () => {
     const id = state.linear.nextPointId++;
     const R = janela.W, q = 2 * passoPonto(); // inteiros na janela de sempre
-    state.linear.points.push({ id, x: snapStep(Math.random() * R - R / 2, q), z: snapStep(Math.random() * R - R / 2, q) });
+    // sorteia fora das retas: um ponto em cima de uma alça da reta disputaria o arrasto com ela
+    const sorteio = () => ({ x: snapStep(Math.random() * R - R / 2, q), z: snapStep(Math.random() * R - R / 2, q) });
+    const naReta = c => state.linear.lines.some(l => Math.abs(c.z - (l.a * c.x + l.b)) < q / 2);
+    let c = sorteio();
+    for (let i = 0; i < 40 && naReta(c); i++) c = sorteio();
+    state.linear.points.push({ id, x: c.x, z: c.z });
     scheduleRebuild();
   });
 

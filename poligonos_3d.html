@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Laboratório de Geometria 3D — Polígonos, Triângulos e Quadriláteros</title>
+<title>Laboratório de Geometria 3D · Prof. Roosevelt Aguiar</title>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,900&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap');
 
@@ -551,9 +551,18 @@
       max-height: max(120px, calc(100% - var(--header-h) - var(--aula-cartao-h) - var(--drawer-h) - var(--aula-barra-h) - 14px - max(46px, var(--banner-h)) - 78px));
     }
     body.modo-aula #viewBox { top: auto; bottom: calc(var(--drawer-h) + var(--aula-barra-h) + 12px); }
+    /* 26/12 (teste no celular 360×740): com a gaveta ABERTA, a cena do modo aula fica baixa (cabeçalho e
+       cartão em cima, barra da aula e gaveta embaixo) e "Dados ▾" (em cima, à esquerda) encostava em
+       "Ver em 3D" (embaixo, à esquerda). Com a gaveta aberta, "Dados" desce para a faixa do topo da
+       gaveta, à direita de "Recolher controles": essa faixa já é dos botões (não cobre a figura nem os
+       controles). Com a gaveta recolhida, tudo fica como antes. */
+    body.modo-aula:not(.controls-collapsed) #statsToggle, body.modo-aula:not(.controls-collapsed) #statsToggle.panel-collapsed {
+      top: auto; left: auto; right: 10px; bottom: calc(var(--drawer-h) - 52px); width: 96px; z-index: 8;
+    }
+    body.modo-aula:not(.controls-collapsed) #controlsToggle { right: 114px; }
   }
 </style>
-<link rel="stylesheet" href="css/aula.css?v=2026-12-fase4b">
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase4c">
 </head>
 <body>
 
@@ -1431,8 +1440,8 @@
 
 <script src="vendor/three.r128.min.js?v=2026-12-fase1"></script>
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
-<script src="js/comum.js?v=2026-12-fase4b"></script>
-<script src="js/aula.js?v=2026-12-fase4b"></script>
-<script src="js/poligonos.js?v=2026-12-fase4b"></script>
+<script src="js/comum.js?v=2026-12-fase4c"></script>
+<script src="js/aula.js?v=2026-12-fase4c"></script>
+<script src="js/poligonos.js?v=2026-12-fase4c"></script>
 </body>
 </html>

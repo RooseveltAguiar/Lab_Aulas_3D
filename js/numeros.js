@@ -9,7 +9,7 @@
   scene.fog = new THREE.Fog(0x0a1c3a, 30, 60);
 
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
-  // Vista 2D (Fase 4a): câmera ortográfica olhando de frente (ou de cima, nas engrenagens) — sem
+  // Vista 2D (Fase 4a): câmera ortográfica olhando de frente (ou de cima, no piso do MDC) — sem
   // perspectiva, barras iguais aparecem iguais na tela. `camAtiva` é a que desenha e a dos raios.
   const cameraOrto = new THREE.OrthographicCamera(-5, 5, 5, -5, 0.1, 500);
   let camAtiva = camera;
@@ -94,10 +94,10 @@
   const ORBITA_MAX = THREE.MathUtils.degToRad(85); // na vista 3D, nunca por baixo da figura
   const EPS_CIMA = 0.002; // vista de cima em perspectiva: um fio fora da vertical (lookAt estável)
   const ultimaRegiao = { W: 1, H: 1, x0: 0, x1: 1 };
-  const VISTA_PADRAO = { reta: 'fixa', mmcmdc: '3d', fracoes: '2d', dinheiro: '2d', balanca: '3d' };
+  const VISTA_PADRAO = { reta: 'fixa', mmcmdc: '2d', fracoes: '2d', dinheiro: '2d', balanca: '3d' };
   function vistaPadraoDaAba() { return VISTA_PADRAO[state.tab] || '3d'; }
-  // Engrenagens giram no chão: a vista 2D delas é de cima. O resto está num plano vertical: de frente.
-  function planoDaAba() { return state.tab === 'mmcmdc' && state.mmcmdc.mode === 'mmc' ? 'cima' : 'frente'; }
+  // O piso (MDC) está no chão: a vista 2D dele é de cima. O resto está num plano vertical: de frente.
+  function planoDaAba() { return state.tab === 'mmcmdc' && state.mmcmdc.mode === 'mdc' ? 'cima' : 'frente'; }
   function tanMeioFov() { return Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); }
   function movimentoReduzido() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -484,7 +484,7 @@
   }
   function marcarCampo(inp, aviso, erro, info) { marcar(inp, erro); mostrarAvisos(aviso, inp ? [inp] : [], info); }
   // Texto no lugar da figura (valor acima do teto do desenho): linhas de rótulo empilhadas, a 1ª
-  // em destaque. Engrenagens (vista 2D de cima): as linhas descem em z; nas outras abas, em y.
+  // em destaque. Piso do MDC (vista 2D de cima): as linhas descem em z; nas outras cenas, em y.
   const AVISO_PASSO = 0.95;
   function estiloLinhaAviso(k) { return k === 0 ? { fontSize: 48, scale: 0.62 } : { fontSize: 34, scale: 0.44 }; }
   function avisoNaCena(group, linhas, plano) {
@@ -768,26 +768,6 @@
     return `${target.note} — por isso ${target.label} fica um pouco ${target.value < proxima ? 'antes' : 'depois'} da marca ${f(proxima)} e nunca cai exatamente sobre uma marca: sua representação decimal não termina.`;
   }
 
-  // Engrenagens: múltiplos já "passados" por uma engrenagem que girou `angulo` radianos
-  // (no máximo os 5 últimos).
-  function listaMultiplos(angulo, dentes) {
-    const lap = Math.floor(Math.abs(angulo) / (Math.PI * 2) + 1e-9);
-    const lista = [];
-    for (let k = Math.max(0, lap - 4); k <= lap; k++) lista.push(k * dentes);
-    return lista;
-  }
-  // Arraste manual: conta como alinhado só no PRIMEIRO múltiplo comum, que é o MMC.
-  // `dentesAntes`/`dentesDepois`: quantos dentes já passaram pelo ponto de encontro (é o mesmo número
-  // para todas as engrenagens engrenadas) antes e depois do último movimento do dedo — assim um
-  // arraste rápido que "pula" o MMC num só movimento também conta.
-  function alinhamentoManual(teeth, lists, dentesAntes, dentesDepois) {
-    const ultimos = lists.map(l => l[l.length - 1]);
-    const m = lcmArray(teeth);
-    if (ultimos.every(v => v === m)) return m;
-    if (dentesAntes !== undefined && Math.min(dentesAntes, dentesDepois) <= m + 1e-6 && Math.max(dentesAntes, dentesDepois) >= m - 1e-6) return m;
-    return null;
-  }
-
   // n1·d2 = n2·d1, exato também quando os produtos passam do maior inteiro exato (BigInt).
   function saoEquivalentes(f1, f2) {
     const p = f1.num * f2.den, q = f2.num * f1.den;
@@ -807,13 +787,11 @@
   const TETO_RETA = 1e9;            // régua de −1 bilhão a 1 bilhão (rótulos ainda cabem legíveis)
   const LIMITE_INTEIRO = 999999999999999; // 15 algarismos: inteiro exato no computador
   const TETO_DINHEIRO = 1e13;       // R$ 10 trilhões: centavos ainda exatos nas contas
-  const TETO_DENTES = 120;          // engrenagem desenhada: dentes ainda visíveis um a um
-  const TETO_TORRE = 200;           // torre desenhada: até 10 colunas de 20 cubinhos
   const TETO_PEDACOS = 200;         // barra de fração: pedaços desenhados (inteiros × denominador)
   const TETO_INTEIROS = 20;         // barra de fração: inteiros lado a lado
   const TETO_X = 12, TETO_UNIDADES = 30; // balança: blocos por prato (acima, um peso com o número)
   const TETO_COLUNAS = 24;          // juros: colunas desenhadas além da do período 0
-  const TETO_BOTOES = 48;           // MDC: botões de divisores
+  const TETO_BOTOES = 48;           // MDC: botões de divisores (lajotas sugeridas)
   const LISTA_DIVISORES_ATE = 1e10; // MDC: acima disso, não procura todos os divisores (demoraria)
   const ERRO_ALGARISMOS = 'Use no máximo 15 algarismos: acima disso o computador não guarda o número inteiro com exatidão.';
   const ERRO_RETA = `Escolha um número entre ${MENOS}1.000.000.000 e 1.000.000.000 (com números maiores, os rótulos da régua não cabem legíveis na tela).`;
@@ -860,38 +838,6 @@
     return { v: v === 0 ? 0 : v };
   }
   // Cada validador devolve { v } (valor real, pode passar do teto do desenho) ou { erro: texto }.
-  function validarDentes(txt) {
-    const r = lerInteiroBR(txt);
-    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite o número de dentes com algarismos (ex.: 12).' };
-    if (r.erro === 'decimal') return { erro: 'O número de dentes é uma contagem: use um número inteiro, sem vírgula.' };
-    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
-    if (r.v < 2) return { erro: 'Uma engrenagem precisa de pelo menos 2 dentes.' };
-    return { v: r.v };
-  }
-  function validarTorre(txt) {
-    const r = lerInteiroBR(txt);
-    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite quantos blocos a torre tem, com algarismos (ex.: 24).' };
-    if (r.erro === 'decimal') return { erro: 'Uma torre tem um número inteiro de blocos: use um número sem vírgula.' };
-    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
-    if (r.v < 1) return { erro: 'Cada torre precisa de pelo menos 1 bloco: use um número natural a partir de 1.' };
-    return { v: r.v };
-  }
-  // N maior que o menor valor é aceito (é uma conta certa: a torre menor fica toda de resto).
-  function validarDivisor(txt) {
-    const r = lerInteiroBR(txt);
-    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite o número N com algarismos (ex.: 6).' };
-    if (r.erro === 'decimal') return { erro: 'Os blocos têm um número inteiro de cubinhos: use N sem vírgula.' };
-    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
-    if (r.v === 0) return { erro: 'Não existe bloco de 0 cubinhos: não dá para dividir por zero. Use N a partir de 1.' };
-    if (r.v < 0) return { erro: 'Use um número natural a partir de 1 (não existe bloco com quantidade negativa).' };
-    return { v: r.v };
-  }
-  function notaDivisorMaior(N, valores) {
-    const menor = Math.min(...valores);
-    if (N <= menor) return '';
-    const i = valores.indexOf(menor);
-    return `N = ${fmtInt(N)} é maior que ${fmtInt(menor)}: nenhum bloco de ${fmtInt(N)} cabe na Torre ${'ABCD'[i]}, que fica inteira de resto. Um divisor comum nunca é maior que o menor número.`;
-  }
   function validarTermoFracao(txt, qual, comSinal) {
     const r = lerInteiroBR(txt);
     if (r.erro === 'vazio' || r.erro === 'nan') return { erro: `Digite o ${qual} com algarismos (ex.: 3).` };
@@ -1023,6 +969,185 @@
     const a = Lab.fmt(limite, 0), b = Lab.fmt(Math.floor(Math.abs(target ? target.value : 0)), 0) + (casas ? ',' + '0'.repeat(casas) : '');
     return MENOS + (a.length >= b.length ? a : b).replace(/\d/g, '0');
   }
+  // ---------- Fase 4c: MMC com sapos na reta, MDC com lajotas no piso (e Euclides), fatores primos ----------
+  // Tetos (justificados no relatório da fase): a conta exata vale para qualquer tamanho; acima do
+  // teto o laboratório avisa e desenha menos (ou só escreve), para não travar o celular.
+  const TETO_CASAS = 300;     // sapos: casas desenhadas pulo a pulo (acima, a casa fica mais fina que 1 px)
+  const TETO_PULOS = 150;     // sapos: pulos animados até o 1º encontro (acima, demoraria mais de 1 minuto)
+  const TETO_LAJOTAS = 1000;  // piso: lajotas desenhadas (24 × 36 com lajota 1 = 864 ainda desenha)
+  const TETO_QUADRADOS = 60;  // Euclides: quadrados desenhados um a um (o resto vira faixas)
+  const TETO_FATORAR = 1e12;  // fatores: daqui para cima (13 algarismos ou mais) procurar os primos demoraria no celular
+  const TETO_VENN = 1e9;      // fatores: números desenhados nos círculos
+  const TETO_BOLINHAS = 30;   // fatores: bolinhas nos círculos (A e B juntos)
+  const PROPORCAO_PISO = 30;  // piso: um lado mais de 30 vezes o outro vira um fio no desenho
+
+  function validarPulo(txt) {
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite de quanto em quanto o sapo pula, com algarismos (ex.: 4).' };
+    if (r.erro === 'decimal') return { erro: 'O sapo pula de casa em casa: use um número inteiro, sem vírgula.' };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v === 0) return { erro: 'Com pulo 0 o sapo não sai do lugar: use um número a partir de 1.' };
+    if (r.v < 0) return { erro: 'Os sapos só pulam para a frente: use um número natural a partir de 1.' };
+    return { v: r.v };
+  }
+  // Aposta da turma (casa da reta ou lado da lajota). Caixa vazia = sem aposta ({ v: null }).
+  function validarAposta(txt, oque) {
+    if (String(txt == null ? '' : txt).trim() === '') return { v: null };
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'nan') return { erro: `Digite a aposta com algarismos (ex.: ${oque === 'casa' ? 12 : 6}).` };
+    if (r.erro === 'decimal') return { erro: oque === 'casa' ? 'As casas da reta são números inteiros: aposte num número sem vírgula.' : 'As lajotas têm lado inteiro: aposte num número sem vírgula.' };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v < 1) return { erro: oque === 'casa' ? 'Os sapos saem do 0 e pulam para a frente: aposte numa casa a partir de 1.' : 'Não existe lajota de lado 0 ou negativo: aposte num número a partir de 1.' };
+    return { v: r.v };
+  }
+  function validarLadoPiso(txt) {
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite a medida do lado com algarismos (ex.: 24).' };
+    if (r.erro === 'decimal') return { erro: 'Aqui os lados do piso são números inteiros (quadradinhos de 1 por 1): use um número sem vírgula.' };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v === 0) return { erro: 'Um piso com lado 0 não existe: use um número a partir de 1.' };
+    if (r.v < 0) return { erro: 'Medida de lado não é negativa: use um número natural a partir de 1.' };
+    return { v: r.v };
+  }
+  function validarLajota(txt) {
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite o lado da lajota com algarismos (ex.: 6).' };
+    if (r.erro === 'decimal') return { erro: 'Use lajotas de lado inteiro (sem vírgula): o piso é medido em quadradinhos inteiros.' };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v === 0) return { erro: 'Não existe lajota de lado 0: não dá para dividir por zero. Use um número a partir de 1.' };
+    if (r.v < 0) return { erro: 'Use um número natural a partir de 1 (não existe lajota de lado negativo).' };
+    return { v: r.v };
+  }
+  function validarFator(txt) {
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: 'Digite o número com algarismos (ex.: 24).' };
+    if (r.erro === 'decimal') return { erro: 'Só números inteiros se decompõem em fatores primos: use um número sem vírgula.' };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v === 0) return { erro: '0 não se decompõe em fatores primos (0 é múltiplo de todos os números): use um número a partir de 2.' };
+    if (r.v === 1) return { erro: '1 não tem fatores primos (não é primo nem composto): use um número a partir de 2.' };
+    if (r.v < 0) return { erro: 'Use um número natural a partir de 2.' };
+    return { v: r.v };
+  }
+
+  // Sapos: quem pula agora são os que estão mais atrás (empatados pulam juntos; no 0, todos).
+  // Assim o primeiro lugar em que todos ficam juntos é o menor múltiplo comum (o MMC).
+  function quemPula(pos) {
+    const m = Math.min(...pos), q = [];
+    pos.forEach((p, i) => { if (p === m) q.push(i); });
+    return q;
+  }
+  function seEncontraram(pos) { return pos[0] > 0 && pos.every(p => p === pos[0]); }
+  // Pulos de `pos` até o próximo encontro: [{ quem, pos }] (null se passar de maxPassos).
+  function passosAteEncontro(pos, pulos, maxPassos) {
+    const p = pos.slice(), passos = [];
+    do {
+      const q = quemPula(p);
+      q.forEach(i => { p[i] += pulos[i]; });
+      passos.push({ quem: q, pos: p.slice() });
+      if (passos.length > (maxPassos || 100000)) return null;
+    } while (!seEncontraram(p));
+    return passos;
+  }
+  // Conta exata (BigInt) para qualquer tamanho: MMC, pulos de cada sapo até ele e se dá para desenhar.
+  function contaSapos(pulos) {
+    const m = mmcExato(pulos);
+    const pulosAte = pulos.map(v => m.big / BigInt(v));
+    const totalPulos = pulosAte.reduce((s, x) => s + x, 0n);
+    return { mmc: m, pulosAte, totalPulos, desenha: m.big <= BigInt(TETO_CASAS) && totalPulos <= BigInt(TETO_PULOS) };
+  }
+  // Até onde a reta vai: um número "redondo" com folga (12, 15, 20, 25, 30, 40, 50, 60, 80, 100, 120…).
+  const BASES_JANELA = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
+  function janelaReta(precisa) {
+    const alvo = Math.max(12, precisa);
+    for (let mag = 10; mag < 1e18; mag *= 10) for (const b of BASES_JANELA) { const v = Math.round(b * mag); if (v >= alvo) return v; }
+    return alvo;
+  }
+  // De quanto em quanto escrever os números da reta (1, 2, 5, 10, 20, 50…): no máximo 15 números e
+  // pelo menos `minEspaco` casas entre dois (para os rótulos não se encostarem).
+  function passoRotulos(janela, minEspaco) {
+    for (let mag = 1; mag < 1e18; mag *= 10) for (const b of [1, 2, 5]) { const s = b * mag; if (s >= minEspaco && janela / s <= 15) return s; }
+    return janela;
+  }
+
+  // Piso a × b (a na vertical, b na horizontal) coberto por lajotas quadradas de lado n.
+  function lajotasDoPiso(a, b, n) {
+    const ra = a % n, rb = b % n;
+    const linhasInteiras = (a - ra) / n, colsInteiras = (b - rb) / n;
+    const linhas = linhasInteiras + (ra > 0 ? 1 : 0), cols = colsInteiras + (rb > 0 ? 1 : 0);
+    return { linhas, cols, linhasInteiras, colsInteiras, ra, rb, serve: ra === 0 && rb === 0,
+      total: BigInt(linhas) * BigInt(cols), inteiras: BigInt(linhasInteiras) * BigInt(colsInteiras) };
+  }
+  function textoDivisaoLado(lado, n) {
+    const r = lado % n;
+    if (r === 0) return `${fmtInt(lado)} ÷ ${fmtInt(n)} = ${fmtInt(lado / n)} (exato)`;
+    return `${fmtInt(lado)} ÷ ${fmtInt(n)} não é exato: ${r === 1 ? 'sobra 1' : 'sobram ' + fmtInt(r)}`;
+  }
+  function textoLajota(a, b, n) {
+    const L = lajotasDoPiso(a, b, n);
+    if (L.serve) return `✓ lajota de ${fmtInt(n)} serve: ${fmtInt(a)} ÷ ${fmtInt(n)} = ${fmtInt(a / n)} e ${fmtInt(b)} ÷ ${fmtInt(n)} = ${fmtInt(b / n)}, sem sobra → ${fmtInt(a / n)} × ${fmtInt(b / n)} = ${fmtBig(L.total)} lajotas.`;
+    const lados = a === b ? [a] : [a, b];
+    const exatos = lados.filter(l => l % n === 0), nao = lados.filter(l => l % n !== 0);
+    if (exatos.length) return `✗ lajota de ${fmtInt(n)} não serve: ${textoDivisaoLado(exatos[0], n)}, mas ${textoDivisaoLado(nao[0], n)}.`;
+    return `✗ lajota de ${fmtInt(n)} não serve: ${nao.map(l => textoDivisaoLado(l, n)).join('; ')}.`;
+  }
+  // Algoritmo de Euclides: maior = q × menor + resto, até o resto dar 0. O último divisor é o MDC.
+  function euclidesPassos(a, b) {
+    let x = Math.max(a, b), y = Math.min(a, b);
+    const passos = [];
+    for (;;) {
+      const r = x % y, q = (x - r) / y;
+      passos.push({ dividendo: x, divisor: y, q, r });
+      if (r === 0) break;
+      x = y; y = r;
+    }
+    return passos;
+  }
+  function textoEuclides(p) { return `${fmtInt(p.dividendo)} = ${fmtInt(p.q)} × ${fmtInt(p.divisor)} + ${fmtInt(p.r)}`; }
+  // Euclides no desenho: do piso (b na horizontal, a na vertical) corta o maior quadrado possível
+  // quantas vezes couber, e repete no retângulo que sobra. Até `teto` quadrados um a um; uma etapa
+  // que passaria disso vira uma faixa só (q quadrados de lado s).
+  function cortesEuclides(a, b, teto) {
+    let x0 = 0, z0 = 0, w = b, h = a, etapa = 0, soltos = 0;
+    const itens = [];
+    while (w > 0 && h > 0) {
+      const s = Math.min(w, h), maior = Math.max(w, h), r = maior % s, q = (maior - r) / s;
+      const deitado = w >= h; // os quadrados vão para a direita (senão, para baixo)
+      if (soltos + q <= teto) {
+        for (let k = 0; k < q; k++) itens.push({ tipo: 'quadrado', x: deitado ? x0 + k * s : x0, z: deitado ? z0 : z0 + k * s, s, etapa });
+        soltos += q;
+      } else itens.push({ tipo: 'faixa', x: x0, z: z0, w: deitado ? q * s : s, h: deitado ? s : q * s, s, q, etapa });
+      if (deitado) { x0 += q * s; w -= q * s; } else { z0 += q * s; h -= q * s; }
+      etapa++;
+    }
+    return itens;
+  }
+
+  // Fatores primos em ordem crescente (divisões sucessivas pelo menor primo).
+  function fatorar(n) {
+    const f = [];
+    let m = n;
+    while (m % 2 === 0) { f.push(2); m /= 2; }
+    for (let p = 3; p * p <= m; p += 2) while (m % p === 0) { f.push(p); m /= p; }
+    if (m > 1) f.push(m);
+    return f;
+  }
+  // Dois círculos: no meio, os fatores que estão nos dois (contando repetições); o resto, em cada lado.
+  function vennFatores(fa, fb) {
+    const meio = [], soA = [], soB = fb.slice();
+    fa.forEach(p => { const i = soB.indexOf(p); if (i >= 0) { meio.push(p); soB.splice(i, 1); } else soA.push(p); });
+    return { meio, soA, soB };
+  }
+  const SOBRESCRITO = '⁰¹²³⁴⁵⁶⁷⁸⁹';
+  function potencias(fat) { // [2, 2, 2, 3] → "2³ · 3"
+    if (!fat.length) return '1';
+    const grupos = [];
+    fat.forEach(p => { const g = grupos[grupos.length - 1]; if (g && g.p === p) g.e++; else grupos.push({ p, e: 1 }); });
+    return grupos.map(g => fmtInt(g.p) + (g.e > 1 ? String(g.e).replace(/\d/g, d => SOBRESCRITO[d]) : '')).join(' · ');
+  }
+  function produtoTexto(fat) { return fat.length ? fat.map(fmtInt).join(' · ') : '1'; }
+  function produtoBig(fat) { return fat.reduce((s, p) => s * BigInt(p), 1n); }
+  // "2, 2 e 3"
+  function listaE(v) { const t = v.map(fmtInt); return t.length <= 1 ? t.join('') : t.slice(0, -1).join(', ') + ' e ' + t[t.length - 1]; }
   // ======== FUNÇÕES PURAS — fim ========
 
   // ---------------- Ajuste da régua ao tamanho da tela ----------------
@@ -1205,282 +1330,963 @@
     pedirRender();
   }
 
-  // ================= MMC e MDC =================
+  // ================= MMC e MDC (Fase 4c): sapos na reta, piso com lajotas, fatores primos =================
+  // Princípio das três cenas: a turma aposta antes, o laboratório mostra depois. Tudo é desenhado sob
+  // demanda: os pulos, a queda das lajotas e os cortes de Euclides só pedem desenho enquanto andam.
   state.tab = 'reta'; // which TOP-LEVEL tab is active
-  const MAX_DENTES = 60;
   state.mmcmdc = {
-    mode: 'mmc',
-    mmc: {
-      teeth: [4, 6],
-      angles: [0, 0],
-      visualOffsets: [0, 0],
-      lists: [[0], [0]], // rolling "multiples passed so far" per gear, capped at 5 entries
-      animating: false,
-      animStart: 0,
-      animDuration: 3200,
-      lastRefresh: 0,
-      targetRevs: [0, 0],
-      lcmValue: null,
-      solved: false,
-      needsReframe: true,
-    },
-    mdc: { count: 2, values: [24, 36, 12, 8], divisor: 2, needsReframe: true, revealed: false },
+    mode: 'mmc', // 'mmc' = sapos · 'mdc' = piso · 'fatores' = dois círculos
+    sapos: { pulos: [4, 6], reserva: [4, 6, 3], pos: [0, 0], pegadas: [[0], [0]], encontros: [], janela: 12,
+      aposta: null, noFim: false, msg: '', chaveQuadro: '' },
+    piso: { a: 24, b: 36, lajota: null, cair: false, aposta: null, revelado: false, euclides: null, msg: '', chaveQuadro: '' },
+    fat: { a: 24, b: 36, passo: 0, chaveQuadro: '' },
   };
-  const GEAR_COLORS = [0xe0483e, 0x4fc3f7, 0x3ecf8e, 0xffa94d, 0xc084fc];
-  function gearColorCss(hex, alpha) {
+  // Cor 0xRRGGBB → 'rgba(r,g,b,a)' (rótulos e textos coloridos das frações)
+  function corCss(hex, alpha) {
     const r = (hex >> 16) & 255, g = (hex >> 8) & 255, b = hex & 255;
     return `rgba(${r},${g},${b},${alpha})`;
   }
-
-  // ---- Engrenagens (MMC) — 2 a 5 engrenagens em fila ----
-  // As engrenagens ficam prontas e só giram (rotation.y); durante a animação só a fileira de
-  // múltiplos é refeita, nunca as engrenagens.
-  let gearGroups = [];
-  let gearListGroup = null;
-  let gearLayoutAtual = null;
-
-  function gearRadius(teeth) {
-    const S = 0.34;
-    if (teeth <= 20) return teeth * S;
-    return 20 * S + (teeth - 20) * S * 0.22;
+  function matBasico(cor, op) {
+    op = op || {};
+    const key = 'basico|' + cor + '|' + JSON.stringify(op);
+    let m = cacheMateriais.get(key);
+    if (!m) { m = compartilhar(new THREE.MeshBasicMaterial(Object.assign({ color: cor }, op))); cacheMateriais.set(key, m); }
+    return m;
   }
-  function gearLayout(teeth) {
-    const n = teeth.length;
-    const radii = teeth.map(gearRadius);
-    const outers = radii.map(r => r * 1.22);
-    const minListGap = 1.42 * 4.6;
-    const gaps = [];
-    for (let i = 0; i < n - 1; i++) gaps.push(Math.max(outers[i] + outers[i + 1] + 0.35, minListGap));
-    let positions = [0];
-    for (let i = 0; i < gaps.length; i++) positions.push(positions[i] + gaps[i]);
-    const shift = positions[positions.length - 1] / 2;
-    positions = positions.map(p => p - shift);
-    return { radii, outers, positions };
+  function geoCompartilhada(chave, criar) {
+    let g = cacheGeometrias.get(chave);
+    if (!g) { g = compartilhar(criar()); cacheGeometrias.set(chave, g); }
+    return g;
   }
-
-  function frameEngrenagens() {
-    const lay = gearLayout(state.mmcmdc.mmc.teeth);
-    // Fase 4b: centra no meio das engrenagens de verdade (uma grande de um lado e uma pequena do
-    // outro deixavam a figura torta) e afasta um pouco mais: na vista 3D a borda da frente cresce.
-    let x0 = Infinity, x1 = -Infinity, maxOuter = 0;
-    lay.positions.forEach((p, i) => { const r = Math.max(lay.outers[i], 3.7); x0 = Math.min(x0, p - r); x1 = Math.max(x1, p + r); maxOuter = Math.max(maxOuter, lay.outers[i]); });
-    const cx = (x0 + x1) / 2, hw = (x1 - x0) / 2;
-    const tanMeio = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const dist = Math.max(12.35, hw / (tanMeio * REF_ASPECTO) * 1.18, (2 * maxOuter + 3.2) * 0.62);
-    // Vista 2D (de cima): engrenagens de −contorno a +contorno em z; a fileira de múltiplos fica à frente.
-    let zMax = 0;
-    lay.outers.forEach(o => { zMax = Math.max(zMax, o + 1.15 + 0.6); });
-    vista.caixaCima = { cx, cz: (zMax - maxOuter) / 2, meiaX: hw, meiaZ: (zMax + maxOuter) / 2 };
-    const dir = new THREE.Vector3(0, 6.5, 10.5).normalize();
-    const tz = 0.7;
-    posicionarCamera(cx + dir.x * dist, 0.3 + dir.y * dist, tz + dir.z * dist, cx, 0.3, tz);
+  const geoEsfera = () => geoCompartilhada('esfera', () => new THREE.SphereGeometry(1, 18, 12));
+  const geoCirculo = () => geoCompartilhada('circulo', () => new THREE.CircleGeometry(1, 24));
+  const geoPlano = () => geoCompartilhada('plano', () => new THREE.PlaneGeometry(1, 1));
+  function linhas(group, pontos, cor, opacidade) { // pontos: [x1,y1,z1, x2,y2,z2, …] aos pares
+    if (!pontos.length) return null;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pontos, 3));
+    const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: cor, transparent: opacidade < 1, opacity: opacidade }));
+    group.add(l);
+    return l;
   }
-
-  function makeGear(teeth, radius, thickness, bodyColor, markColor) {
-    const group = new THREE.Group();
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thickness, 40), matCor(bodyColor, { roughness: 0.55, metalness: 0.25 }));
-    group.add(disc);
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.18, radius * 0.18, thickness + 0.03, 20), matCor(0x0a1c3a, { roughness: 0.6 }));
-    group.add(hub);
-    const toothDepth = radius * 0.22, toothWidth = radius * (Math.PI / teeth) * 0.9;
-    const toothGeo = new THREE.BoxGeometry(toothDepth, thickness, toothWidth);
-    const r = radius + toothDepth / 2 - 0.02;
-    // Todos os dentes comuns numa só malha instanciada; o dente marcado (índice 0) à parte.
-    const comuns = new THREE.InstancedMesh(toothGeo, matCor(bodyColor, { roughness: 0.55, metalness: 0.25 }), teeth - 1);
-    const dummy = new THREE.Object3D();
-    for (let i = 1; i < teeth; i++) {
-      const angle = (i / teeth) * Math.PI * 2;
-      dummy.position.set(Math.cos(angle) * r, 0, Math.sin(angle) * r);
-      dummy.rotation.set(0, -angle, 0);
-      dummy.updateMatrix();
-      comuns.setMatrixAt(i - 1, dummy.matrix);
-    }
-    comuns.instanceMatrix.needsUpdate = true;
-    comuns.frustumCulled = false;
-    group.add(comuns);
-    const marcado = new THREE.Mesh(toothGeo, matCor(markColor, { roughness: 0.55, metalness: 0.25 }));
-    marcado.position.set(r, 0, 0);
-    group.add(marcado);
-    // A pointer arm marking the "0 position" — its resting direction (toward the row's shared
-    // center, applied via visualOffsets) makes every marked tooth converge on the same point.
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.9, thickness * 0.5, 0.035), matCor(markColor, { emissive: markColor, emissiveIntensity: 0.3 }));
-    arm.position.set(radius * 0.45, thickness * 0.3, 0);
-    group.add(arm);
-    return group;
+  // Rótulo que não passa de `larguraMax` (unidades do mundo): encolhe se o texto for comprido.
+  function rotuloQueCabe(text, op, larguraMax) {
+    const w = larguraRotuloMundo(text, op.fontSize || 54, op.scale || 1);
+    const o = Object.assign({}, op);
+    if (larguraMax && w > larguraMax) o.scale = (op.scale || 1) * larguraMax / w;
+    return makeTextSprite(text, o);
   }
+  // 2D de frente (e 3D com a mesma distância, de cima e um pouco de lado) para a caixa caber.
+  function enquadrarFrente(caixa, dir3D, folga) {
+    const tan = tanMeioFov();
+    const cx = (caixa.x0 + caixa.x1) / 2, cy = (caixa.y0 + caixa.y1) / 2;
+    const hw = (caixa.x1 - caixa.x0) / 2, hh = (caixa.y1 - caixa.y0) / 2;
+    const dist = Math.max(hh / tan, hw / (tan * REF_ASPECTO)) * (folga || 1.12);
+    const d = dir3D.clone().normalize();
+    posicionarCamera(cx + d.x * dist, cy + d.y * dist, d.z * dist, cx, cy, 0);
+  }
+  // Rótulos da reta: 0,45 de altura (o sapo tem 1,1 de comprimento); no celular, 0,59 (a reta escreve
+  // de 2 em 2 se não couberem todos).
+  function escRotulo() { return telaEstreita.matches ? 1.75 : 1.35; }
 
-  function buildEngrenagensGroup() {
-    const group = new THREE.Group();
-    const st = state.mmcmdc.mmc;
-    if (mmcAcimaDoTeto()) {
-      // Fase 4b: nada de centenas de dentes na cena; o aviso e a conta com os números digitados.
-      gearGroups = []; gearLayoutAtual = null;
-      const lista = st.teeth.map(fmtInt).join(', ');
-      const linhas = [`MMC(${lista}) = ${mmcTexto(st.teeth)}`, `Desenho engrenagens de até ${TETO_DENTES} dentes:`, 'com mais, os dentes ficam finos demais para contar.'];
-      avisoNaCena(group, linhas, 'cima');
-      if (st.needsReframe) { st.needsReframe = false; enquadrarAvisoNaCena(linhas, 'cima'); }
-      atualizarTextosMmc();
-      return group;
-    }
-    if (st.needsReframe) { st.needsReframe = false; frameEngrenagens(); }
-    const lay = gearLayout(st.teeth);
-    gearLayoutAtual = lay;
-    // Left-of-center gears rest pointing right (+X, toward the middle); right-of-center gears
-    // get a 180° offset so they rest pointing left — meeting in the middle once aligned.
-    st.visualOffsets = lay.positions.map(p => (p < -0.01 ? 0 : Math.PI));
+  // ---------------- Cena 1 — MMC: sapos na reta ----------------
+  // Cada sapo tem o seu degrau (como uma arquibancada): de frente, as fileiras ficam uma acima da
+  // outra com as mesmas casas, e as pegadas de cada um ficam no seu degrau. A reta tem sempre o mesmo
+  // comprimento no desenho: quando os sapos vão longe, as casas encolhem (a câmera não muda).
+  const SAPOS = [
+    { nome: 'verde', cor: 0x3ecf8e, escuro: 0x1c8a57, css: '#3ecf8e' },
+    { nome: 'laranja', cor: 0xffa94d, escuro: 0xc8701a, css: '#ffa94d' },
+    { nome: 'roxo', cor: 0xc084fc, escuro: 0x8b4fd0, css: '#c084fc' },
+  ];
+  const COR_DEGRAU = [0x2b4f8a, 0x24467d, 0x1e3c6c];
+  const RETA_L = 12, DEGRAU_T = 1.8, DEGRAU_D = 1.2, MARGEM_RETA = 0.8, TAM_SAPO = 1.25;
+  const DIR_3D_SAPOS = new THREE.Vector3(0.16, 0.42, 0.89);
+  let sapoRefs = null;   // { sapos: [Group] } da cena atual (os pulos só mexem neles, sem refazer a cena)
+  let sapoAnim = null;   // pulo em andamento
+  let contaSaposCache = { chave: '', c: null };
+  function saposSt() { return state.mmcmdc.sapos; }
+  function contaSaposAtual() {
+    const st = saposSt(), k = st.pulos.join(',');
+    if (contaSaposCache.chave !== k) contaSaposCache = { chave: k, c: contaSapos(st.pulos) };
+    return contaSaposCache.c;
+  }
+  function mmcSaposTexto() { const c = contaSaposAtual(); return c.mmc.num !== null ? fmtInt(c.mmc.num) : fmtBig(c.mmc.big); }
+  function topoDegrau(k) { return (k + 1) * DEGRAU_T; }
+  function zDegrau(k) { return -k * DEGRAU_D; }
+  function frenteDegrau(k) { return zDegrau(k) + DEGRAU_D / 2; }
+  // x de uma casa da reta (0 na ponta esquerda). Sem janela numérica (MMC maior que o inteiro exato),
+  // só o 0 e o encontro têm lugar: o encontro fica a 1/1,1 da reta.
+  function xDaCasa(n) {
+    const st = saposSt();
+    if (!st.janela) return -RETA_L / 2 + (n === 0 ? 0 : RETA_L / 1.1);
+    return -RETA_L / 2 + (n / st.janela) * RETA_L;
+  }
+  function xDoEncontro() { const c = contaSaposAtual(); return c.mmc.num !== null ? xDaCasa(c.mmc.num) : xDaCasa(1); }
+  function alturaArco(dx) { return Math.min(DEGRAU_T - 0.78, 0.3 + 0.35 * Math.abs(dx)); } // o arco não chega nas pegadas do degrau de cima
 
-    gearGroups = [];
-    st.teeth.forEach((teethCount, i) => {
-      const color = GEAR_COLORS[i % GEAR_COLORS.length];
-      const gg = makeGear(teethCount, lay.radii[i], 0.32, color, 0xffd93d);
-      gg.position.set(lay.positions[i], 0.3, 0);
-      gg.rotation.y = st.angles[i] + st.visualOffsets[i];
-      group.add(gg);
-      gearGroups.push(gg);
-
-      const hit = new THREE.Mesh(new THREE.CylinderGeometry(lay.outers[i] + 0.3, lay.outers[i] + 0.3, 0.6, 20), new THREE.MeshBasicMaterial({ visible: false }));
-      hit.position.copy(gg.position);
-      hit.userData.isGearHandle = true;
-      hit.userData.gearIndex = i;
-      group.add(hit);
-      vertexMeshes.push(hit);
-
-      const lbl = makeTextSprite(`${teethCount} dentes`, { color: '#0a1c3a', bg: gearColorCss(color, 0.95), fontSize: 24, bold: true, scale: 0.3 });
-      lbl.position.set(lay.positions[i], lay.radii[i] + 0.85, 0);
-      group.add(lbl);
+  function makeSapo(k) {
+    const c = SAPOS[k], g = new THREE.Group();
+    const parte = (cor, sx, sy, sz, x, y, z) => {
+      const m = new THREE.Mesh(geoEsfera(), matCor(cor, { roughness: 0.5, metalness: 0.05 }));
+      m.scale.set(sx, sy, sz); m.position.set(x, y, z); g.add(m); return m;
+    };
+    parte(c.cor, 0.45, 0.28, 0.36, 0, 0.29, 0);               // corpo
+    parte(0xf3efc8, 0.3, 0.17, 0.27, 0.13, 0.2, 0);           // barriga
+    [-1, 1].forEach(lado => {
+      parte(c.escuro, 0.24, 0.12, 0.15, -0.2, 0.12, 0.3 * lado); // perna de trás
+      parte(c.escuro, 0.09, 0.05, 0.08, 0.3, 0.04, 0.2 * lado);  // pata da frente
+      parte(0xffffff, 0.12, 0.12, 0.12, 0.24, 0.55, 0.15 * lado); // olho
+      parte(0x0a1c3a, 0.06, 0.06, 0.06, 0.32, 0.57, 0.17 * lado); // pupila
     });
-    gearListGroup = new THREE.Group();
-    group.add(gearListGroup);
-    preencherListas();
-    return group;
+    parte(0x0a1c3a, 0.02, 0.018, 0.17, 0.43, 0.3, 0);          // boca
+    g.scale.setScalar(TAM_SAPO);
+    g.userData.sapo = k;
+    return g;
   }
 
-  // A fileira de "múltiplos até agora" de cada engrenagem, bem à frente dela.
-  function preencherListas() {
-    const st = state.mmcmdc.mmc;
-    const lay = gearLayoutAtual;
-    if (!gearListGroup || !lay) return;
-    st.teeth.forEach((teethCount, i) => {
-      const list = st.lists[i] || [0];
-      const matched = st.solved && list[list.length - 1] === st.lcmValue;
-      const cellW = 1.42;
-      const rowZ = lay.outers[i] + 1.15;
-      const startX = lay.positions[i] - (list.length - 1) * cellW / 2;
-      list.forEach((val, k) => {
-        const highlight = matched && k === list.length - 1;
-        const numLbl = makeTextSprite(Lab.fmtE(val, 0), {
-          color: highlight ? '#3a2900' : '#0a1c3a',
-          bg: highlight ? 'rgba(255,217,61,0.98)' : 'rgba(216,222,233,0.92)',
-          fontSize: highlight ? 75 : 63, bold: true, scale: highlight ? 1.17 : 0.99,
-        });
-        numLbl.position.set(startX + k * cellW, 0.06, rowZ);
-        gearListGroup.add(numLbl);
+  // Números escritos na reta: de passo em passo, sem se encostar.
+  function rotulosDaReta() {
+    const st = saposSt();
+    if (!st.janela) return { lista: [{ n: 0, x: xDaCasa(0), texto: '0' }, { n: null, x: xDoEncontro(), texto: mmcSaposTexto() }] };
+    const largura = larguraRotuloMundo(fmtInt(st.janela), 40, escRotulo());
+    const passo = passoRotulos(st.janela, largura * 1.3 / (RETA_L / st.janela));
+    const out = [];
+    for (let n = 0; n <= st.janela; n += passo) out.push({ n, x: xDaCasa(n), texto: fmtInt(n) });
+    return { lista: out, passo };
+  }
+
+  function buildSaposGroup() {
+    const g = new THREE.Group();
+    const st = saposSt(), c = contaSaposAtual(), n = st.pulos.length;
+    const w = st.janela ? RETA_L / st.janela : 0; // largura de uma casa no desenho
+    const xEsq = -RETA_L / 2 - MARGEM_RETA, xDir = RETA_L / 2 + MARGEM_RETA;
+    const topo = topoDegrau(n - 1);
+    // degraus e a reta (a borda de cima de cada degrau)
+    for (let k = 0; k < n; k++) {
+      const degrau = new THREE.Mesh(geoCaixa(xDir - xEsq, topoDegrau(k), DEGRAU_D), matCor(COR_DEGRAU[k], { roughness: 0.85, metalness: 0.05 }));
+      degrau.position.set(0, topoDegrau(k) / 2, zDegrau(k));
+      g.add(degrau);
+      const borda = new THREE.Mesh(geoCaixa(RETA_L + 0.1, 0.05, 0.05), matBasico(0xfdf9f1));
+      borda.position.set(0, topoDegrau(k), frenteDegrau(k));
+      g.add(borda);
+    }
+    // casas: marquinhas no alto de cada degrau, guias verticais e os números embaixo
+    const rot = rotulosDaReta();
+    const lista = rot.lista;
+    const marcas = [], guias = [];
+    const casasMarcadas = st.janela && st.janela <= 120 && c.desenha ? Array.from({ length: st.janela + 1 }, (_, i) => i) : lista.filter(r => r.n !== null).map(r => r.n);
+    for (let k = 0; k < n; k++) {
+      const yT = topoDegrau(k), zF = frenteDegrau(k) + 0.006;
+      casasMarcadas.forEach(m => { const x = xDaCasa(m); marcas.push(x, yT - 0.14, zF, x, yT, zF); });
+      lista.forEach(r => { guias.push(r.x, k * DEGRAU_T + (k ? 0 : 0.02), zF, r.x, yT - 0.14, zF); });
+    }
+    linhas(g, marcas, 0xfdf9f1, 0.85);
+    linhas(g, guias, 0x8fa8d6, 0.22);
+    lista.forEach(r => {
+      const lbl = makeTextSprite(r.texto, { color: '#ffffff', bg: 'rgba(10,28,58,0.92)', fontSize: 40, bold: true, scale: escRotulo() });
+      lbl.position.set(r.x, -0.42, frenteDegrau(0) + 0.05);
+      lbl.userData.casa = r.n;
+      g.add(lbl);
+    });
+    // pegadas: palma + 3 dedos (círculos) na frente do degrau de cada sapo, em cada casa onde caiu
+    if (c.desenha) {
+      const r0 = Math.max(0.05, Math.min(0.26, 0.42 * w));
+      const dedos = [[0, 0, 1], [-0.72, 1.0, 0.42], [0, 1.22, 0.42], [0.72, 1.0, 0.42]];
+      st.pulos.forEach((_, k) => {
+        const casas = st.pegadas[k].slice(1);
+        if (!casas.length) return;
+        const mesh = new THREE.InstancedMesh(geoCirculo(), matBasico(SAPOS[k].cor), casas.length * 4);
+        const m4 = new THREE.Matrix4(), yP = topoDegrau(k) - 0.42, zP = frenteDegrau(k) + 0.02;
+        casas.forEach((casa, i) => dedos.forEach(([dx, dy, s], j) => {
+          m4.makeScale(r0 * s, r0 * s, 1); m4.setPosition(xDaCasa(casa) + dx * r0, yP + dy * r0, zP);
+          mesh.setMatrixAt(i * 4 + j, m4);
+        }));
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.frustumCulled = false;
+        mesh.userData.pegadasDoSapo = k; mesh.userData.casas = casas.slice();
+        g.add(mesh);
+        // o caminho dos pulos (arcos)
+        const arcos = [], pts = st.pegadas[k];
+        for (let i = 1; i < pts.length; i++) {
+          const xa = xDaCasa(pts[i - 1]), xb = xDaCasa(pts[i]), h = alturaArco(xb - xa), y0 = topoDegrau(k) + 0.04;
+          for (let s = 0; s < 10; s++) {
+            const t0 = s / 10, t1 = (s + 1) / 10;
+            arcos.push(xa + (xb - xa) * t0, y0 + h * 4 * t0 * (1 - t0), zDegrau(k), xa + (xb - xa) * t1, y0 + h * 4 * t1 * (1 - t1), zDegrau(k));
+          }
+        }
+        linhas(g, arcos, SAPOS[k].cor, 0.6);
       });
+    } else if (st.noFim) {
+      st.pulos.forEach((_, k) => {
+        const xa = xDaCasa(0), xb = xDoEncontro(), h = alturaArco(xb - xa), y0 = topoDegrau(k) + 0.04, arcos = [];
+        for (let s = 0; s < 24; s++) { const t0 = s / 24, t1 = (s + 1) / 24; arcos.push(xa + (xb - xa) * t0, y0 + h * 4 * t0 * (1 - t0), zDegrau(k), xa + (xb - xa) * t1, y0 + h * 4 * t1 * (1 - t1), zDegrau(k)); }
+        linhas(g, arcos, SAPOS[k].cor, 0.6);
+      });
+    }
+    // encontros: a casa acende em todos os degraus (o 1º forte; os seguintes, mais fracos)
+    const larguraCaixa = { x0: 0, x1: 0 }; // preenchida abaixo (para os rótulos não saírem da figura)
+    const larguraRot = Math.max(...st.pulos.map(v => larguraRotuloMundo(`de ${fmtInt(v)} em ${fmtInt(v)}`, 40, escRotulo())));
+    larguraCaixa.x0 = xEsq - 0.25 - larguraRot - 0.2; larguraCaixa.x1 = xDir + 0.2;
+    const encontros = c.desenha ? st.encontros.map(e => ({ x: xDaCasa(e), casa: e })) : (st.noFim ? [{ x: xDoEncontro(), casa: c.mmc.num }] : []);
+    const lumes = [];
+    encontros.forEach((e, j) => {
+      for (let k = 0; k < n; k++) {
+        const lume = new THREE.Mesh(geoPlano(), matBasico(0xffd93d, { transparent: true, opacity: j === 0 ? 0.5 : 0.24, depthWrite: false }));
+        lume.scale.set(Math.max(0.3, 0.9 * w), DEGRAU_T - 0.08, 1);
+        lume.position.set(e.x, k * DEGRAU_T + DEGRAU_T / 2, frenteDegrau(k) + 0.012);
+        lume.userData.encontro = e.casa; lume.userData.primeiro = j === 0;
+        g.add(lume);
+      }
+      const texto = j === 0 ? `MMC(${st.pulos.map(fmtInt).join(', ')}) = ${c.desenha ? fmtInt(e.casa) : mmcSaposTexto()}` : fmtInt(e.casa);
+      const op = j === 0 ? { color: '#3a2900', bg: 'rgba(255,217,61,0.98)', fontSize: 48, bold: true, scale: 1.45 } : { color: '#3a2900', bg: 'rgba(255,217,61,0.72)', fontSize: 40, bold: true, scale: 1.2 };
+      const lbl = rotuloQueCabe(texto, op, larguraCaixa.x1 - larguraCaixa.x0);
+      const meia = lbl.scale.x / 2;
+      let x = Math.min(Math.max(e.x, larguraCaixa.x0 + meia), larguraCaixa.x1 - meia);
+      // os encontros seguintes sobem uma fileira se encostariam no rótulo do MMC
+      let y = topo + 1.5;
+      if (j > 0) { const a = lumes[0]; if (Math.abs(x - a.x) < meia + a.meia + 0.1) y = topo + 2.2; }
+      lumes.push({ x, meia });
+      lbl.position.set(x, y, frenteDegrau(n - 1) + 0.1);
+      lbl.userData.encontro = e.casa;
+      g.add(lbl);
     });
-    atualizarTextosMmc();
+    // aposta da turma: rótulo laranja embaixo e um fio laranja na casa apostada
+    if (st.aposta !== null) {
+      const dentro = st.janela && st.aposta <= st.janela;
+      const texto = dentro ? `Aposta: ${fmtInt(st.aposta)}` : `Aposta: ${fmtInt(st.aposta)} (além da reta)`;
+      const lbl = makeTextSprite(texto, { color: '#1b1300', bg: 'rgba(240,137,28,0.96)', fontSize: 40, bold: true, scale: 1.2 });
+      const meia = lbl.scale.x / 2;
+      const x = dentro ? Math.min(Math.max(xDaCasa(st.aposta), larguraCaixa.x0 + meia), larguraCaixa.x1 - meia) : larguraCaixa.x1 - meia;
+      lbl.position.set(x, -1.12, frenteDegrau(0) + 0.08);
+      lbl.userData.aposta = st.aposta;
+      g.add(lbl);
+      if (dentro) {
+        const fio = [], xa = xDaCasa(st.aposta);
+        for (let k = 0; k < n; k++) fio.push(xa, k ? k * DEGRAU_T : -0.78, frenteDegrau(k) + 0.016, xa, topoDegrau(k), frenteDegrau(k) + 0.016);
+        linhas(g, fio, 0xf0891c, 1);
+      }
+    }
+    // sapos e o nome de cada degrau
+    sapoRefs = { sapos: [] };
+    st.pulos.forEach((v, k) => {
+      const sapo = makeSapo(k);
+      const x = c.desenha ? xDaCasa(st.pos[k]) : (st.noFim ? xDoEncontro() : xDaCasa(0));
+      sapo.position.set(x, topoDegrau(k), zDegrau(k));
+      g.add(sapo);
+      sapoRefs.sapos.push(sapo);
+      const lbl = makeTextSprite(`de ${fmtInt(v)} em ${fmtInt(v)}`, { color: '#0a1c3a', bg: SAPOS[k].css, fontSize: 40, bold: true, scale: escRotulo() });
+      lbl.position.set(xEsq - 0.25 - lbl.scale.x / 2, k * DEGRAU_T + DEGRAU_T / 2, frenteDegrau(k) + 0.05);
+      g.add(lbl);
+    });
+    const caixa = { x0: larguraCaixa.x0, x1: larguraCaixa.x1, y0: -1.5, y1: topo + 2.6 };
+    const chave = n + '|' + caixa.x0.toFixed(3);
+    if (st.chaveQuadro !== chave) { st.chaveQuadro = chave; enquadrarFrente(caixa, DIR_3D_SAPOS, 1.14); }
+    atualizarTextosSapos();
+    return g;
   }
-  function refazerListas() {
-    if (!gearListGroup) return;
-    while (gearListGroup.children.length) gearListGroup.remove(gearListGroup.children[0]); // sprites usam material em cache
-    preencherListas();
+
+  // ---- pulos (animação) ----
+  function reiniciarSapos() {
+    sapoAnim = null;
+    const st = saposSt(), c = contaSaposAtual();
+    st.pos = st.pulos.map(() => 0);
+    st.pegadas = st.pulos.map(() => [0]);
+    st.encontros = []; st.noFim = false; st.msg = '';
+    st.janela = c.desenha ? janelaReta(Math.max(...st.pulos) + 1) : (c.mmc.num !== null ? janelaReta(Math.ceil(c.mmc.num * 1.08)) : null);
+  }
+  function textoApostaSapos() {
+    const st = saposSt();
+    if (st.aposta === null) return '';
+    const c = contaSaposAtual();
+    return BigInt(st.aposta) === c.mmc.big
+      ? `Aposta ${fmtInt(st.aposta)}: acertou! 🎉 O primeiro encontro é na casa ${mmcSaposTexto()}.`
+      : `Aposta ${fmtInt(st.aposta)}: não foi dessa vez — o primeiro encontro é na casa ${mmcSaposTexto()}.`;
+  }
+  // Começa um pulo de quem está atrás. `ate` = 'encontro': continua pulando até o próximo encontro.
+  function iniciarPulo(ate) {
+    const st = saposSt(), c = contaSaposAtual();
+    if (!c.desenha) { pularDireto(); return; }
+    const quem = quemPula(st.pos);
+    const alvos = quem.map(i => st.pos[i] + st.pulos[i]);
+    const prox = (st.encontros.length + 1) * c.mmc.num; // próximo encontro
+    if (ate && prox > TETO_CASAS) {
+      const m = c.mmc.num;
+      st.msg = `O próximo encontro seria na casa ${fmtInt(prox)}: passa de ${fmtInt(TETO_CASAS)} casas e não cabe legível na reta. Os próximos são ${fmtInt(prox)}, ${fmtInt(prox + m)}, ${fmtInt(prox + 2 * m)}… (múltiplos do MMC).`;
+      atualizarTextosSapos(); return;
+    }
+    if (Math.max(...alvos) > TETO_CASAS) {
+      st.msg = `Daqui em diante os pulos passam da casa ${fmtInt(TETO_CASAS)}: toque em "Recomeçar".`;
+      atualizarTextosSapos(); return;
+    }
+    st.msg = '';
+    const precisa = Math.max(...alvos) + 1;
+    if (precisa > st.janela) { st.janela = janelaReta(precisa); rebuild(); } // a reta encolhe as casas
+    const reduzido = movimentoReduzido();
+    let dur = 420;
+    if (ate) { const p = passosAteEncontro(st.pos, st.pulos, 2000); dur = Math.max(170, Math.min(420, 6500 / (p ? p.length : 1))); }
+    if (reduzido) dur = 140;
+    sapoAnim = { ate, t0: performance.now(), dur, arco: !reduzido,
+      movers: quem.map((i, k) => ({ i, para: alvos[k], xa: xDaCasa(st.pos[i]), xb: xDaCasa(alvos[k]), base: topoDegrau(i), h: alturaArco(xDaCasa(alvos[k]) - xDaCasa(st.pos[i])) })) };
+    atualizarTextosSapos();
     pedirRender();
   }
-
-  function atualizarTextosMmc() {
-    const st = state.mmcmdc.mmc;
-    if (mmcAcimaDoTeto()) {
-      document.getElementById('mmcStatTeethLines').innerHTML = st.teeth.map((t, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(GEAR_COLORS[i % GEAR_COLORS.length], 1)};">Engrenagem ${i + 1}</span><span class="num">${fmtInt(t)} dentes</span></div>`).join('');
-      document.getElementById('mmcStatLcm').textContent = mmcTexto(st.teeth);
-      document.getElementById('mmcFormulaBox').innerHTML = `Com engrenagens de mais de ${TETO_DENTES} dentes o desenho não ajuda a contar; a conta continua valendo: o MMC(${st.teeth.map(fmtInt).join(', ')}) é <b style="color:#3ecf8e;">${mmcTexto(st.teeth)}</b>, o menor número que é múltiplo de todos eles.`;
-      updateShapeNameBanner(`MMC(${st.teeth.map(fmtInt).join(', ')}) = ${mmcTexto(st.teeth)}`);
-      return;
-    }
-    const teethLinesHtml = st.teeth.map((t, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(GEAR_COLORS[i % GEAR_COLORS.length], 1)};">Engrenagem ${i + 1}</span><span class="num">${fmtInt(t)} dentes</span></div>`).join('');
-    document.getElementById('mmcStatTeethLines').innerHTML = teethLinesHtml;
-    document.getElementById('mmcStatLcm').textContent = st.solved ? Lab.fmtE(st.lcmValue, 0) : '—';
-    if (st.solved) {
-      const explainLines = st.teeth.map((t, i) => {
-        const v = st.targetRevs[i];
-        return `a engrenagem ${i + 1} (${t} dentes) deu <b>${Lab.fmtE(v, 0)}</b> volta${v === 1 ? '' : 's'}`;
-      }).join(', ');
-      document.getElementById('mmcFormulaBox').innerHTML =
-        `${explainLines}, até todos os dentes marcados apontarem para o centro ao mesmo tempo.<br><br>` +
-        `Nesse momento, a contagem de dentes de cada engrenagem chega em <b style="color:#3ecf8e;">${Lab.fmtE(st.lcmValue, 0)}</b> ao mesmo tempo — esse é o MMC(${st.teeth.join(', ')}).`;
-    } else {
-      document.getElementById('mmcFormulaBox').innerHTML = `Cada engrenagem gira até os dentes marcados (amarelos) apontarem todos para o centro ao mesmo tempo de novo — acompanhe os múltiplos de cada uma aparecendo à frente dela. Toque em "Girar até alinhar" para ver acontecer.`;
-    }
-    updateShapeNameBanner(`MMC(${st.teeth.join(', ')})${st.solved ? ' = ' + Lab.fmtE(st.lcmValue, 0) : ''}`);
+  // Acima do teto: um pulo só, direto do 0 ao encontro (a reta está em escala).
+  function pularDireto() {
+    const st = saposSt();
+    if (st.noFim) return;
+    const reduzido = movimentoReduzido();
+    sapoAnim = { direto: true, t0: performance.now(), dur: reduzido ? 140 : 900, arco: !reduzido,
+      movers: st.pulos.map((_, i) => ({ i, xa: xDaCasa(0), xb: xDoEncontro(), base: topoDegrau(i), h: alturaArco(xDoEncontro() - xDaCasa(0)) })) };
+    pedirRender();
   }
-
-  function startGearAnimation() {
-    const st = state.mmcmdc.mmc;
-    if (mmcAcimaDoTeto()) return; // sem engrenagens desenhadas: a conta já está na tela
-    const lcmVal = lcmArray(st.teeth);
-    st.lcmValue = lcmVal;
-    st.targetRevs = st.teeth.map(t => lcmVal / t);
-    st.angles = st.teeth.map(() => 0);
-    st.lists = st.teeth.map(() => [0]);
-    st.animating = true;
-    st.solved = false;
-    st.animStart = performance.now();
-    st.lastRefresh = 0;
-    st.animDuration = Math.min(8000, 2600 + Math.log2(Math.max(lcmVal, 2)) * 350);
+  function animarSapos(agora) {
+    const a = sapoAnim;
+    const t = Math.min(1, (agora - a.t0) / a.dur);
+    const e = a.arco ? t : t * (2 - t);
+    if (sapoRefs) a.movers.forEach(m => {
+      const s = sapoRefs.sapos[m.i];
+      if (!s) return;
+      s.position.x = m.xa + (m.xb - m.xa) * e;
+      s.position.y = m.base + (a.arco ? m.h * 4 * t * (1 - t) : 0);
+    });
+    pedirRender();
+    if (t >= 1) concluirPulo();
+  }
+  function concluirPulo() {
+    const a = sapoAnim, st = saposSt();
+    sapoAnim = null;
+    if (!a) return;
+    if (a.direto) { st.noFim = true; st.msg = textoApostaSapos(); rebuild(); return; }
+    a.movers.forEach(m => { st.pos[m.i] = m.para; st.pegadas[m.i].push(m.para); });
+    let novo = false;
+    if (seEncontraram(st.pos)) {
+      st.encontros.push(st.pos[0]); novo = true;
+      if (st.encontros.length === 1) st.msg = textoApostaSapos();
+    }
     rebuild();
+    if (a.ate && !novo) iniciarPulo(a.ate);
+  }
+  // Termina na hora o pulo que está no ar (ao trocar de cena, de aba ou no modo aula).
+  function pararSapos() { if (sapoAnim) { sapoAnim.ate = null; concluirPulo(); } }
+  function pular() {
+    if (sapoAnim) return;
+    const st = saposSt(), c = contaSaposAtual();
+    if (!c.desenha) { if (st.noFim) { st.msg = 'Os sapos já estão no encontro: toque em "Mais encontros" ou em "Recomeçar".'; atualizarTextosSapos(); } else pularDireto(); return; }
+    iniciarPulo(null);
+  }
+  function pularAteOFim() {
+    if (sapoAnim) return;
+    const st = saposSt(), c = contaSaposAtual();
+    if (!c.desenha) { pular(); return; }
+    if (st.encontros.length) { st.msg = `Os sapos já se encontraram na casa ${fmtInt(st.encontros[0])}: toque em "Mais encontros" ou em "Recomeçar".`; atualizarTextosSapos(); return; }
+    iniciarPulo('encontro');
+  }
+  function maisEncontros() {
+    if (sapoAnim) return;
+    const st = saposSt(), c = contaSaposAtual();
+    if (!c.desenha) {
+      if (!st.noFim) st.msg = 'Primeiro os sapos precisam se encontrar: toque em "Pular até o fim".';
+      else { const m = c.mmc.big; st.msg = `Os próximos encontros são ${fmtBig(2n * m)}, ${fmtBig(3n * m)}, ${fmtBig(4n * m)}…: os múltiplos comuns são múltiplos do MMC.`; }
+      atualizarTextosSapos(); return;
+    }
+    if (!st.encontros.length) { st.msg = 'Primeiro os sapos precisam se encontrar: toque em "Pular até o fim".'; atualizarTextosSapos(); return; }
+    iniciarPulo('encontro');
+  }
+  // Sem animação: os sapos já no próximo encontro (preparar do modo aula).
+  function saltarAteEncontro() {
+    pararSapos();
+    const st = saposSt(), c = contaSaposAtual();
+    if (!c.desenha) { st.noFim = true; return; }
+    const passos = passosAteEncontro(st.pos, st.pulos);
+    passos.forEach(p => p.quem.forEach(i => st.pegadas[i].push(p.pos[i])));
+    st.pos = passos[passos.length - 1].pos.slice();
+    st.encontros.push(st.pos[0]);
+    st.janela = Math.max(st.janela, janelaReta(st.pos[0] + 1));
+    if (st.encontros.length === 1) st.msg = textoApostaSapos();
   }
 
-  function zerarEngrenagens() {
-    const st = state.mmcmdc.mmc;
-    st.angles = st.teeth.map(() => 0);
-    st.lists = st.teeth.map(() => [0]);
-    st.solved = false; st.animating = false; st.lcmValue = null;
-    st.targetRevs = st.teeth.map(() => 0);
+  // ---- textos e caixas ----
+  function listaPegadasHtml(casas, encontros) {
+    const f = v => encontros.includes(v) ? `<b style="color:#ffd93d;">${fmtInt(v)}</b>` : fmtInt(v);
+    if (!casas.length) return 'ainda no 0';
+    if (casas.length <= 14) return casas.map(f).join(', ');
+    return casas.slice(0, 6).map(f).join(', ') + ', …, ' + casas.slice(-5).map(f).join(', ');
   }
-
-  function renderTeethInputs() {
-    const container = document.getElementById('mmcTeethInputs');
-    const st = state.mmcmdc.mmc;
-    container.innerHTML = st.teeth.map((t, i) => `
+  function avisoTetoSapos() {
+    const c = contaSaposAtual();
+    if (c.desenha) return '';
+    return `Com esses pulos o encontro passa de ${fmtInt(TETO_CASAS)} casas ou de ${fmtInt(TETO_PULOS)} pulos: a reta fica em escala, sem pegadas, e os sapos pulam direto para o encontro. A conta vale para qualquer número.`;
+  }
+  function atualizarTextosSapos() {
+    const st = saposSt(), c = contaSaposAtual(), lista = st.pulos.map(fmtInt).join(', ');
+    const achou = c.desenha ? st.encontros.length > 0 : st.noFim;
+    document.getElementById('sapoStatLinhas').innerHTML = st.pulos.map((v, k) => {
+      let casas;
+      if (c.desenha) casas = listaPegadasHtml(st.pegadas[k].slice(1), st.encontros);
+      else if (st.noFim) casas = (c.pulosAte[k] > 2n ? `${fmtInt(v)}, ${fmtInt(2 * v)}, …, ` : c.pulosAte[k] === 2n ? `${fmtInt(v)}, ` : '') + `<b style="color:#ffd93d;">${mmcSaposTexto()}</b> (${fmtBig(c.pulosAte[k])} pulo${c.pulosAte[k] === 1n ? '' : 's'})`;
+      else casas = 'ainda no 0';
+      return `<div class="stat-line"><span class="lab" style="color:${SAPOS[k].css};">Sapo ${SAPOS[k].nome} — de ${fmtInt(v)} em ${fmtInt(v)}</span></div><div class="lista-multiplos">${casas}</div>`;
+    }).join('');
+    document.getElementById('sapoStatMmc').textContent = achou ? mmcSaposTexto() : '—';
+    const nomes = st.pulos.map((v, k) => `do ${SAPOS[k].nome}, nos múltiplos de ${fmtInt(v)}`);
+    let f;
+    if (!achou) f = `Cada sapo deixa uma pegada da sua cor em cada casa onde cai; quem está mais atrás pula primeiro. A primeira casa com as pegadas de todos é o encontro: o <b>MMC</b>. Antes de pular, peça a aposta da turma.`;
+    else {
+      f = c.desenha
+        ? `As pegadas ficam ${nomes.join('; ')}. A primeira casa com as pegadas de todos é <b style="color:#3ecf8e;">${mmcSaposTexto()}</b>: o menor múltiplo comum, MMC(${lista}) = ${mmcSaposTexto()}.`
+        : `${st.pulos.map((v, k) => k ? `os do ${SAPOS[k].nome}, nos múltiplos de ${fmtInt(v)}` : `Os pulos do ${SAPOS[k].nome} caem nos múltiplos de ${fmtInt(v)}`).join('; ')}. A primeira casa onde todos caem é <b style="color:#3ecf8e;">${mmcSaposTexto()}</b>: o menor múltiplo comum, MMC(${lista}) = ${mmcSaposTexto()}.`;
+      if (c.desenha && st.encontros.length > 1) f += `<br><br>Os outros encontros (${st.encontros.slice(1).map(fmtInt).join(', ')}) são ${st.encontros.slice(1).map(e => fmtInt(e / c.mmc.num) + ' × ' + fmtInt(c.mmc.num)).join(', ')}: os múltiplos comuns são múltiplos do MMC.`;
+    }
+    document.getElementById('sapoFormulaBox').innerHTML = f;
+    document.getElementById('sapoInfo').textContent = st.msg || (sapoAnim ? 'Pulando…' : '');
+    mostrarAvisos(document.getElementById('sapoAviso'), document.querySelectorAll('.sapo-pulo-input'), avisoTetoSapos());
+    updateShapeNameBanner(`MMC(${lista}) = ${achou ? mmcSaposTexto() : '?'}`);
+  }
+  function renderSapoInputs() {
+    const st = saposSt(), box = document.getElementById('sapoInputs');
+    box.innerHTML = st.pulos.map((v, k) => `
       <div class="row">
-        <label class="row-label" for="mmcDentes${i}" style="color:${gearColorCss(GEAR_COLORS[i % GEAR_COLORS.length], 1)};">Engrenagem ${i + 1} (dentes)</label>
-        <input type="text" id="mmcDentes${i}" class="mmc-teeth-input campo" inputmode="numeric" autocomplete="off" data-index="${i}" value="${fmtInt(t)}" style="padding:8px 10px;">
-      </div>
-    `).join('') + '<div class="aviso" id="mmcAviso" aria-live="polite"></div>';
-    const inputs = container.querySelectorAll('.mmc-teeth-input');
+        <label class="row-label" for="sapoPulo${k}" style="color:${SAPOS[k].css};">Sapo ${SAPOS[k].nome}: pula de quanto em quanto</label>
+        <input type="text" id="sapoPulo${k}" class="sapo-pulo-input campo" inputmode="numeric" autocomplete="off" data-index="${k}" value="${fmtInt(v)}" style="padding:8px 10px;">
+      </div>`).join('');
+    const inputs = box.querySelectorAll('.sapo-pulo-input');
     inputs.forEach(inp => {
       // Enquanto digita, só aplica valores que servem; ao sair da caixa (change), marca o que não serve.
       const aplicar = (final) => {
-        const idx = parseInt(inp.dataset.index, 10);
-        const r = validarDentes(inp.value);
-        if (r.erro) { if (final) { marcar(inp, r.erro); mostrarAvisos(document.getElementById('mmcAviso'), inputs, avisoTetoMmc()); } return; }
+        const idx = parseInt(inp.dataset.index, 10), r = validarPulo(inp.value);
+        const aviso = document.getElementById('sapoAviso');
+        if (r.erro) { if (final) { marcar(inp, r.erro); mostrarAvisos(aviso, inputs, avisoTetoSapos()); } return; }
         marcar(inp, '');
         if (final) inp.value = fmtInt(r.v);
-        const st2 = state.mmcmdc.mmc;
-        if (st2.teeth[idx] !== r.v) {
-          st2.teeth[idx] = r.v;
-          zerarEngrenagens();
-          st2.needsReframe = true;
-          rebuildNoQuadro();
-        }
-        mostrarAvisos(document.getElementById('mmcAviso'), inputs, avisoTetoMmc());
+        const s2 = saposSt();
+        if (s2.pulos[idx] !== r.v) { s2.pulos[idx] = r.v; s2.reserva[idx] = r.v; reiniciarSapos(); rebuildNoQuadro(); }
+        mostrarAvisos(aviso, inputs, avisoTetoSapos());
       };
       inp.addEventListener('input', () => aplicar(false));
       inp.addEventListener('change', () => aplicar(true));
     });
-    mostrarAvisos(document.getElementById('mmcAviso'), inputs, avisoTetoMmc());
+    mostrarAvisos(document.getElementById('sapoAviso'), inputs, avisoTetoSapos());
   }
-  function mmcAcimaDoTeto() { return state.mmcmdc.mmc.teeth.some(t => t > TETO_DENTES); }
-  function avisoTetoMmc() {
-    if (!mmcAcimaDoTeto()) return '';
-    const st = state.mmcmdc.mmc;
-    return `Desenho engrenagens de até ${TETO_DENTES} dentes (com mais, os dentes ficam finos demais para ver e contar). A conta vale para os números digitados: MMC(${st.teeth.map(fmtInt).join(', ')}) = ${mmcTexto(st.teeth)}.`;
+  function apostarSapos() {
+    const inp = document.getElementById('sapoApostaInput'), r = validarAposta(inp.value, 'casa');
+    marcarCampo(inp, document.getElementById('sapoApostaAviso'), r.erro || '');
+    if (r.erro) return;
+    const st = saposSt();
+    st.aposta = r.v;
+    inp.value = r.v === null ? '' : fmtInt(r.v);
+    const achou = contaSaposAtual().desenha ? st.encontros.length > 0 : st.noFim;
+    st.msg = r.v === null ? '' : (achou ? textoApostaSapos() : `Aposta registrada: casa ${fmtInt(r.v)}. Agora toque em "Pular" ou "Pular até o fim".`);
+    rebuild();
   }
-  function mmcTexto(teeth) { const m = mmcExato(teeth); return m.num !== null ? fmtInt(m.num) : fmtBig(m.big); }
 
-  // ---- Torres (MDC) — 2 a 4 números ----
-  const MDC_LABELS = ['A', 'B', 'C', 'D'];
-  const MDC_CUBE = 0.42;
-  const MDC_MAX_COL = 20; // a column wraps into a new one beside it past this height
-  const MDC_COL_GAP = 0.5;
+  // ---------------- Cena 2 — MDC: piso com lajotas (e Euclides) ----------------
+  // Piso a × b visto de cima: b na horizontal, a na vertical; o lado maior tem sempre 12 no desenho.
+  const PISO_L = 12, SOBRA_MAX = 1; // o contorno da sobra vai no máximo 1 além da borda (cabe na figura)
+  const CORES_EUCLIDES = [0x4fc3f7, 0xffc72c, 0x3ecf8e, 0xffa94d, 0xc084fc, 0xff8fa3];
+  const DUR_QUEDA = 260, DUR_ONDA = 520; // lajotas: cada uma cai em 260 ms; a onda atravessa o piso em 520 ms
+  let pisoRefs = null, pisoAnim = null;
+  function pisoSt() { return state.mmcmdc.piso; }
+  function escalaPiso() { const st = pisoSt(); return PISO_L / Math.max(st.a, st.b); }
+  function pisoForaDeEscala() { const st = pisoSt(); return Math.max(st.a, st.b) / Math.min(st.a, st.b) > PROPORCAO_PISO; }
+  function mdcPiso() { const st = pisoSt(); return gcd(st.a, st.b); }
+  function euclidesAcabou() { const e = pisoSt().euclides; return !!e && e.mostrados >= e.itens.length; }
+  // Lajotas acima do teto, piso fora de escala: a cena só escreve (sem milhares de peças).
+  function linhasPisoSoTexto() {
+    const st = pisoSt(), s = `${fmtInt(st.a)} × ${fmtInt(st.b)}`;
+    if (pisoForaDeEscala()) {
+      const l = [`Piso ${s}`, `Um lado é mais de ${PROPORCAO_PISO} vezes o outro: no desenho o piso viraria um fio.`];
+      if (st.lajota) l.push(textoLajota(st.a, st.b, st.lajota).replace(/^[✓✗] /, ''));
+      if (st.revelado || euclidesAcabou()) l.push(`MDC(${fmtInt(st.a)}, ${fmtInt(st.b)}) = ${fmtInt(mdcPiso())}`);
+      return l;
+    }
+    if (!st.euclides && st.lajota) {
+      const L = lajotasDoPiso(st.a, st.b, st.lajota);
+      if (L.total > BigInt(TETO_LAJOTAS)) {
+        return [`Lajota de ${fmtInt(st.lajota)} no piso ${s}: ${L.serve ? 'serve' : 'não serve'}`,
+          ...(st.a === st.b ? [st.a] : [st.a, st.b]).map(l => textoDivisaoLado(l, st.lajota)),
+          `São ${fmtBig(L.total)} lajotas: desenho até ${fmtInt(TETO_LAJOTAS)}.`];
+      }
+    }
+    return null;
+  }
+  function avisoTetoPiso() {
+    const st = pisoSt();
+    if (pisoForaDeEscala()) return `O piso ${fmtInt(st.a)} × ${fmtInt(st.b)} é comprido demais para desenhar em escala (um lado é mais de ${PROPORCAO_PISO} vezes o outro): mostro as contas no lugar do desenho.`;
+    if (!st.euclides && st.lajota) {
+      const L = lajotasDoPiso(st.a, st.b, st.lajota);
+      if (L.total > BigInt(TETO_LAJOTAS)) return `São ${fmtBig(L.total)} lajotas: desenho até ${fmtInt(TETO_LAJOTAS)} (com mais, cada lajota vira um pontinho e a cena pesa no celular). A conta vale para os números digitados.`;
+    }
+    if (st.euclides && st.euclides.itens.some(i => i.tipo === 'faixa')) return `Euclides: desenho até ${TETO_QUADRADOS} quadrados um a um; as etapas com mais quadrados aparecem como uma faixa só. Todas as divisões estão no painel.`;
+    return '';
+  }
+
+  function buildPisoGroup() {
+    const g = new THREE.Group(), st = pisoSt();
+    pisoRefs = null;
+    const soTexto = linhasPisoSoTexto();
+    if (soTexto) {
+      pisoAnim = null; st.cair = false;
+      avisoNaCena(g, soTexto, 'cima');
+      const chave = 'aviso|' + soTexto.join('|');
+      if (st.chaveQuadro !== chave) { st.chaveQuadro = chave; enquadrarAvisoNaCena(soTexto, 'cima'); }
+      atualizarTextosPiso();
+      return g;
+    }
+    const s = escalaPiso(), W = st.b * s, H = st.a * s;
+    const X = u => -W / 2 + u * s, Z = v => -H / 2 + v * s;
+    // chão (cimento) com a borda e o quadriculado de 1 em 1
+    const chao = new THREE.Mesh(new THREE.BoxGeometry(W, 0.12, H), matCor(0xcdb594, { roughness: 0.95, metalness: 0 }));
+    chao.position.y = -0.06;
+    chao.userData.piso = true;
+    g.add(chao);
+    const borda = [-W / 2, 0.005, -H / 2, W / 2, 0.005, -H / 2, W / 2, 0.005, -H / 2, W / 2, 0.005, H / 2, W / 2, 0.005, H / 2, -W / 2, 0.005, H / 2, -W / 2, 0.005, H / 2, -W / 2, 0.005, -H / 2];
+    linhas(g, borda, 0x3d2c1c, 1);
+    if (Math.max(st.a, st.b) <= 120) {
+      const q = [];
+      for (let i = 1; i < st.b; i++) q.push(X(i), 0.004, -H / 2, X(i), 0.004, H / 2);
+      for (let j = 1; j < st.a; j++) q.push(-W / 2, 0.004, Z(j), W / 2, 0.004, Z(j));
+      const grade = linhas(g, q, 0x6e5a43, 0.5);
+      if (grade) grade.userData.quadriculado = true;
+    }
+    const ladoB = makeTextSprite(fmtInt(st.b), { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 44, bold: true, scale: 1.5 });
+    ladoB.position.set(0, 0.2, -H / 2 - 0.5); g.add(ladoB);
+    const ladoA = makeTextSprite(fmtInt(st.a), { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 44, bold: true, scale: 1.5 });
+    ladoA.position.set(-W / 2 - 0.3 - ladoA.scale.x / 2, 0.2, 0); g.add(ladoA);
+
+    if (st.euclides) {
+      // Euclides: quadrados cortados até agora (cada etapa com uma cor); o último é o MDC
+      const e = st.euclides, fim = euclidesAcabou(), ultimaEtapa = e.itens[e.itens.length - 1].etapa;
+      e.itens.slice(0, e.mostrados).forEach(it => {
+        const w = (it.tipo === 'faixa' ? it.w : it.s) * s, h = (it.tipo === 'faixa' ? it.h : it.s) * s;
+        if (Math.min(w, h) < 0.03) return; // pequeno demais para ver (a divisão está no painel)
+        const gap = Math.min(0.06, Math.min(w, h) * 0.05);
+        const destaque = fim && it.etapa === ultimaEtapa;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w - gap, 0.1, h - gap), matCor(CORES_EUCLIDES[it.etapa % CORES_EUCLIDES.length], destaque ? { emissive: 0x6b5200, emissiveIntensity: 0.6 } : {}));
+        m.position.set(X(it.x) + w / 2, 0.05, Z(it.z) + h / 2);
+        m.userData.euclides = { tipo: it.tipo, lado: it.s, etapa: it.etapa, q: it.q || 1 };
+        g.add(m);
+        const txt = it.tipo === 'faixa' ? `${fmtInt(it.q)} quadrados de ${fmtInt(it.s)}` : fmtInt(it.s);
+        if (Math.min(w, h) >= 0.75 || (it.tipo === 'faixa' && Math.max(w, h) >= 3)) {
+          const lbl = rotuloQueCabe(txt, { color: destaque ? '#3a2900' : '#0a1c3a', bg: destaque ? 'rgba(255,217,61,0.98)' : 'rgba(255,255,255,0.88)', fontSize: 40, bold: true, scale: Math.min(1.3, Math.min(w, h) * 0.9) }, Math.max(w, h) * 0.92);
+          lbl.position.set(m.position.x, 0.25, m.position.z);
+          lbl.userData.euclides = it.s;
+          g.add(lbl);
+        }
+      });
+    } else if (st.lajota) {
+      // lajotas: inteiras (azul e amarelo, em xadrez) e cortadas na borda (vermelho)
+      const n = st.lajota, L = lajotasDoPiso(st.a, st.b, n), ns = n * s, gap = Math.min(0.07, ns * 0.07);
+      const grupos = { a: [], b: [], r: [] };
+      for (let i = 0; i < L.cols; i++) for (let j = 0; j < L.linhas; j++) {
+        const u0 = i * n, u1 = Math.min(u0 + n, st.b), v0 = j * n, v1 = Math.min(v0 + n, st.a);
+        const cortada = u1 - u0 < n || v1 - v0 < n;
+        const p = { x: (X(u0) + X(u1)) / 2, z: (Z(v0) + Z(v1)) / 2, w: Math.max(0.005, (u1 - u0) * s - gap), h: Math.max(0.005, (v1 - v0) * s - gap),
+          atraso: (i + j) / Math.max(1, L.cols + L.linhas - 2) };
+        (cortada ? grupos.r : ((i + j) % 2 ? grupos.b : grupos.a)).push(p);
+      }
+      // contorno da lajota inteira nas cortadas: mostra o pedaço que passaria da borda (a sobra)
+      const fantasma = [];
+      grupos.r.forEach(p => {
+        const x0 = p.x - p.w / 2 - gap / 2, z0 = p.z - p.h / 2 - gap / 2, y = 0.16;
+        const x1 = Math.min(x0 + ns, W / 2 + SOBRA_MAX), z1 = Math.min(z0 + ns, H / 2 + SOBRA_MAX); // no máximo 1 além da borda
+        fantasma.push(x0, y, z0, x1, y, z0, x1, y, z0, x1, y, z1, x1, y, z1, x0, y, z1, x0, y, z1, x0, y, z0);
+      });
+      const contorno = linhas(g, fantasma, 0xff7a70, 0.55);
+      if (contorno) contorno.userData.sobra = true;
+      pisoRefs = { malhas: [] };
+      [['a', 0x4fc3f7], ['b', 0xffc72c], ['r', 0xe0483e]].forEach(([k, cor]) => {
+        const itens = grupos[k];
+        if (!itens.length) return;
+        const mesh = new THREE.InstancedMesh(geoCaixa(1, 0.14, 1), matCor(cor, { roughness: 0.6, metalness: 0.05 }), itens.length);
+        mesh.frustumCulled = false;
+        mesh.userData.lajotas = k === 'r' ? 'cortada' : 'inteira';
+        mesh.userData.itens = itens;
+        g.add(mesh);
+        pisoRefs.malhas.push({ mesh, itens });
+      });
+      if (st.cair && !movimentoReduzido()) pisoAnim = { t0: performance.now() };
+      else pisoAnim = null;
+      st.cair = false;
+      posicionarLajotas(pisoAnim ? 0 : Infinity);
+    }
+    // aposta: rótulo laranja abaixo do piso
+    if (st.aposta !== null) {
+      const lbl = makeTextSprite(`Aposta: lajota de ${fmtInt(st.aposta)}`, { color: '#1b1300', bg: 'rgba(240,137,28,0.96)', fontSize: 40, bold: true, scale: 1.25 });
+      lbl.position.set(W / 2 + SOBRA_MAX - lbl.scale.x / 2, 0.2, -H / 2 - 0.5);
+      lbl.userData.aposta = st.aposta;
+      g.add(lbl);
+    }
+    // vista 2D de cima: caixa do piso com os rótulos dos lados; 3D: de frente, de cima
+    const xa = -W / 2 - 0.35 - ladoA.scale.x - 0.1, xb = W / 2 + SOBRA_MAX + 0.1, za = -H / 2 - 0.95, zb = H / 2 + SOBRA_MAX + 0.1;
+    const cx = (xa + xb) / 2, cz = (za + zb) / 2, meiaX = (xb - xa) / 2, meiaZ = (zb - za) / 2;
+    vista.caixaCima = { cx, cz, meiaX, meiaZ };
+    const chave = 'piso|' + st.a + '|' + st.b;
+    if (st.chaveQuadro !== chave) {
+      st.chaveQuadro = chave;
+      const tan = tanMeioFov(), dist = Math.max(meiaZ, meiaX / REF_ASPECTO) / tan * 1.3;
+      posicionarCamera(cx, dist * 0.84, cz + dist * 0.55, cx, 0, cz);
+    }
+    atualizarTextosPiso();
+    return g;
+  }
+  // Lajotas caindo: cada uma desce e cresce (de cima, na vista 2D, aparece crescendo).
+  function posicionarLajotas(tempo) {
+    if (!pisoRefs) return;
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), e3 = new THREE.Vector3();
+    pisoRefs.malhas.forEach(({ mesh, itens }) => {
+      itens.forEach((it, i) => {
+        const t = Math.max(0, Math.min(1, (tempo - it.atraso * DUR_ONDA) / DUR_QUEDA));
+        const e = 1 - Math.pow(1 - t, 3), k = 0.25 + 0.75 * e;
+        p.set(it.x, 0.07 + (1 - e) * 2.4, it.z); e3.set(it.w * k, 1, it.h * k);
+        m4.compose(p, q, e3);
+        mesh.setMatrixAt(i, m4);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    });
+  }
+  function animarPiso(agora) {
+    const t = agora - pisoAnim.t0;
+    posicionarLajotas(t);
+    pedirRender();
+    if (t >= DUR_ONDA + DUR_QUEDA) { pisoAnim = null; posicionarLajotas(Infinity); }
+  }
+  function animarEuclides(agora) {
+    const e = pisoSt().euclides;
+    if (agora < e.proximo) return;
+    e.mostrados++;
+    e.proximo = agora + e.intervalo;
+    if (euclidesAcabou()) { const st = pisoSt(); st.msg = textoApostaPiso(); }
+    rebuild();
+  }
+  function textoApostaPiso() {
+    const st = pisoSt();
+    if (st.aposta === null) return '';
+    const m = mdcPiso();
+    return st.aposta === m ? `Aposta ${fmtInt(st.aposta)}: acertou! 🎉 A maior lajota que serve é a de ${fmtInt(m)}.`
+      : `Aposta ${fmtInt(st.aposta)}: não foi dessa vez — a maior lajota que serve é a de ${fmtInt(m)}.`;
+  }
+
+  function atualizarTextosPiso() {
+    const st = pisoSt(), m = mdcPiso(), par = `${fmtInt(st.a)}, ${fmtInt(st.b)}`;
+    const linhasHtml = [`<div class="stat-line"><span class="lab">Piso</span><span class="num">${fmtInt(st.a)} × ${fmtInt(st.b)}</span></div>`];
+    let info = 'Escolha uma lajota (ou digite n) e veja se ela cobre o piso sem cortar.';
+    if (st.lajota && !st.euclides) {
+      const L = lajotasDoPiso(st.a, st.b, st.lajota);
+      linhasHtml.push(`<div class="stat-line"><span class="lab">Lajota testada</span><span class="num orange">${fmtInt(st.lajota)}</span></div>`);
+      linhasHtml.push(L.serve
+        ? `<div class="stat-line"><span class="lab">Lajotas</span><span class="num green">${fmtInt(L.linhasInteiras)} × ${fmtInt(L.colsInteiras)} = ${fmtBig(L.total)}</span></div>`
+        : `<div class="stat-line"><span class="lab">Inteiras / cortadas</span><span class="num">${fmtBig(L.inteiras)} / <span style="color:#ff7a70;">${fmtBig(L.total - L.inteiras)}</span></span></div>`);
+      info = textoLajota(st.a, st.b, st.lajota);
+    }
+    document.getElementById('pisoStatLinhas').innerHTML = linhasHtml.join('');
+    document.getElementById('pisoInfo').textContent = st.euclides ? (euclidesAcabou() ? `O último quadrado tem lado ${fmtInt(m)}: MDC(${par}) = ${fmtInt(m)}.` : 'Cortando quadrados…') : info;
+    const revelar = st.revelado || euclidesAcabou();
+    const rev = document.getElementById('pisoRevealMsg');
+    rev.classList.toggle('hidden', !revelar);
+    rev.innerHTML = revelar ? `<b>MDC(${par}) = ${fmtInt(m)}</b>: a maior lajota que cobre o piso sem cortar.${m === 1 ? ' Só a de 1 serve: os lados são primos entre si.' : ''}${st.msg ? '<br>' + st.msg : ''}` : '';
+    let f;
+    if (st.euclides) {
+      const passos = st.euclides.passos, feitas = st.euclides.mostrados ? st.euclides.itens[st.euclides.mostrados - 1].etapa + 1 : 0;
+      const mostrar = passos.slice(0, feitas), corte = mostrar.length > 14 ? mostrar.slice(0, 7).concat([null], mostrar.slice(-6)) : mostrar;
+      f = '<b>Euclides</b>: corte o maior quadrado possível quantas vezes couber; no que sobra, repita.<br>' +
+        corte.map(p => p ? textoEuclides(p) : '…').join('<br>') +
+        (euclidesAcabou() ? `<br>Resto 0: o último quadrado tem lado <b style="color:#3ecf8e;">${fmtInt(m)}</b> = MDC(${par}).` : '');
+    } else {
+      f = 'Uma lajota de lado n serve quando n divide os dois lados (sem sobra). A <b>maior</b> que serve é o MDC. Se sobrar, as lajotas da borda ficam vermelhas, cortadas.';
+    }
+    document.getElementById('pisoFormulaBox').innerHTML = f;
+    mostrarAvisos(document.getElementById('pisoAviso'), [document.getElementById('pisoA'), document.getElementById('pisoB')], avisoTetoPiso());
+    let banner = `Piso ${fmtInt(st.a)} × ${fmtInt(st.b)}: qual é a maior lajota?`;
+    if (st.euclides) banner = euclidesAcabou() ? `Euclides: MDC(${par}) = ${fmtInt(m)}` : 'Euclides: cortando quadrados…';
+    else if (st.revelado) banner = `MDC(${par}) = ${fmtInt(m)}`;
+    else if (st.lajota) banner = lajotasDoPiso(st.a, st.b, st.lajota).serve ? `✓ lajota de ${fmtInt(st.lajota)} serve` : `✗ lajota de ${fmtInt(st.lajota)} não serve`;
+    updateShapeNameBanner(banner);
+  }
+  function marcarBotoesLajota() {
+    document.querySelectorAll('.piso-lajota-btn').forEach(b => {
+      const ativo = !pisoSt().euclides && parseInt(b.dataset.n, 10) === pisoSt().lajota;
+      b.classList.toggle('active', ativo);
+      b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
+    });
+  }
+  function escolherLajota(n) {
+    const st = pisoSt();
+    st.lajota = n; st.euclides = null; st.cair = true;
+    const inp = document.getElementById('pisoLajotaInput');
+    inp.value = fmtInt(n);
+    marcarCampo(inp, document.getElementById('pisoLajotaAviso'), '');
+    marcarBotoesLajota();
+    rebuild();
+  }
+  function colocarLajotaDigitada() {
+    const inp = document.getElementById('pisoLajotaInput'), r = validarLajota(inp.value);
+    if (r.erro) { marcarCampo(inp, document.getElementById('pisoLajotaAviso'), r.erro); return; }
+    escolherLajota(r.v);
+  }
+  function maiorLajota() {
+    const st = pisoSt();
+    st.revelado = true;
+    st.msg = textoApostaPiso();
+    escolherLajota(mdcPiso());
+  }
+  function cortarQuadrados() {
+    const st = pisoSt();
+    const itens = cortesEuclides(st.a, st.b, TETO_QUADRADOS);
+    st.lajota = null; st.msg = '';
+    st.euclides = { itens, passos: euclidesPassos(st.a, st.b), mostrados: 1, intervalo: Math.max(150, Math.min(480, 5000 / itens.length)), proximo: performance.now() + 480 };
+    st.euclides.proximo = performance.now() + st.euclides.intervalo;
+    if (euclidesAcabou()) st.msg = textoApostaPiso();
+    marcarBotoesLajota();
+    rebuild();
+  }
+  function renderLajotaBtns() {
+    const st = pisoSt(), menor = Math.min(st.a, st.b);
+    const box = document.getElementById('pisoLajotaBtns'), titulo = document.getElementById('pisoLajotaTitulo');
+    if (menor > LISTA_DIVISORES_ATE) {
+      box.innerHTML = '';
+      titulo.textContent = `${fmtInt(menor)} tem mais de 10 algarismos (procurar todos os divisores demoraria): digite n abaixo.`;
+      return;
+    }
+    const divs = divisoresDe(menor);
+    if (divs.length > TETO_BOTOES) {
+      box.innerHTML = '';
+      titulo.textContent = `${fmtInt(menor)} tem ${fmtInt(divs.length)} divisores (muitos para botões): digite n abaixo.`;
+      return;
+    }
+    titulo.textContent = 'Divisores do lado menor (toque para colocar):';
+    box.innerHTML = divs.map(n => `<button class="ctrl-btn piso-lajota-btn" data-n="${n}" aria-pressed="false" aria-label="Lajota de lado ${fmtInt(n)}" style="flex:1 1 18%; min-width:44px; min-height:44px; padding:8px 0;">${fmtInt(n)}</button>`).join('');
+    box.querySelectorAll('.piso-lajota-btn').forEach(btn => btn.addEventListener('click', () => escolherLajota(parseInt(btn.dataset.n, 10))));
+    marcarBotoesLajota();
+  }
+  function aplicarLadosPiso(ev) {
+    const ia = document.getElementById('pisoA'), ib = document.getElementById('pisoB');
+    const ra = validarLadoPiso(ia.value), rb = validarLadoPiso(ib.value);
+    marcar(ia, ra.erro || ''); marcar(ib, rb.erro || '');
+    const st = pisoSt();
+    if (!ra.erro) ia.value = fmtInt(ra.v);
+    if (!rb.erro) ib.value = fmtInt(rb.v);
+    if (!ra.erro && !rb.erro && (ra.v !== st.a || rb.v !== st.b)) {
+      st.a = ra.v; st.b = rb.v;
+      st.lajota = null; st.euclides = null; st.revelado = false; st.msg = '';
+      pisoAnim = null;
+      document.getElementById('pisoLajotaInput').value = '';
+      marcarCampo(document.getElementById('pisoLajotaInput'), document.getElementById('pisoLajotaAviso'), '');
+      renderLajotaBtns();
+      rebuild();
+    }
+    mostrarAvisos(document.getElementById('pisoAviso'), [ia, ib], avisoTetoPiso());
+  }
+  function apostarPiso() {
+    const inp = document.getElementById('pisoApostaInput'), r = validarAposta(inp.value, 'lajota');
+    marcarCampo(inp, document.getElementById('pisoApostaAviso'), r.erro || '');
+    if (r.erro) return;
+    const st = pisoSt();
+    st.aposta = r.v;
+    inp.value = r.v === null ? '' : fmtInt(r.v);
+    st.msg = (st.revelado || euclidesAcabou()) ? textoApostaPiso() : '';
+    document.getElementById('pisoApostaAviso').textContent = r.v === null ? '' : `Aposta registrada: lajota de ${fmtInt(r.v)}. Agora teste lajotas ou toque em "Maior lajota".`;
+    rebuild();
+  }
+
+  // ---------------- Cena 3 — Fatores primos em dois círculos ----------------
+  const VENN_R = 3, VENN_D = 1.75, VENN_CY = 0.4;
+  const COR_A = 0x4fc3f7, COR_B = 0xffc72c, COR_MEIO = 0x3ecf8e;
+  let fatCache = { chave: '', d: null };
+  function fatSt() { return state.mmcmdc.fat; }
+  function dadosFatores() {
+    const st = fatSt(), chave = st.a + ',' + st.b;
+    if (fatCache.chave === chave) return fatCache.d;
+    const fatora = st.a < TETO_FATORAR && st.b < TETO_FATORAR;
+    const fa = fatora ? fatorar(st.a) : null, fb = fatora ? fatorar(st.b) : null;
+    const d = { fa, fb, v: fatora ? vennFatores(fa, fb) : null, fatora, mdc: gcd(st.a, st.b), mmc: mmcExato([st.a, st.b]) };
+    d.desenha = fatora && st.a <= TETO_VENN && st.b <= TETO_VENN && fa.length + fb.length <= TETO_BOLINHAS;
+    d.total = fatora ? fa.length + fb.length + 3 : 0; // passos: divisões de A, de B, juntar, MDC, MMC
+    d.todos = fatora ? d.v.meio.concat(d.v.soA, d.v.soB).sort((x, y) => x - y) : null;
+    fatCache = { chave, d };
+    return d;
+  }
+  function fatMmcTexto() { const d = dadosFatores(); return d.mmc.num !== null ? fmtInt(d.mmc.num) : fmtBig(d.mmc.big); }
+  // Etapas: 'inicio', 'A' (dividindo A), 'B', 'juntar', 'mdc', 'mmc'.
+  function etapaFatores(p) {
+    const d = dadosFatores(), na = d.fa.length, nb = d.fb.length;
+    if (p === 0) return 'inicio';
+    if (p <= na) return 'A';
+    if (p <= na + nb) return 'B';
+    return ['juntar', 'mdc', 'mmc'][Math.min(2, p - na - nb - 1)];
+  }
+  function linhasFatoresSoTexto() {
+    const st = fatSt(), d = dadosFatores(), A = fmtInt(st.a), B = fmtInt(st.b);
+    if (!d.fatora) return [`MDC(${A}, ${B}) = ${fmtInt(d.mdc)}`, `MMC(${A}, ${B}) = ${fatMmcTexto()}`,
+      'Com mais de 12 algarismos não procuro os fatores primos (demoraria): contas pelo algoritmo de Euclides.'];
+    if (d.desenha) return null;
+    return [`${A} = ${potencias(d.fa)}`, `${B} = ${potencias(d.fb)}`, `MDC = ${potencias(d.v.meio)} = ${fmtInt(d.mdc)}`, `MMC = ${potencias(d.todos)} = ${fatMmcTexto()}`,
+      `Desenho os círculos para números até ${fmtInt(TETO_VENN)} e até ${TETO_BOLINHAS} fatores.`];
+  }
+  function avisoTetoFatores() {
+    const d = dadosFatores();
+    if (!d.fatora) return 'Com mais de 12 algarismos, procurar os fatores primos demoraria demais no celular: mostro o MDC e o MMC pelo algoritmo de Euclides.';
+    if (!d.desenha) return `Desenho os círculos para números até ${fmtInt(TETO_VENN)} e até ${TETO_BOLINHAS} fatores (A e B juntos); acima disso, só as contas (as bolinhas não caberiam legíveis).`;
+    return '';
+  }
+  function arrumarBolinhas(n, reg) { // grade centrada dentro do retângulo da região
+    if (!n) return [];
+    let melhor = null;
+    for (let cols = 1; cols <= n; cols++) {
+      const rows = Math.ceil(n / cols), s = Math.min(1, reg.w / cols, reg.h / rows);
+      if (!melhor || s > melhor.s + 1e-9) melhor = { cols, rows, s };
+    }
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const c = i % melhor.cols, r = Math.floor(i / melhor.cols), naLinha = Math.min(melhor.cols, n - r * melhor.cols);
+      out.push({ x: reg.cx + (c - (naLinha - 1) / 2) * melhor.s, y: reg.cy + ((melhor.rows - 1) / 2 - r) * melhor.s, s: melhor.s });
+    }
+    return out;
+  }
+  // Retângulos que cabem em cada região dos círculos (meio e as duas luas).
+  const REGIOES_VENN = { A: { cx: -2.85, cy: VENN_CY, w: 2.4, h: 3.6 }, meio: { cx: 0, cy: VENN_CY, w: 1.5, h: 3.2 }, B: { cx: 2.85, cy: VENN_CY, w: 2.4, h: 3.6 } };
+
+  function buildFatoresGroup() {
+    const g = new THREE.Group(), st = fatSt(), d = dadosFatores();
+    const soTexto = linhasFatoresSoTexto();
+    if (soTexto) {
+      avisoNaCena(g, soTexto, 'frente');
+      const chave = 'aviso|' + soTexto.join('|');
+      if (st.chaveQuadro !== chave) { st.chaveQuadro = chave; enquadrarAvisoNaCena(soTexto, 'frente'); }
+      atualizarTextosFatores();
+      return g;
+    }
+    st.passo = Math.max(0, Math.min(st.passo, d.total));
+    const na = d.fa.length, nb = d.fb.length, p = st.passo, etapa = etapaFatores(p);
+    const kA = Math.min(p, na), kB = Math.max(0, Math.min(p - na, nb));
+    // dois círculos
+    [[-VENN_D, COR_A], [VENN_D, COR_B]].forEach(([cx, cor]) => {
+      const anel = new THREE.Mesh(geoCompartilhada('anelVenn', () => new THREE.RingGeometry(VENN_R - 0.05, VENN_R + 0.05, 96)), matBasico(cor));
+      anel.position.set(cx, VENN_CY, 0); g.add(anel);
+      const fundo = new THREE.Mesh(geoCompartilhada('discoVenn', () => new THREE.CircleGeometry(VENN_R, 96)), matBasico(cor, { transparent: true, opacity: 0.1, depthWrite: false }));
+      fundo.position.set(cx, VENN_CY, -0.02); g.add(fundo);
+    });
+    const tA = makeTextSprite(`Fatores de ${fmtInt(st.a)}`, { color: '#0a1c3a', bg: 'rgba(79,195,247,0.95)', fontSize: 40, bold: true, scale: 1.25 });
+    tA.position.set(-VENN_D - 1.1, VENN_CY + VENN_R + 0.5, 0.1); g.add(tA);
+    const tB = makeTextSprite(`Fatores de ${fmtInt(st.b)}`, { color: '#3a2900', bg: 'rgba(255,199,44,0.95)', fontSize: 40, bold: true, scale: 1.25 });
+    tB.position.set(VENN_D + 1.1, VENN_CY + VENN_R + 0.5, 0.1); g.add(tB);
+    // divisões sucessivas de cada número (24 | 2, 12 | 2, 6 | 2, 3 | 3, 1)
+    const linhasMax = Math.max(na, nb) + 1;
+    const hLinha = Math.min(0.62, (2 * VENN_R + 0.6) / linhasMax), escL = hLinha * 0.8 / 0.336;
+    const yTopo = VENN_CY + VENN_R + 0.05 - hLinha / 2;
+    const larg = t => larguraRotuloMundo(t, 40, escL);
+    const escada = (n, f, k, lado) => {
+      const valores = [n]; f.forEach(q => valores.push(valores[valores.length - 1] / q));
+      const wNum = Math.max(...valores.map(v => larg(fmtInt(v)))), wPri = Math.max(larg('2'), ...f.map(q => larg(fmtInt(q))));
+      const xBarra = lado < 0 ? -VENN_D - VENN_R - 0.45 - wPri - 0.2 : VENN_D + VENN_R + 0.45 + wNum + 0.2;
+      for (let i = 0; i <= k; i++) {
+        const y = yTopo - i * hLinha;
+        const num = makeTextSprite(fmtInt(valores[i]), { color: '#ffffff', bg: 'rgba(10,28,58,0.0)', fontSize: 40, bold: true, scale: escL });
+        num.position.set(xBarra - 0.16 - num.scale.x / 2, y, 0.1); num.userData.escada = lado < 0 ? 'A' : 'B'; g.add(num);
+        if (i < k) {
+          const pr = makeTextSprite(fmtInt(f[i]), { color: lado < 0 ? '#4fc3f7' : '#ffc72c', bg: 'rgba(10,28,58,0.0)', fontSize: 40, bold: true, scale: escL });
+          pr.position.set(xBarra + 0.16 + pr.scale.x / 2, y, 0.1); pr.userData.primo = f[i]; g.add(pr);
+        }
+      }
+      const barra = new THREE.Mesh(geoPlano(), matBasico(0xfdf9f1));
+      barra.scale.set(0.05, (k + 1) * hLinha, 1);
+      barra.position.set(xBarra, yTopo + hLinha / 2 - (k + 1) * hLinha / 2, 0.05); g.add(barra);
+      return { x0: xBarra - 0.16 - wNum, x1: xBarra + 0.16 + wPri };
+    };
+    const eA = escada(st.a, d.fa, kA, -1), eB = escada(st.b, d.fb, kB, 1);
+    // bolinhas: antes de juntar, cada número no seu lado; depois, os comuns no meio
+    const bolinhas = [];
+    if (p <= na + nb) {
+      arrumarBolinhas(kA, REGIOES_VENN.A).forEach((pos, i) => bolinhas.push({ pos, p: d.fa[i], regiao: 'A', cor: COR_A }));
+      arrumarBolinhas(kB, REGIOES_VENN.B).forEach((pos, i) => bolinhas.push({ pos, p: d.fb[i], regiao: 'B', cor: COR_B }));
+    } else {
+      [['meio', d.v.meio, COR_MEIO], ['A', d.v.soA, COR_A], ['B', d.v.soB, COR_B]].forEach(([reg, lista, cor]) =>
+        arrumarBolinhas(lista.length, REGIOES_VENN[reg]).forEach((pos, i) => bolinhas.push({ pos, p: lista[i], regiao: reg, cor })));
+    }
+    bolinhas.forEach(b => {
+      const r = b.pos.s * 0.44;
+      const acesa = (etapa === 'mdc' && b.regiao === 'meio') || etapa === 'mmc';
+      const disco = new THREE.Mesh(geoCirculo(), matBasico(b.cor));
+      disco.scale.set(r, r, 1); disco.position.set(b.pos.x, b.pos.y, 0.06);
+      disco.userData.fator = b.p; disco.userData.regiao = b.regiao; disco.userData.acesa = acesa;
+      g.add(disco);
+      if (acesa) {
+        const anel = new THREE.Mesh(geoCompartilhada('anelBolinha', () => new THREE.RingGeometry(1.0, 1.22, 32)), matBasico(0xffffff));
+        anel.scale.set(r, r, 1); anel.position.set(b.pos.x, b.pos.y, 0.07); g.add(anel);
+      }
+      const lbl = rotuloQueCabe(fmtInt(b.p), { color: '#0a1c3a', bg: 'rgba(255,255,255,0.0)', fontSize: 40, bold: true, scale: r * 1.25 / 0.336 }, b.pos.s * 0.95);
+      lbl.position.set(b.pos.x, b.pos.y, 0.12); lbl.userData.fator = b.p; g.add(lbl);
+    });
+    // contas embaixo dos círculos
+    const larguraTotal = eB.x1 - eA.x0;
+    const contas = [];
+    if (etapa === 'juntar') contas.push(d.v.meio.length ? `Nos dois números: ${listaE(d.v.meio)} → vão para o meio` : 'Nenhum fator está nos dois números: o meio fica vazio');
+    if (etapa === 'mdc' || etapa === 'mmc') contas.push(d.v.meio.length ? `MDC = produto do meio = ${produtoTexto(d.v.meio)} = ${fmtInt(d.mdc)}` : 'Meio vazio: MDC = 1 (primos entre si)');
+    if (etapa === 'mmc') {
+      contas.push(`MMC = produto de tudo = ${produtoTexto(d.todos)} = ${fatMmcTexto()}`);
+      contas.push(`${fmtInt(st.a)} = ${potencias(d.fa)}   e   ${fmtInt(st.b)} = ${potencias(d.fb)}`);
+      contas.push(`MDC = ${potencias(d.v.meio)}   e   MMC = ${potencias(d.todos)}`);
+    }
+    contas.forEach((t, i) => {
+      const destaque = i === 0 && (etapa === 'mdc' || etapa === 'mmc') || (i === 1 && etapa === 'mmc');
+      const lbl = rotuloQueCabe(t, { color: destaque ? '#3a2900' : '#ffffff', bg: destaque ? 'rgba(255,217,61,0.97)' : 'rgba(22,58,114,0.94)', fontSize: 40, bold: true, scale: 1.25 }, larguraTotal);
+      lbl.position.set((eA.x0 + eB.x1) / 2, VENN_CY - VENN_R - 0.55 - i * 0.6, 0.1);
+      lbl.userData.conta = t;
+      g.add(lbl);
+    });
+    const caixa = { x0: eA.x0 - 0.2, x1: eB.x1 + 0.2, y0: VENN_CY - VENN_R - 0.55 - 3 * 0.6 - 0.35, y1: VENN_CY + VENN_R + 0.85 };
+    const chave = 'venn|' + caixa.x0.toFixed(3) + '|' + caixa.x1.toFixed(3);
+    if (st.chaveQuadro !== chave) { st.chaveQuadro = chave; enquadrarFrente(caixa, new THREE.Vector3(0.1, 0.32, 0.94), 1.12); }
+    atualizarTextosFatores();
+    return g;
+  }
+  function textoPassoFatores() {
+    const st = fatSt(), d = dadosFatores();
+    if (!d.desenha) return '';
+    const na = d.fa.length, p = st.passo, etapa = etapaFatores(p);
+    const div = (n, f, k) => { let v = n; for (let i = 0; i < k - 1; i++) v /= f[i]; return `${fmtInt(v)} ÷ ${fmtInt(f[k - 1])} = ${fmtInt(v / f[k - 1])}`; };
+    if (etapa === 'inicio') return `Toque em "Próximo": dividimos ${fmtInt(st.a)} pelo menor primo que o divide.`;
+    if (etapa === 'A') return div(st.a, d.fa, p) + (p === na ? ` → ${fmtInt(st.a)} = ${produtoTexto(d.fa)}` : '');
+    if (etapa === 'B') return div(st.b, d.fb, p - na) + (p === na + d.fb.length ? ` → ${fmtInt(st.b)} = ${produtoTexto(d.fb)}` : '');
+    if (etapa === 'juntar') return d.v.meio.length ? `Os fatores que estão nos dois (${listaE(d.v.meio)}) vão para o meio.` : 'Nenhum fator comum: o meio fica vazio.';
+    if (etapa === 'mdc') return `MDC = produto do meio = ${d.v.meio.length ? produtoTexto(d.v.meio) + ' = ' : ''}${fmtInt(d.mdc)}`;
+    return `MMC = produto de tudo = ${produtoTexto(d.todos)} = ${fatMmcTexto()}`;
+  }
+  function atualizarTextosFatores() {
+    const st = fatSt(), d = dadosFatores(), A = fmtInt(st.a), B = fmtInt(st.b), lin = [];
+    const linha = (rot, val, cls) => `<div class="stat-line"><span class="lab">${rot}</span><span class="num ${cls || ''}">${val}</span></div>`;
+    const tudo = !d.desenha;
+    const na = d.fatora ? d.fa.length : 0, nb = d.fatora ? d.fb.length : 0, etapa = d.desenha ? etapaFatores(st.passo) : 'mmc';
+    if (d.fatora && (tudo || st.passo >= na)) lin.push(linha(A, `${produtoTexto(d.fa)} = ${potencias(d.fa)}`));
+    if (d.fatora && (tudo || st.passo >= na + nb)) lin.push(linha(B, `${produtoTexto(d.fb)} = ${potencias(d.fb)}`));
+    if (etapa === 'mdc' || etapa === 'mmc') lin.push(linha(`MDC(${A}, ${B})`, d.fatora ? `${potencias(d.v.meio)} = ${fmtInt(d.mdc)}` : fmtInt(d.mdc), 'green'));
+    if (etapa === 'mmc') lin.push(linha(`MMC(${A}, ${B})`, d.fatora ? `${potencias(d.todos)} = ${fatMmcTexto()}` : fatMmcTexto(), 'green'));
+    document.getElementById('fatStatLinhas').innerHTML = lin.join('');
+    document.getElementById('fatPassoInfo').textContent = d.desenha ? `Passo ${st.passo} de ${d.total}: ${textoPassoFatores()}` : '';
+    document.getElementById('fatFormulaBox').innerHTML = 'Divida cada número pelo menor primo, até chegar a 1. Os fatores que estão nos dois números (contando as repetições) vão para o meio: <b>MDC = produto do meio</b>; <b>MMC = produto de tudo</b> (meio e os dois lados).';
+    mostrarAvisos(document.getElementById('fatAviso'), [document.getElementById('fatA'), document.getElementById('fatB')], avisoTetoFatores());
+    let banner = `Fatores de ${A} e ${B}`;
+    if (etapa === 'mdc') banner = `MDC(${A}, ${B}) = ${fmtInt(d.mdc)}`;
+    if (etapa === 'mmc') banner = `MDC(${A}, ${B}) = ${fmtInt(d.mdc)} · MMC(${A}, ${B}) = ${fatMmcTexto()}`;
+    updateShapeNameBanner(banner);
+  }
+  function aplicarFatores() {
+    const ia = document.getElementById('fatA'), ib = document.getElementById('fatB');
+    const ra = validarFator(ia.value), rb = validarFator(ib.value);
+    marcar(ia, ra.erro || ''); marcar(ib, rb.erro || '');
+    const st = fatSt();
+    if (!ra.erro) ia.value = fmtInt(ra.v);
+    if (!rb.erro) ib.value = fmtInt(rb.v);
+    if (!ra.erro && !rb.erro && (ra.v !== st.a || rb.v !== st.b)) { st.a = ra.v; st.b = rb.v; st.passo = 0; rebuild(); }
+    mostrarAvisos(document.getElementById('fatAviso'), [ia, ib], avisoTetoFatores());
+  }
+  function passoFatores(delta) {
+    const st = fatSt(), d = dadosFatores();
+    if (!d.desenha) return;
+    st.passo = delta === Infinity ? d.total : Math.max(0, Math.min(d.total, st.passo + delta));
+    rebuild();
+  }
+
+  // ---- guia de divisibilidade (piso) ----
   const GUIA_DIVISORES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
   const MDC_GUIDE = {
     2: 'Termina em 0, 2, 4, 6 ou 8 (é par).',
@@ -1494,214 +2300,28 @@
     10: 'Termina em 0.',
     11: 'A diferença entre a soma dos algarismos em posições ímpares e em posições pares é 0 ou múltiplo de 11.',
   };
-  function menorValorMdc() { const st = state.mmcmdc.mdc; return Math.min(...st.values.slice(0, st.count)); }
-
-  // Recomputes camera framing — only when the tower COUNT or VALUES change, never on a plain
-  // divisor-test click, so the camera doesn't yank back if the teacher adjusted the view.
-  function autoFrameMdcCamera(maxHeightWorld, totalWidthWorld) {
-    const targetY = maxHeightWorld * 0.46;
-    const dist = Math.max(totalWidthWorld * 0.85, maxHeightWorld * 1.35) + 5;
-    posicionarCamera(0, targetY + dist * 0.48, dist * 0.88, 0, targetY, 0);
-  }
-
-  function buildTorresGroup() {
-    const group = new THREE.Group();
-    const st = state.mmcmdc.mdc;
-    const N = st.divisor;
-    const colorA = 0x4fc3f7, colorB = 0xffc72c, colorAlert = 0xe0483e;
-    const activeValues = st.values.slice(0, st.count);
-
-    const colsPerTower = activeValues.map(v => Math.max(1, Math.ceil(v / MDC_MAX_COL)));
-    const maxCols = Math.max(...colsPerTower);
-    const towerSlotWidth = Math.max(maxCols * MDC_COL_GAP + 1.3, 2.2);
-    let positions;
-    if (st.count === 2) positions = [-towerSlotWidth / 2, towerSlotWidth / 2];
-    else if (st.count === 3) positions = [-towerSlotWidth, 0, towerSlotWidth];
-    else positions = [-1.5 * towerSlotWidth, -0.5 * towerSlotWidth, 0.5 * towerSlotWidth, 1.5 * towerSlotWidth];
-
-    let maxHeight = 0;
-    const results = [];
-    const posA = [], posB = [], posAlerta = [];
-    // Fase 4b: acima do teto, as contas (restos e MDC) valem para os números digitados, mas a cena
-    // mostra o aviso no lugar das torres (milhares de cubinhos travariam o celular).
-    const desenhar = !mdcAcimaDoTeto();
-    for (let i = 0; i < st.count; i++) {
-      const V = activeValues[i];
-      const remainder = V % N;
-      results.push({ label: MDC_LABELS[i], value: V, remainder });
-      if (!desenhar) continue;
-      const numCols = colsPerTower[i];
-      const firstColHeight = Math.min(V, MDC_MAX_COL); // the first column is always the tallest
-      maxHeight = Math.max(maxHeight, firstColHeight);
-      const fullBlocksEnd = V - remainder;
-
-      for (let k = 0; k < V; k++) {
-        const col = Math.floor(k / MDC_MAX_COL);
-        const row = k % MDC_MAX_COL;
-        const colX = positions[i] + (col - (numCols - 1) / 2) * MDC_COL_GAP;
-        const isRemainder = k >= fullBlocksEnd;
-        const p = { x: colX, y: row * MDC_CUBE + MDC_CUBE / 2, z: isRemainder ? 0.58 : 0 };
-        if (isRemainder) posAlerta.push(p);
-        else if (Math.floor(k / N) % 2 === 0) posA.push(p);
-        else posB.push(p);
-      }
-
-      const lbl = makeTextSprite(`Torre ${MDC_LABELS[i]}: ${fmtInt(V)}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.96)', fontSize: 62, bold: true, scale: 0.88 });
-      lbl.position.set(positions[i], firstColHeight * MDC_CUBE + 0.8, 0);
-      group.add(lbl);
-    }
-    const trueGcd = gcdArray(activeValues.slice());
-    const failed = results.filter(r => r.remainder > 0);
-    const isGcdMatch = failed.length === 0 && N === trueGcd;
-    const lista = activeValues.map(fmtInt).join(', ');
-    if (desenhar) {
-      const lado = MDC_CUBE * 0.9;
-      cubosInstanciados(group, posA, lado, colorA);
-      cubosInstanciados(group, posB, lado, colorB);
-      cubosInstanciados(group, posAlerta, lado, colorAlert);
-      arestasCubos(group, posA.concat(posB, posAlerta), lado, 0x0a1c3a, 0.4);
-      if (st.needsReframe) {
-        const totalWidth = positions[positions.length - 1] - positions[0] + towerSlotWidth;
-        autoFrameMdcCamera(maxHeight * MDC_CUBE + 1.7, totalWidth);
-        st.needsReframe = false;
-      }
-    } else {
-      const linhas = [`Blocos de ${fmtInt(N)} em ${lista}: ${failed.length === 0 ? 'sem resto' : 'sobra resto'}`,
-        ...results.map(r => `Torre ${r.label}: ${fmtInt(r.value)} = ${fmtInt((r.value - r.remainder) / N)} × ${fmtInt(N)} + ${fmtInt(r.remainder)}`),
-        `Desenho torres de até ${TETO_TORRE} blocos.`];
-      avisoNaCena(group, linhas, 'frente');
-      if (st.needsReframe) { enquadrarAvisoNaCena(linhas, 'frente'); st.needsReframe = false; }
-    }
-
-    const towerLinesHtml = results.map(r => `<div class="stat-line"><span class="lab">Torre ${r.label}</span><span class="num">${fmtInt(r.value)} ${r.remainder === 0 ? '<span style="color:#3ecf8e;">(resto 0 ✓)</span>' : `<span style="color:#e0483e;">(resto ${fmtInt(r.remainder)})</span>`}</span></div>`).join('');
-    document.getElementById('mdcStatTowerLines').innerHTML = towerLinesHtml;
-    document.getElementById('mdcStatDivisor').textContent = fmtInt(N);
-
-    const el = document.getElementById('mdcFitInfo');
-    if (isGcdMatch) {
-      el.textContent = trueGcd === 1
-        ? `🎉 Isso é o MDC! MDC(${lista}) = 1 — o único divisor comum é 1: esses números são primos entre si.`
-        : `🎉 Isso é o MDC! MDC(${lista}) = ${fmtInt(N)} — o maior divisor comum de todos.`;
-      el.style.color = '#3ecf8e';
-    } else if (failed.length === 0) {
-      el.textContent = `✓ Blocos de ${fmtInt(N)} servem para todas as torres (${fmtInt(N)} é divisor comum) — mas veja se existe um MAIOR ainda sem sobra.`;
-      el.style.color = '#ffc72c';
-    } else {
-      el.textContent = `✗ Blocos de ${fmtInt(N)} não servem para todas: sobrou resto na ${failed.map(f => `Torre ${f.label} (+${fmtInt(f.remainder)})`).join(' e na ')}.`;
-      el.style.color = '#ffc72c';
-    }
-
-    const revealEl = document.getElementById('mdcRevealMsg');
-    if (st.revealed) {
-      revealEl.classList.remove('hidden');
-      revealEl.innerHTML = trueGcd === 1
-        ? `<b style="color:#3ecf8e;">MDC(${lista}) = 1</b> — só o 1 divide todas as torres: os números são primos entre si.`
-        : `<b style="color:#3ecf8e;">MDC(${lista}) = ${fmtInt(trueGcd)}</b> — o maior número que divide todas as torres exatamente.`;
-    } else {
-      revealEl.classList.add('hidden');
-    }
-
-    updateShapeNameBanner(isGcdMatch ? `✓ MDC(${lista}) = ${fmtInt(N)} encontrado!` : `Testando N = ${fmtInt(N)} em ${lista} → ${failed.length === 0 ? 'divisor comum' : failed.length + ' torre(s) com resto'}`);
-    return group;
-  }
-
-  function renderMdcValueInputs() {
-    const st = state.mmcmdc.mdc;
-    const container = document.getElementById('mdcValueInputs');
-    container.innerHTML = MDC_LABELS.slice(0, st.count).map((lab, i) => `
-      <div class="row">
-        <label class="row-label" for="mdcValor${i}">Torre ${lab} (blocos)</label>
-        <input type="text" id="mdcValor${i}" class="mdc-value-input campo" inputmode="numeric" autocomplete="off" data-index="${i}" value="${fmtInt(st.values[i])}" style="padding:8px 10px;">
-      </div>
-    `).join('') + '<div class="aviso" id="mdcValorAviso" aria-live="polite"></div>';
-    const inputs = container.querySelectorAll('.mdc-value-input');
-    inputs.forEach(inp => {
-      inp.addEventListener('change', () => {
-        const idx = parseInt(inp.dataset.index, 10);
-        const r = validarTorre(inp.value);
-        marcar(inp, r.erro || '');
-        if (!r.erro) {
-          inp.value = fmtInt(r.v);
-          state.mmcmdc.mdc.values[idx] = r.v;
-          state.mmcmdc.mdc.needsReframe = true;
-          state.mmcmdc.mdc.revealed = false;
-          ajustarDivisorMdc();
-          renderMdcDivisorButtons();
-          rebuild();
-        }
-        mostrarAvisos(document.getElementById('mdcValorAviso'), inputs, avisoTetoMdc());
-      });
-    });
-    mostrarAvisos(document.getElementById('mdcValorAviso'), inputs, avisoTetoMdc());
-  }
-  function valoresMdc() { const st = state.mmcmdc.mdc; return st.values.slice(0, st.count); }
-  function mdcAcimaDoTeto() { return valoresMdc().some(v => v > TETO_TORRE); }
-  function avisoTetoMdc() {
-    return mdcAcimaDoTeto() ? `Desenho torres de até ${TETO_TORRE} blocos (com mais, os cubinhos ficam pequenos demais e a cena pesa no celular). As contas valem para os números digitados.` : '';
-  }
-
-  // Ao mudar os valores: N continua se ainda couber no menor valor; senão volta ao menor divisor > 1.
-  // (Digitado, N pode ser maior que o menor valor: a conta mostra a torre toda de resto.)
-  function ajustarDivisorMdc() {
-    const st = state.mmcmdc.mdc;
-    const menor = menorValorMdc();
-    if (st.divisor > menor || st.divisor < 1) {
-      if (menor > LISTA_DIVISORES_ATE) { let k = 2; while (k <= 100000 && menor % k !== 0) k++; st.divisor = k <= 100000 ? k : 1; }
-      else { const d = divisoresDe(menor); st.divisor = d.length > 1 ? d[1] : 1; }
-    }
-  }
-  function escolherDivisor(n) {
-    state.mmcmdc.mdc.divisor = n;
-    document.querySelectorAll('.mdc-divisor-btn').forEach(b => {
-      const ativo = parseInt(b.dataset.n, 10) === n;
-      b.classList.toggle('active', ativo);
-      b.setAttribute('aria-pressed', ativo ? 'true' : 'false');
-    });
-    const inp = document.getElementById('mdcDivisorInput');
-    inp.value = fmtInt(n);
-    marcarCampo(inp, document.getElementById('mdcDivisorAviso'), '', notaDivisorMaior(n, valoresMdc()));
-    rebuild();
-  }
-  function renderMdcDivisorButtons() {
-    const container = document.getElementById('mdcDivisorBtns');
-    const menor = menorValorMdc();
-    const titulo = document.getElementById('mdcDivisorTitulo');
-    if (menor > LISTA_DIVISORES_ATE) {
-      // Achar todos os divisores de um número tão grande demoraria no celular: N é digitado.
-      container.innerHTML = '';
-      if (titulo) titulo.textContent = `${fmtInt(menor)} tem mais de 10 algarismos (procurar todos os divisores demoraria): digite N abaixo.`;
-      const inp0 = document.getElementById('mdcDivisorInput');
-      inp0.value = fmtInt(state.mmcmdc.mdc.divisor);
-      marcarCampo(inp0, document.getElementById('mdcDivisorAviso'), '', notaDivisorMaior(state.mmcmdc.mdc.divisor, valoresMdc()));
-      return;
-    }
-    const divs = divisoresDe(menor);
-    if (divs.length > TETO_BOTOES) {
-      // Número com muitos divisores: um botão para cada não caberia no painel.
-      container.innerHTML = '';
-      if (titulo) titulo.textContent = `${fmtInt(menor)} tem ${fmtInt(divs.length)} divisores (muitos para botões): digite N abaixo.`;
-    } else {
-      if (titulo) titulo.textContent = 'Divisores do menor número (toque para testar):';
-      container.innerHTML = divs.map(n => `<button class="ctrl-btn mdc-divisor-btn${n === state.mmcmdc.mdc.divisor ? ' active' : ''}" data-n="${n}" aria-pressed="${n === state.mmcmdc.mdc.divisor}" aria-label="Testar blocos de ${fmtInt(n)}" style="flex:1 1 18%; min-width:44px; min-height:44px; padding:8px 0;">${fmtInt(n)}</button>`).join('');
-      container.querySelectorAll('.mdc-divisor-btn').forEach(btn => {
-        btn.addEventListener('click', () => escolherDivisor(parseInt(btn.dataset.n, 10)));
-      });
-    }
-    const inp = document.getElementById('mdcDivisorInput');
-    inp.value = fmtInt(state.mmcmdc.mdc.divisor);
-    marcarCampo(inp, document.getElementById('mdcDivisorAviso'), '', notaDivisorMaior(state.mmcmdc.mdc.divisor, valoresMdc()));
-  }
-  function testarDivisorDigitado() {
-    const inp = document.getElementById('mdcDivisorInput');
-    const r = validarDivisor(inp.value);
-    if (r.erro) { marcarCampo(inp, document.getElementById('mdcDivisorAviso'), r.erro); return; }
-    escolherDivisor(r.v);
-  }
-
   function renderMdcGuide() {
     document.getElementById('mdcGuideContent').innerHTML = GUIA_DIVISORES.map(n =>
       `<div style="margin-bottom:8px;"><b style="color:var(--yellow);">${n}:</b> ${MDC_GUIDE[n]}</div>`
     ).join('');
+  }
+  // Animações da aba (pulos, lajotas caindo, cortes de Euclides): chamadas no laço de desenho.
+  function animacoesMmcMdc(agora) {
+    if (state.tab !== 'mmcmdc') return;
+    const m = state.mmcmdc.mode;
+    if (m === 'mmc' && sapoAnim) animarSapos(agora);
+    else if (m === 'mdc') {
+      if (pisoAnim) animarPiso(agora);
+      const e = pisoSt().euclides;
+      if (e && e.mostrados < e.itens.length) animarEuclides(agora);
+    }
+  }
+  // Ao sair da cena (outra cena, outra aba): o que estava no ar termina na hora.
+  function terminarAnimacoesMmcMdc() {
+    pararSapos();
+    if (pisoAnim) { pisoAnim = null; posicionarLajotas(Infinity); }
+    const e = pisoSt().euclides;
+    if (e && e.mostrados < e.itens.length) { e.mostrados = e.itens.length; pisoSt().msg = textoApostaPiso(); }
   }
   // ================= Top-level tab switching =================
   function resetFracoesCamera() {
@@ -1757,11 +2377,12 @@
     controls.update();
   }
 
-  const SUBTITULOS = { reta: 'Reta numérica — posicione o número certo na marca certa', mmcmdc: 'MMC com engrenagens · MDC com torres de blocos', fracoes: 'Barras de frações — compare equivalências e opere com frações', dinheiro: 'Descontos sucessivos e juros simples', balanca: 'Balança de operações — resolva equações mantendo o equilíbrio' };
+  const SUBTITULOS = { reta: 'Reta numérica — posicione o número certo na marca certa', mmcmdc: 'MMC com sapos na reta · MDC com lajotas no piso · fatores primos', fracoes: 'Barras de frações — compare equivalências e opere com frações', dinheiro: 'Descontos sucessivos e juros simples', balanca: 'Balança de operações — resolva equações mantendo o equilíbrio' };
   const DICAS = {
     reta: 'Zoom: botões + e −, pinça ou roda do mouse · arraste o vazio para deslizar a régua · arraste a bolinha (ou use as setas ← →)',
-    mmcmdc: 'Arraste uma engrenagem (dedo ou mouse) para girar as engrenagens',
-    mdc: 'Toque num divisor N para separar as torres em blocos de N',
+    mmcmdc: 'Digite os pulos dos sapos, peça a aposta da turma e toque em "Pular" ou "Pular até o fim"',
+    mdc: 'Escolha uma lajota de lado n para cobrir o piso, ou toque em "Cortar quadrados (Euclides)"',
+    fatores: 'Toque em "Próximo" para dividir pelos primos e levar os fatores aos dois círculos',
     fracoes: 'Escolha o numerador e o denominador de cada fração',
     fracSomar: 'Escolha as frações e os sinais · toque em "Próximo passo" para seguir a conta',
     fracMult: 'Escolha as frações e veja numerador × numerador e denominador × denominador',
@@ -1771,7 +2392,7 @@
   };
   // A dica do topo (e a da gaveta, no celular) segue a aba e o modo atuais.
   function chaveDica() {
-    if (state.tab === 'mmcmdc') return state.mmcmdc.mode === 'mdc' ? 'mdc' : 'mmcmdc';
+    if (state.tab === 'mmcmdc') return { mdc: 'mdc', fatores: 'fatores' }[state.mmcmdc.mode] || 'mmcmdc';
     if (state.tab === 'fracoes' && state.fracoes.mode === 'operar') {
       return { somar: 'fracSomar', multiplicar: 'fracMult', dividir: 'fracDiv' }[state.fracoes.opOperation] || 'fracoes';
     }
@@ -1834,6 +2455,7 @@
 
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
+      terminarAnimacoesMmcMdc();
       state.tab = btn.dataset.tab;
       document.querySelectorAll('.tab-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
       document.querySelectorAll('.tabpanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
@@ -1856,88 +2478,66 @@
       } else if (state.tab === 'balanca') {
         controls.enableDamping = true; controls.dampingFactor = 0.1;
         resetBalancaCamera();
-      } else { // mmcmdc
+      } else { // mmcmdc: cada cena se enquadra ao ser desenhada
         controls.enableDamping = true; controls.dampingFactor = 0.1;
-        if (state.mmcmdc.mode === 'mdc') state.mmcmdc.mdc.needsReframe = true;
-        else state.mmcmdc.mmc.needsReframe = true;
+        state.mmcmdc.sapos.chaveQuadro = ''; state.mmcmdc.piso.chaveQuadro = ''; state.mmcmdc.fat.chaveQuadro = '';
       }
       medirTopo();
       rebuild();
       if (Lab.aula) Lab.aula.trocouAba(); // modo aula: perguntas da aba nova, pergunta 1, passo 1
     });
   });
-  document.querySelectorAll('.mmcmdc-mode-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      state.mmcmdc.mode = btn.dataset.mode;
-      document.querySelectorAll('.mmcmdc-mode-btn').forEach(b => b.classList.toggle('active', b === btn));
-      document.getElementById('mmcParams').classList.toggle('hidden', btn.dataset.mode !== 'mmc');
-      document.getElementById('mdcParams').classList.toggle('hidden', btn.dataset.mode !== 'mdc');
-      document.getElementById('mmcStats').classList.toggle('hidden', btn.dataset.mode !== 'mmc');
-      document.getElementById('mdcStats').classList.toggle('hidden', btn.dataset.mode !== 'mdc');
-      vistaDaAba(); // engrenagens (2D de cima) e torres (2D de frente): cada modo volta à sua vista padrão
-      atualizarDica();
-      // The Torres view auto-frames the camera to whatever heights/count it has — without
-      // resetting here, that leftover framing "leaks" into the gear view when switching back,
-      // since both modes share the same camera/controls instance.
-      if (btn.dataset.mode === 'mmc') state.mmcmdc.mmc.needsReframe = true;
-      else state.mmcmdc.mdc.needsReframe = true;
-      rebuild();
+  // ---- MMC e MDC: cenas (sapos, piso, fatores) e controles ----
+  const PARAMS_MODO = { mmc: 'mmcParams', mdc: 'mdcParams', fatores: 'fatParams' };
+  const STATS_MODO = { mmc: 'mmcStats', mdc: 'mdcStats', fatores: 'fatStats' };
+  function trocarModoMmcMdc(modo) {
+    terminarAnimacoesMmcMdc();
+    state.mmcmdc.mode = modo;
+    document.querySelectorAll('.mmcmdc-mode-btn').forEach(b => { const ativo = b.dataset.mode === modo; b.classList.toggle('active', ativo); b.setAttribute('aria-pressed', ativo ? 'true' : 'false'); });
+    Object.keys(PARAMS_MODO).forEach(m => {
+      document.getElementById(PARAMS_MODO[m]).classList.toggle('hidden', m !== modo);
+      document.getElementById(STATS_MODO[m]).classList.toggle('hidden', m !== modo);
     });
-  });
+    vistaDaAba(); // cada cena volta à sua vista padrão (2D: sapos e fatores de frente, piso de cima)
+    atualizarDica();
+    state.mmcmdc.sapos.chaveQuadro = ''; state.mmcmdc.piso.chaveQuadro = ''; state.mmcmdc.fat.chaveQuadro = '';
+    rebuild();
+  }
+  document.querySelectorAll('.mmcmdc-mode-btn').forEach(btn => btn.addEventListener('click', () => trocarModoMmcMdc(btn.dataset.mode)));
 
-  document.querySelectorAll('.mmc-count-btn').forEach(btn => {
+  document.querySelectorAll('.sapo-count-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      const count = parseInt(btn.dataset.count, 10);
-      document.querySelectorAll('.mmc-count-btn').forEach(b => b.classList.toggle('active', b === btn));
-      const st = state.mmcmdc.mmc;
-      const defaults = [4, 6, 3, 5, 7];
-      const newTeeth = [];
-      for (let i = 0; i < count; i++) newTeeth.push(st.teeth[i] !== undefined ? st.teeth[i] : defaults[i]);
-      st.teeth = newTeeth;
-      zerarEngrenagens();
-      st.needsReframe = true;
-      renderTeethInputs();
+      const n = parseInt(btn.dataset.count, 10), st = saposSt();
+      document.querySelectorAll('.sapo-count-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+      st.pulos = st.reserva.slice(0, n);
+      reiniciarSapos();
+      renderSapoInputs();
       rebuild();
     });
   });
-  document.getElementById('mmcGirarBtn').addEventListener('click', startGearAnimation);
-  document.getElementById('mmcReiniciarBtn').addEventListener('click', () => {
-    zerarEngrenagens();
-    rebuild();
-  });
-  renderTeethInputs();
-  document.querySelector('.mmc-count-btn[data-count="2"]').classList.add('active');
+  document.getElementById('sapoPularBtn').addEventListener('click', pular);
+  document.getElementById('sapoFimBtn').addEventListener('click', pularAteOFim);
+  document.getElementById('sapoMaisBtn').addEventListener('click', maisEncontros);
+  document.getElementById('sapoRecomecarBtn').addEventListener('click', () => { reiniciarSapos(); rebuild(); });
+  document.getElementById('sapoApostarBtn').addEventListener('click', apostarSapos);
+  document.getElementById('sapoApostaInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apostarSapos(); } });
+  renderSapoInputs();
 
-  document.querySelectorAll('.mdc-count-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.mdc-count-btn').forEach(b => b.classList.toggle('active', b === btn));
-      state.mmcmdc.mdc.count = parseInt(btn.dataset.count, 10);
-      state.mmcmdc.mdc.needsReframe = true;
-      state.mmcmdc.mdc.revealed = false;
-      renderMdcValueInputs();
-      ajustarDivisorMdc();
-      renderMdcDivisorButtons();
-      rebuild();
-    });
-  });
-  document.getElementById('mdcConstruirBtn').addEventListener('click', () => {
-    state.mmcmdc.mdc.needsReframe = true;
-    state.mmcmdc.mdc.revealed = false;
-    rebuild();
-  });
-  document.getElementById('mdcRevealBtn').addEventListener('click', () => {
-    state.mmcmdc.mdc.revealed = true;
-    rebuild();
-  });
-  document.getElementById('mdcGuideBtn').addEventListener('click', () => {
-    document.getElementById('mdcGuidePanel').classList.toggle('hidden');
-  });
-  renderMdcValueInputs();
-  renderMdcDivisorButtons();
-  document.getElementById('mdcDivisorTestarBtn').addEventListener('click', testarDivisorDigitado);
-  document.getElementById('mdcDivisorInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); testarDivisorDigitado(); } });
+  ['pisoA', 'pisoB'].forEach(id => document.getElementById(id).addEventListener('change', aplicarLadosPiso));
+  document.getElementById('pisoLajotaBtn').addEventListener('click', colocarLajotaDigitada);
+  document.getElementById('pisoLajotaInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); colocarLajotaDigitada(); } });
+  document.getElementById('pisoMaiorBtn').addEventListener('click', maiorLajota);
+  document.getElementById('pisoEuclidesBtn').addEventListener('click', cortarQuadrados);
+  document.getElementById('pisoApostarBtn').addEventListener('click', apostarPiso);
+  document.getElementById('pisoApostaInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apostarPiso(); } });
+  document.getElementById('mdcGuideBtn').addEventListener('click', () => document.getElementById('mdcGuidePanel').classList.toggle('hidden'));
+  renderLajotaBtns();
   renderMdcGuide();
-  document.querySelector('.mdc-count-btn[data-count="2"]').classList.add('active');
+
+  ['fatA', 'fatB'].forEach(id => document.getElementById(id).addEventListener('change', aplicarFatores));
+  document.getElementById('fatProximoBtn').addEventListener('click', () => passoFatores(1));
+  document.getElementById('fatTudoBtn').addEventListener('click', () => passoFatores(Infinity));
+  document.getElementById('fatRecomecarBtn').addEventListener('click', () => { fatSt().passo = 0; rebuild(); });
 
   // ================= Frações Equivalentes =================
   const FRAC_LABELS = ['A', 'B', 'C', 'D', 'E'];
@@ -2122,7 +2722,7 @@
       // (equivalência conferida pela conta exata n1·d2 = n2·d1, não pela medida da barra)
       msg.style.background = 'rgba(224,72,62,0.18)'; msg.style.color = '#e0483e'; msg.style.border = '1px solid #e0483e';
     }
-    document.getElementById('fracStatLines').innerHTML = activeBars.map((b, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Barra ${FRAC_LABELS[i]}</span><span class="num">${frTxt(b)}</span></div>`).join('');
+    document.getElementById('fracStatLines').innerHTML = activeBars.map((b, i) => `<div class="stat-line"><span class="lab" style="color:${corCss(FRAC_COLORS[i], 1)};">Barra ${FRAC_LABELS[i]}</span><span class="num">${frTxt(b)}</span></div>`).join('');
     updateShapeNameBanner(groups.length > 0 ? `Equivalência encontrada entre ${groups.map(g => g.map(i => FRAC_LABELS[i]).join('=')).join(', ')}` : `Comparando ${activeBars.map(frTxt).join(', ')}`);
   }
 
@@ -2209,7 +2809,7 @@
     ];
 
     const cellW = layoutSomar(st).cellW; // 2,35, ou mais com números longos
-    const colors = fracs.map((f, i) => gearColorCss(FRAC_COLORS[i], 0.92));
+    const colors = fracs.map((f, i) => corCss(FRAC_COLORS[i], 0.92));
     const BLOCK_H = 7.2; // vertical gap between one step's title and the next step's title —
     // generous enough that even Step 3 (the tallest, with its extra "frações equivalentes" row)
     // never runs into the block below it.
@@ -2317,7 +2917,7 @@
     }
 
     document.getElementById('fracStepIndicator').textContent = `Passo ${stepIdx + 1} de 5`;
-    document.getElementById('fracStatLines').innerHTML = fracs.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${i === 0 ? '' : (f.sign >= 0 ? '+ ' : '− ')}${frTxt(f)}</span></div>`).join('');
+    document.getElementById('fracStatLines').innerHTML = fracs.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${corCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${i === 0 ? '' : (f.sign >= 0 ? '+ ' : '− ')}${frTxt(f)}</span></div>`).join('');
     const msg = document.getElementById('fracResultMsg');
     const brutoTxt = `${fmtTermo(combinedNum)}/${fmtTermo(M)}`;
     const simpTxt = fracaoBR(combinedNum, M);
@@ -2343,10 +2943,10 @@
     fracs.forEach((f, i) => {
       const x = startX + i * cellW;
       positions.push(x);
-      const numLbl = makeTextSprite(fmtTermo(f.num), { color: '#0a1c3a', bg: gearColorCss(FRAC_COLORS[i], 0.92), fontSize: 58, bold: true, scale: 0.66 });
+      const numLbl = makeTextSprite(fmtTermo(f.num), { color: '#0a1c3a', bg: corCss(FRAC_COLORS[i], 0.92), fontSize: 58, bold: true, scale: 0.66 });
       numLbl.position.set(x, numY, 0.4);
       group.add(numLbl);
-      const denLbl = makeTextSprite(fmtTermo(f.den), { color: '#0a1c3a', bg: gearColorCss(FRAC_COLORS[i], 0.92), fontSize: 58, bold: true, scale: 0.66 });
+      const denLbl = makeTextSprite(fmtTermo(f.den), { color: '#0a1c3a', bg: corCss(FRAC_COLORS[i], 0.92), fontSize: 58, bold: true, scale: 0.66 });
       denLbl.position.set(x, denY, 0.4);
       group.add(denLbl);
       const lineBar = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1.35, lay.colW), 0.05, 0.4), new THREE.MeshStandardMaterial({ color: 0xffffff }));
@@ -2399,7 +2999,7 @@
     addArrowChain(denY, -1);
 
     const exprTxt = fracs.map(frTxt).join(' × ');
-    document.getElementById('fracStatLines').innerHTML = fracs.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${frTxt(f)}</span></div>`).join('');
+    document.getElementById('fracStatLines').innerHTML = fracs.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${corCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${frTxt(f)}</span></div>`).join('');
     const msg = document.getElementById('fracResultMsg');
     const simpMul = fracaoBR(resultNum, resultDen);
     const brutoMul = `${fmtTermo(resultNum)}/${fmtTermo(resultDen)}`;
@@ -2464,7 +3064,7 @@
       msg.textContent = `⚠ ${LINHAS_CONTA_GRANDE[1]} ${LINHAS_CONTA_GRANDE[2]}`;
       msg.style.background = 'rgba(224,72,62,0.18)'; msg.style.color = '#ff7a70'; msg.style.border = '1px solid #e0483e';
       const fr = st.opOperation === 'dividir' ? st.opFracs.slice(0, 2) : st.opFracs.slice(0, st.opCount);
-      document.getElementById('fracStatLines').innerHTML = fr.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${frTxt(f)}</span></div>`).join('');
+      document.getElementById('fracStatLines').innerHTML = fr.map((f, i) => `<div class="stat-line"><span class="lab" style="color:${corCss(FRAC_COLORS[i], 1)};">Fração ${FRAC_LABELS[i]}</span><span class="num">${frTxt(f)}</span></div>`).join('');
       updateShapeNameBanner('Conta grande demais para o computador');
       return;
     }
@@ -2486,7 +3086,7 @@
   function buildDividirDisplay(group, st) {
     const barA = st.opFracs[0], barB = st.opFracs[1];
     const d = st.divisao;
-    const colorA = gearColorCss(FRAC_COLORS[0], 0.92), colorB = gearColorCss(FRAC_COLORS[1], 0.92);
+    const colorA = corCss(FRAC_COLORS[0], 0.92), colorB = corCss(FRAC_COLORS[1], 0.92);
 
     const titleLbl = makeTextSprite('Arraste: repita a 1ª fração e inverta a 2ª', { color: '#ffd93d', bg: 'rgba(10,28,58,0.92)', fontSize: 36, bold: true, scale: 0.48 });
     titleLbl.position.set(0, 4.6, 0.5);
@@ -2565,7 +3165,7 @@
       msg.style.background = 'rgba(255,217,61,0.12)'; msg.style.color = '#ffd93d'; msg.style.border = '1px dashed #ffd93d';
       updateShapeNameBanner(`${frTxt(barA)} ÷ ${frTxt(barB)} = ?`);
     }
-    document.getElementById('fracStatLines').innerHTML = `<div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[0], 1)};">Fração A</span><span class="num">${frTxt(barA)}</span></div><div class="stat-line"><span class="lab" style="color:${gearColorCss(FRAC_COLORS[1], 1)};">Fração B</span><span class="num">${frTxt(barB)}</span></div>`;
+    document.getElementById('fracStatLines').innerHTML = `<div class="stat-line"><span class="lab" style="color:${corCss(FRAC_COLORS[0], 1)};">Fração A</span><span class="num">${frTxt(barA)}</span></div><div class="stat-line"><span class="lab" style="color:${corCss(FRAC_COLORS[1], 1)};">Fração B</span><span class="num">${frTxt(barB)}</span></div>`;
   }
 
   function mostrarDivisaoPorZero() {
@@ -2589,7 +3189,7 @@
     const container = document.getElementById('fracBarsInputs');
     container.innerHTML = FRAC_LABELS.slice(0, n).map((lab, i) => `
       <div style="margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--line);">
-        <div class="row-label" style="font-weight:800; color:${gearColorCss(FRAC_COLORS[i], 1)};">Fração ${lab}</div>
+        <div class="row-label" style="font-weight:800; color:${corCss(FRAC_COLORS[i], 1)};">Fração ${lab}</div>
         <div style="display:flex; gap:8px; align-items:flex-end; margin-top:6px;">
           ${showSign && i > 0 ? `
           <div style="flex:0 0 44px;">
@@ -3157,10 +3757,10 @@
     planeGroup = new THREE.Group();
     vertexMeshes = [];
     retaRefs = null;
-    gearListGroup = null;
+    sapoRefs = null; pisoRefs = null;
     if (state.tab === 'mmcmdc') {
-      if (state.mmcmdc.mode === 'mmc') planeGroup.add(buildEngrenagensGroup());
-      else planeGroup.add(buildTorresGroup());
+      const m = state.mmcmdc.mode;
+      planeGroup.add(m === 'mmc' ? buildSaposGroup() : m === 'mdc' ? buildPisoGroup() : buildFatoresGroup());
     } else if (state.tab === 'fracoes') {
       planeGroup.add(buildFracoesGroup());
     } else if (state.tab === 'dinheiro') {
@@ -3305,7 +3905,6 @@
   }
   let dragMode = null;
   let panGrabValue = 0;
-  let dragGearIndex = null, dragGearLastAngle = 0;
   let dragDivWhich = null;
   const ponteiros = new Map(); // ponteiros ativos na reta (para a pinça com 2 dedos)
   let pinca = null;
@@ -3355,18 +3954,6 @@
     const hits = raycaster.intersectObjects(vertexMeshes, false);
     if (hits.length > 0 && hits[0].object.userData.isNumberMarker) {
       dragMode = 'numberMarker';
-    } else if (hits.length > 0 && hits[0].object.userData.isGearHandle) {
-      // Grabbing any gear and turning it — every other gear turns to match, like meshed gears.
-      const p = floorHit();
-      if (p) {
-        renderer.domElement.setPointerCapture(e.pointerId);
-        dragMode = 'gear';
-        dragGearIndex = hits[0].object.userData.gearIndex;
-        state.mmcmdc.mmc.animating = false; // grabbing a gear mid-animation hands control back
-        const centerX = gearGroups[dragGearIndex].position.x;
-        dragGearLastAngle = Math.atan2(p.z, p.x - centerX);
-        controls.enabled = false;
-      }
     } else if (hits.length > 0 && hits[0].object.userData.isDivFrac) {
       const qual = hits[0].object.userData.isDivFrac;
       if (qual === 'B' && state.fracoes.opFracs[1].num === 0) {
@@ -3436,44 +4023,6 @@
     } else if (dragMode === 'pan') {
       state.view.center = panGrabValue - (p.x / R.meia) * state.view.halfWidth;
       rebuildNoQuadro();
-    } else if (dragMode === 'gear') {
-      const mmc = state.mmcmdc.mmc;
-      const centerX = gearGroups[dragGearIndex].position.x;
-      const currentAngle = Math.atan2(p.z, p.x - centerX);
-      // Accumulating a small STEP each move lets a continuous circular drag rack up full turns.
-      let stepDelta = currentAngle - dragGearLastAngle;
-      while (stepDelta > Math.PI) stepDelta -= Math.PI * 2;
-      while (stepDelta < -Math.PI) stepDelta += Math.PI * 2;
-      dragGearLastAngle = currentAngle;
-      // The dragged gear follows the finger; every other gear turns the opposite way, scaled by
-      // the tooth ratio — the same rule real meshed gears follow.
-      const teethDragged = mmc.teeth[dragGearIndex];
-      const dentesAntes = Math.abs(mmc.angles[dragGearIndex]) / (Math.PI * 2) * teethDragged;
-      let anyListChanged = false;
-      mmc.teeth.forEach((teethCount, i) => {
-        const angleStep = i === dragGearIndex ? -stepDelta : stepDelta * (teethDragged / teethCount);
-        mmc.angles[i] += angleStep;
-        gearGroups[i].rotation.y = mmc.angles[i] + mmc.visualOffsets[i];
-        const newList = listaMultiplos(mmc.angles[i], teethCount);
-        const curList = mmc.lists[i];
-        if (curList.length !== newList.length || curList[curList.length - 1] !== newList[newList.length - 1]) {
-          mmc.lists[i] = newList;
-          anyListChanged = true;
-        }
-      });
-      if (anyListChanged) {
-        // Só o PRIMEIRO múltiplo comum (o MMC) marca como resolvido; depois disso continua resolvido
-        // (24, 36… também são comuns, mas o MMC é o menor) até reiniciar ou mudar os dentes.
-        const dentesDepois = Math.abs(mmc.angles[dragGearIndex]) / (Math.PI * 2) * teethDragged;
-        const m = alinhamentoManual(mmc.teeth, mmc.lists, dentesAntes, dentesDepois);
-        if (m !== null && !mmc.solved) {
-          mmc.solved = true;
-          mmc.lcmValue = m;
-          mmc.targetRevs = mmc.teeth.map(t => m / t);
-        }
-        refazerListas();
-      }
-      pedirRender();
     }
   });
 
@@ -3484,7 +4033,6 @@
       if (ponteiros.size < 2) { dragMode = null; pinca = null; }
       return;
     }
-    if (dragMode === 'gear' && state.tab === 'mmcmdc' && !vista.anim) controls.enabled = true;
     if (dragMode === 'divFrac') {
       controls.enabled = state.tab !== 'reta';
       const d = state.fracoes.divisao;
@@ -3579,6 +4127,7 @@
     textosDosBotoesPainel();
     medirTopo();
     aplicarProjecao();
+    if (state.tab === 'mmcmdc') rebuildNoQuadro(); // rótulos dos sapos mudam de tamanho no celular
   }
   if (telaEstreita.addEventListener) telaEstreita.addEventListener('change', aoMudarLargura);
   else if (telaEstreita.addListener) telaEstreita.addListener(aoMudarLargura);
@@ -3708,33 +4257,7 @@
     if (document.hidden) return;
     if (rebuildPendente) rebuild();
     if (vista.anim) passoAnimacaoVista(performance.now());
-    // The gear "girar até alinhar" animation just spins the persistent gear groups.
-    const mmc = state.mmcmdc.mmc;
-    if (state.tab === 'mmcmdc' && state.mmcmdc.mode === 'mmc' && mmc.animating && gearGroups.length === mmc.teeth.length) {
-      const now = performance.now();
-      const t = Math.min(1, (now - mmc.animStart) / mmc.animDuration);
-      const eased = 1 - Math.pow(1 - t, 3); // ease-out, so it settles into place
-      let anyListChanged = false;
-      mmc.teeth.forEach((teethCount, i) => {
-        mmc.angles[i] = eased * mmc.targetRevs[i] * Math.PI * 2;
-        gearGroups[i].rotation.y = mmc.angles[i] + mmc.visualOffsets[i];
-        const lap = Math.min(mmc.targetRevs[i], Math.floor(mmc.targetRevs[i] * eased + 1e-9));
-        const newList = [];
-        for (let k = Math.max(0, lap - 4); k <= lap; k++) newList.push(k * teethCount);
-        const curList = mmc.lists[i];
-        if (curList.length !== newList.length || curList[curList.length - 1] !== newList[newList.length - 1]) {
-          mmc.lists[i] = newList;
-          anyListChanged = true;
-        }
-      });
-      // Só a fileira de números é refeita, e no máximo ~14 vezes por segundo.
-      if ((anyListChanged && now - mmc.lastRefresh > 70) || t >= 1) {
-        mmc.lastRefresh = now;
-        if (t >= 1) { mmc.animating = false; mmc.solved = true; }
-        refazerListas();
-      }
-      pedirRender();
-    }
+    animacoesMmcMdc(performance.now()); // pulos dos sapos, lajotas caindo, cortes de Euclides
     if (controls.enabled) controls.update(); // com amortecimento, dispara 'change' enquanto se move
     if (precisaRender) {
       precisaRender = false;
@@ -3765,28 +4288,42 @@
     const p = IRRACIONAIS.find(i => i.label === label);
     return { kind: 'irracional', value: p.value, label: p.label, note: p.note, tol: 0.05 };
   }
-  function aulaEngrenagens(dentes) {
-    if (state.mmcmdc.mode !== 'mmc') clicar('.mmcmdc-mode-btn[data-mode="mmc"]');
-    state.mmcmdc.mmc.teeth = dentes.slice();
-    clicar(`.mmc-count-btn[data-count="${dentes.length}"]`); // zera, refaz os campos e a cena
+  // MMC e MDC (Fase 4c): cada preparar() deixa a cena no ponto de partida (sem animação no ar).
+  function aulaModo(m) {
+    terminarAnimacoesMmcMdc();
+    if (state.mmcmdc.mode !== m) clicar(`.mmcmdc-mode-btn[data-mode="${m}"]`);
   }
-  function aulaTrocarDentes(dentes) {
-    const st = state.mmcmdc.mmc;
-    st.teeth = dentes.slice();
-    zerarEngrenagens();
-    st.needsReframe = true;
-    renderTeethInputs();
+  function aulaSapos(pulos, jaNoEncontro) {
+    aulaModo('mmc');
+    const st = saposSt();
+    pulos.forEach((v, i) => { st.reserva[i] = v; });
+    st.aposta = null;
+    const ap = document.getElementById('sapoApostaInput');
+    ap.value = ''; marcarCampo(ap, document.getElementById('sapoApostaAviso'), '');
+    clicar(`.sapo-count-btn[data-count="${pulos.length}"]`); // pulos, caixas, sapos no 0 e a cena
+    if (jaNoEncontro) { saltarAteEncontro(); rebuild(); }
   }
-  function aulaTorres(valores, divisor) {
-    if (state.mmcmdc.mode !== 'mdc') clicar('.mmcmdc-mode-btn[data-mode="mdc"]');
-    const st = state.mmcmdc.mdc;
-    valores.forEach((v, i) => { st.values[i] = v; });
-    clicar(`.mdc-count-btn[data-count="${valores.length}"]`); // campos, divisores e cena; revelado = não
-    escolherDivisor(divisor);
+  function aulaPiso(a, b) {
+    aulaModo('mdc');
+    const ia = document.getElementById('pisoA'), ib = document.getElementById('pisoB'), ap = document.getElementById('pisoApostaInput');
+    ia.value = fmtInt(a); ib.value = fmtInt(b);
+    const st = pisoSt();
+    st.a = 0; // força refazer (mesmo que os lados sejam os mesmos)
+    st.aposta = null; ap.value = ''; marcarCampo(ap, document.getElementById('pisoApostaAviso'), '');
+    aplicarLadosPiso(); // lajota nenhuma, sem Euclides, sem revelar
   }
-  function aulaMostrarMdc(divisor) {
-    escolherDivisor(divisor);
-    state.mmcmdc.mdc.revealed = true;
+  function aulaFatores(a, b, passo) {
+    aulaModo('fatores');
+    document.getElementById('fatA').value = fmtInt(a); document.getElementById('fatB').value = fmtInt(b);
+    const st = fatSt();
+    st.a = 0;
+    aplicarFatores();
+    st.passo = passo;
+    rebuild();
+  }
+  function aulaFatoresEtapa(etapa) { // 'divididos' (antes de juntar), 'mdc'
+    const d = dadosFatores(), n = d.fa.length + d.fb.length;
+    fatSt().passo = etapa === 'divididos' ? n : n + 2;
     rebuild();
   }
   function aulaFracoesRefazer() { renderFracBarsInputs(); if (state.tab === 'fracoes') resetFracoesCamera(); rebuild(); }
@@ -3883,38 +4420,46 @@
         porque: '1,4 × 1,4 = 1,96 e 1,5 × 1,5 = 2,25: o número que vezes ele mesmo dá 2 está entre 1,4 e 1,5. E nunca cai numa marca: os decimais não terminam.' },
     ],
     'mmc-e-mdc': [
-      { id: 'mmc-4-6',
-        pergunta: 'As engrenagens têm <b>4</b> e <b>6</b> dentes. Depois de quantos dentes as marcas amarelas voltam a se encontrar no centro?',
-        alternativas: ['10', '12', '24', '2'],
+      { id: 'sapos-4-6',
+        pergunta: 'O sapo verde pula de <b>4 em 4</b> e o laranja, de <b>6 em 6</b>, os dois saindo do 0. Em que casa eles vão se encontrar pela primeira vez?',
+        alternativas: ['Na casa 10', 'Na casa 12', 'Na casa 24', 'Na casa 2'],
         correta: 1,
-        preparar() { aulaEngrenagens([4, 6]); },
-        fazer() { startGearAnimation(); return 'Girei as engrenagens até as marcas se alinharem.'; },
-        resposta: '12 dentes: MMC(4, 6) = 12.',
-        porque: 'A de 4 dentes passa por 4, 8, 12…; a de 6, por 6, 12, 18… O 12 é o primeiro número que aparece nas duas listas.' },
-      { id: 'mmc-4-5',
-        pergunta: 'Vou trocar a engrenagem de 6 dentes por uma de <b>5</b>. As marcas vão se alinhar antes ou depois do 12?',
-        alternativas: ['Antes: em 5 dentes', 'Antes: em 10 dentes', 'Depois: em 20 dentes', 'Igual: em 12 dentes'],
+        preparar() { aulaSapos([4, 6], false); },
+        fazer() { pularAteOFim(); return 'Os sapos pularam até se encontrar (quem está atrás pula primeiro).'; },
+        resposta: 'Na casa 12: MMC(4, 6) = 12.',
+        porque: 'As pegadas do verde ficam em 4, 8, 12…; as do laranja, em 6, 12… A 12 é a primeira casa com as duas cores. A 24 (4 × 6) também tem as duas, mas vem depois.' },
+      { id: 'sapos-mais-encontros',
+        pergunta: 'Os sapos de 4 em 4 e de 6 em 6 se encontraram na casa 12. Se continuarem pulando, em que casa será o <b>próximo</b> encontro?',
+        alternativas: ['Na casa 16', 'Na casa 18', 'Na casa 24', 'Na casa 48'],
         correta: 2,
-        preparar() { aulaEngrenagens([4, 6]); },
-        fazer() { aulaTrocarDentes([4, 5]); startGearAnimation(); return 'Troquei a 2ª engrenagem de 6 para 5 dentes e girei até alinhar.'; },
-        resposta: 'Depois: em 20 dentes. MMC(4, 5) = 20.',
-        porque: '4 e 5 só têm o 1 como divisor comum (são primos entre si), então o MMC é 4 × 5 = 20. Menos dentes não quer dizer alinhar antes.' },
-      { id: 'mdc-bodega',
-        pergunta: 'Na bodega há <b>24</b> rapaduras e <b>36</b> cocadas (as torres A e B). Os pacotes terão todos a mesma quantidade, sem sobrar doce. Qual é o maior pacote possível?',
-        alternativas: ['6 doces', '12 doces', '24 doces', '72 doces'],
+        preparar() { aulaSapos([4, 6], true); },
+        fazer() { maisEncontros(); return 'Os sapos continuaram pulando até o próximo encontro.'; },
+        resposta: 'Na casa 24 = 2 × 12.',
+        porque: 'Os múltiplos comuns de 4 e 6 são 12, 24, 36…: os múltiplos comuns são múltiplos do MMC. Por isso o próximo encontro é 12 + 12 = 24.' },
+      { id: 'piso-casa-de-farinha',
+        pergunta: 'O piso de uma casa de farinha em Coreaú mede <b>24 dm por 36 dm</b>. Ele vai ser coberto com lajotas quadradas iguais, sem cortar nenhuma. Qual é o <b>maior</b> lado possível da lajota?',
+        alternativas: ['6 dm', '8 dm', '12 dm', '24 dm'],
+        correta: 2,
+        preparar() { aulaPiso(24, 36); },
+        fazer() { maiorLajota(); return 'Coloquei a maior lajota que serve (o MDC).'; },
+        resposta: 'Lajota de 12 dm (1,2 m): MDC(24, 36) = 12. Cabem 2 × 3 = 6 lajotas.',
+        porque: '12 divide 24 e 36 sem sobra. A de 6 também serve, mas é menor; a de 8 não serve (36 ÷ 8 sobra 4), nem a de 24 (36 ÷ 24 sobra 12).' },
+      { id: 'piso-euclides',
+        pergunta: 'Num piso de <b>8 por 20</b>, vou cortar o maior quadrado possível, de novo e de novo, até não sobrar nada. Qual será o lado do <b>último</b> quadrado?',
+        alternativas: ['2', '4', '8', '12'],
         correta: 1,
-        preparar() { aulaTorres([24, 36], 2); },
-        fazer() { aulaMostrarMdc(12); return 'Testei blocos de 12 e mostrei o MDC.'; },
-        resposta: '12 doces por pacote: MDC(24, 36) = 12.',
-        porque: '24 = 2 × 12 e 36 = 3 × 12, sem sobra. Blocos de 6 também servem, mas não são os maiores; 24 não divide 36, e 72 é o MMC.' },
-      { id: 'mdc-primos',
-        pergunta: 'Torres de <b>8</b> e <b>15</b> cubos. Qual é o maior bloco que divide as duas torres sem sobrar cubo?',
-        alternativas: ['1', '3', '5', '8'],
-        correta: 0,
-        preparar() { aulaTorres([8, 15], 2); },
-        fazer() { aulaMostrarMdc(1); return 'Testei blocos de 1 e mostrei o MDC.'; },
-        resposta: '1: MDC(8, 15) = 1.',
-        porque: 'Os divisores de 8 são 1, 2, 4 e 8; os de 15 são 1, 3, 5 e 15. Só o 1 é comum: 8 e 15 são primos entre si.' },
+        preparar() { aulaPiso(8, 20); },
+        fazer() { cortarQuadrados(); return 'Cortei os quadrados um por um (algoritmo de Euclides).'; },
+        resposta: 'Lado 4: MDC(8, 20) = 4.',
+        porque: 'Cabem 2 quadrados de 8 e sobra uma faixa de 4 por 8 (20 = 2 × 8 + 4); nela cabem 2 quadrados de 4, sem sobra (8 = 2 × 4 + 0). Quando não sobra nada, o último quadrado é o MDC.' },
+      { id: 'fatores-meio',
+        pergunta: '24 = 2 · 2 · 2 · 3 e 36 = 2 · 2 · 3 · 3. Quais fatores vão para o <b>meio</b> dos círculos (os que estão nos dois)?',
+        alternativas: ['2 e 3', '2, 2 e 3', '2, 2, 2, 3 e 3', 'Nenhum: 24 e 36 são diferentes'],
+        correta: 1,
+        preparar() { aulaFatores(24, 36, 8); },
+        fazer() { aulaFatoresEtapa('mdc'); return 'Juntei no meio os fatores que estão nos dois e multipliquei os do meio.'; },
+        resposta: '2, 2 e 3: MDC = 2 · 2 · 3 = 12.',
+        porque: 'Contam as repetições: o 2 aparece duas vezes nos dois números e o 3, uma vez. Sobram um 2 só no 24 e um 3 só no 36; o produto de tudo, 2 · 2 · 2 · 3 · 3 = 72, é o MMC.' },
     ],
     'fracoes-equivalentes': [
       { id: 'frac-oitavos',
@@ -4050,7 +4595,8 @@
     });
   }
   // Para os testes em node (revisao/testes-numeros).
-  window.__numeros = { state, PERGUNTAS_AULA, R, valueToWorld, computeBalancaSteps };
+  window.__numeros = { state, PERGUNTAS_AULA, R, valueToWorld, computeBalancaSteps,
+    mmcmdc: { xDaCasa, topoDegrau, frenteDegrau, zDegrau, escalaPiso, dadosFatores, REGIOES_VENN, VENN_R, VENN_D, VENN_CY, sapoAnim: () => sapoAnim, pisoAnim: () => pisoAnim, TETO_CASAS, TETO_PULOS, TETO_LAJOTAS, TETO_QUADRADOS, TETO_VENN, TETO_BOLINHAS, TETO_FATORAR } };
 
   // ---------------- Início ----------------
   if (telaEstreita.matches) setStatsCollapsed(true);          // no celular os resultados começam fechados

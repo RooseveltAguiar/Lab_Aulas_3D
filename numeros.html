@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Laboratório de Números 3D</title><style>  :root {
+<title>Laboratório de Números 3D · Prof. Roosevelt Aguiar</title><style>  :root {
     --navy: #0f2a54;
     --navy-deep: #0a1c3a;
     --navy-mid: #163a72;
@@ -250,6 +250,7 @@
   .stat-line .num { font-family:'JetBrains Mono', monospace; font-weight: 700; }
   .stat-line .num.orange { color: var(--orange); }
   .stat-line .num.green { color: var(--green); }
+  .lista-multiplos { font-size: 13px; line-height: 1.55; margin: 0 0 8px; word-break: break-word; font-family: 'JetBrains Mono', monospace; }
   .formula-box {
     margin-top: 14px; background: rgba(255,255,255,0.05); border: 1px solid var(--line);
     border-radius: 10px; padding: 12px 14px; font-family:'JetBrains Mono', monospace; font-size: 12px;
@@ -422,7 +423,7 @@
     body.modo-aula #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + var(--aula-barra-h) + 70px); }
   }
 </style>
-<link rel="stylesheet" href="css/aula.css?v=2026-12-fase4b">
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase4c">
 </head><body>
 
 <div id="scene-container"></div>
@@ -527,51 +528,96 @@
 
   <div class="tabpanel hidden" data-tab="mmcmdc">
     <div class="group">
-      <div class="group-title"><span class="num">1</span> Modo</div>
-      <div style="display:flex; gap:8px;">
-        <button class="ctrl-btn mmcmdc-mode-btn active" data-mode="mmc" style="flex:1;">Engrenagens (MMC)</button>
-        <button class="ctrl-btn mmcmdc-mode-btn" data-mode="mdc" style="flex:1;">Torres (MDC)</button>
+      <div class="group-title"><span class="num">1</span> Cena</div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px;">
+        <button class="ctrl-btn mmcmdc-mode-btn active" data-mode="mmc" aria-pressed="true" style="flex:1 1 30%;">🐸 Sapos (MMC)</button>
+        <button class="ctrl-btn mmcmdc-mode-btn" data-mode="mdc" aria-pressed="false" style="flex:1 1 30%;">▦ Piso (MDC)</button>
+        <button class="ctrl-btn mmcmdc-mode-btn" data-mode="fatores" aria-pressed="false" style="flex:1 1 30%;">◎ Fatores primos</button>
       </div>
     </div>
 
     <div class="group" id="mmcParams">
-      <div class="group-title"><span class="num">2</span> Quantas engrenagens?</div>
+      <div class="group-title"><span class="num">2</span> Quantos sapos?</div>
       <div style="display:flex; gap:8px;">
-        <button class="ctrl-btn mmc-count-btn" data-count="2">2</button>
-        <button class="ctrl-btn mmc-count-btn" data-count="3">3</button>
-        <button class="ctrl-btn mmc-count-btn" data-count="4">4</button>
-        <button class="ctrl-btn mmc-count-btn" data-count="5">5</button>
+        <button class="ctrl-btn sapo-count-btn active" data-count="2" aria-pressed="true" style="flex:1;">2 sapos</button>
+        <button class="ctrl-btn sapo-count-btn" data-count="3" aria-pressed="false" style="flex:1;">3 sapos</button>
       </div>
-      <div class="group-title" style="margin-top:16px;"><span class="num">3</span> Dentes de cada engrenagem</div>
-      <div id="mmcTeethInputs"></div>
-      <button class="ctrl-btn" id="mmcGirarBtn" style="width:100%; margin-top:10px; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">▶ Girar até alinhar</button>
-      <button class="ctrl-btn" id="mmcReiniciarBtn" style="width:100%; margin-top:8px;">🔁 Reiniciar</button>
+      <div class="group-title" style="margin-top:16px;"><span class="num">3</span> De quanto em quanto cada um pula</div>
+      <div id="sapoInputs"></div>
+      <div class="aviso" id="sapoAviso" aria-live="polite"></div>
+      <div class="group-title" style="margin-top:16px;"><span class="num">4</span> Aposta da turma (opcional)</div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="sapoApostaInput" style="font-size:12px; font-weight:700; flex:1.3;">Em que casa vão se encontrar?</label>
+        <input type="text" id="sapoApostaInput" class="campo" inputmode="numeric" autocomplete="off" placeholder="ex.: 12" style="flex:1; padding:7px 8px;">
+        <button class="ctrl-btn" id="sapoApostarBtn" style="flex:1;">Apostar</button>
+      </div>
+      <div class="aviso" id="sapoApostaAviso" aria-live="polite"></div>
+      <div style="display:flex; gap:8px; margin-top:12px;">
+        <button class="ctrl-btn" id="sapoPularBtn" style="flex:1; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">🐸 Pular</button>
+        <button class="ctrl-btn" id="sapoFimBtn" style="flex:1; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">⏩ Pular até o fim</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="sapoMaisBtn" style="flex:1;">➕ Mais encontros</button>
+        <button class="ctrl-btn" id="sapoRecomecarBtn" style="flex:1;">🔁 Recomeçar</button>
+      </div>
+      <div id="sapoInfo" style="text-align:center; font-size:14px; font-weight:700; padding:10px 0 4px; color:var(--yellow);" aria-live="polite"></div>
     </div>
 
     <div class="group hidden" id="mdcParams">
-      <div class="group-title"><span class="num">2</span> Quantas torres?</div>
+      <div class="group-title"><span class="num">2</span> Tamanho do piso</div>
       <div style="display:flex; gap:8px;">
-        <button class="ctrl-btn mdc-count-btn" data-count="2">2</button>
-        <button class="ctrl-btn mdc-count-btn" data-count="3">3</button>
-        <button class="ctrl-btn mdc-count-btn" data-count="4">4</button>
+        <div class="row" style="flex:1;">
+          <label class="row-label" for="pisoA">Lado a (altura)</label>
+          <input type="text" id="pisoA" class="campo" inputmode="numeric" autocomplete="off" value="24" style="padding:8px 10px;">
+        </div>
+        <div class="row" style="flex:1;">
+          <label class="row-label" for="pisoB">Lado b (largura)</label>
+          <input type="text" id="pisoB" class="campo" inputmode="numeric" autocomplete="off" value="36" style="padding:8px 10px;">
+        </div>
       </div>
-      <div class="group-title" style="margin-top:16px;"><span class="num">3</span> Valor de cada torre</div>
-      <div id="mdcValueInputs"></div>
-      <button class="ctrl-btn" id="mdcConstruirBtn" style="width:100%; margin-top:10px;">🏗️ Construir Torres</button>
-
-      <div class="group-title" style="margin-top:16px;"><span class="num">4</span> Testar divisor N</div>
-      <div id="mdcDivisorTitulo" style="font-size:11.5px; color:var(--ink-soft); margin-bottom:6px;">Divisores do menor número (toque para testar):</div>
-      <div id="mdcDivisorBtns" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+      <div class="aviso" id="pisoAviso" aria-live="polite"></div>
+      <div class="group-title" style="margin-top:16px;"><span class="num">3</span> Aposta da turma: a maior lajota</div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="pisoApostaInput" style="font-size:12px; font-weight:700; flex:1.3;">Lado da maior lajota que serve:</label>
+        <input type="text" id="pisoApostaInput" class="campo" inputmode="numeric" autocomplete="off" placeholder="ex.: 6" style="flex:1; padding:7px 8px;">
+        <button class="ctrl-btn" id="pisoApostarBtn" style="flex:1;">Apostar</button>
+      </div>
+      <div class="aviso" id="pisoApostaAviso" aria-live="polite"></div>
+      <div class="group-title" style="margin-top:16px;"><span class="num">4</span> Lajota quadrada de lado n</div>
+      <div id="pisoLajotaTitulo" style="font-size:11.5px; color:var(--ink-soft); margin-bottom:6px;">Divisores do lado menor (toque para colocar):</div>
+      <div id="pisoLajotaBtns" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
       <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
-        <label for="mdcDivisorInput" style="font-size:12px; font-weight:700; flex:1;">Ou digite N:</label>
-        <input type="text" id="mdcDivisorInput" class="campo" inputmode="numeric" autocomplete="off" style="flex:1; padding:7px 8px;">
-        <button class="ctrl-btn" id="mdcDivisorTestarBtn" style="flex:1;">Testar</button>
+        <label for="pisoLajotaInput" style="font-size:12px; font-weight:700; flex:1;">Ou digite n:</label>
+        <input type="text" id="pisoLajotaInput" class="campo" inputmode="numeric" autocomplete="off" style="flex:1; padding:7px 8px;">
+        <button class="ctrl-btn" id="pisoLajotaBtn" style="flex:1;">Colocar</button>
       </div>
-      <div class="aviso" id="mdcDivisorAviso" aria-live="polite"></div>
-      <div id="mdcFitInfo" style="text-align:center; font-size:14px; font-weight:700; padding:10px 0 4px; color:var(--yellow);" aria-live="polite"></div>
-
-      <button class="ctrl-btn" id="mdcRevealBtn" style="width:100%; margin-top:10px; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">🔍 Revelar MDC</button>
+      <div class="aviso" id="pisoLajotaAviso" aria-live="polite"></div>
+      <div id="pisoInfo" style="text-align:center; font-size:14px; font-weight:700; padding:10px 0 4px; color:var(--yellow);" aria-live="polite"></div>
+      <button class="ctrl-btn" id="pisoMaiorBtn" style="width:100%; margin-top:10px; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">🏆 Maior lajota (MDC)</button>
+      <button class="ctrl-btn" id="pisoEuclidesBtn" style="width:100%; margin-top:8px;">✂ Cortar quadrados (Euclides)</button>
       <button class="ctrl-btn" id="mdcGuideBtn" style="width:100%; margin-top:14px;">📖 Guia de divisibilidade</button>
+    </div>
+
+    <div class="group hidden" id="fatParams">
+      <div class="group-title"><span class="num">2</span> Os dois números</div>
+      <div style="display:flex; gap:8px;">
+        <div class="row" style="flex:1;">
+          <label class="row-label" for="fatA" style="color:var(--blue);">Número A</label>
+          <input type="text" id="fatA" class="campo" inputmode="numeric" autocomplete="off" value="24" style="padding:8px 10px;">
+        </div>
+        <div class="row" style="flex:1;">
+          <label class="row-label" for="fatB" style="color:var(--yellow);">Número B</label>
+          <input type="text" id="fatB" class="campo" inputmode="numeric" autocomplete="off" value="36" style="padding:8px 10px;">
+        </div>
+      </div>
+      <div class="aviso" id="fatAviso" aria-live="polite"></div>
+      <div class="group-title" style="margin-top:16px;"><span class="num">3</span> Passo a passo</div>
+      <button class="ctrl-btn" id="fatProximoBtn" style="width:100%; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">▶ Próximo</button>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="fatTudoBtn" style="flex:1;">⏭ Mostrar tudo</button>
+        <button class="ctrl-btn" id="fatRecomecarBtn" style="flex:1;">🔁 Recomeçar</button>
+      </div>
+      <div id="fatPassoInfo" style="text-align:center; font-size:14px; font-weight:700; padding:10px 0 4px; color:var(--yellow);" aria-live="polite"></div>
     </div>
 
     <div class="group praticar" data-praticar="mmcmdc"></div>
@@ -715,25 +761,25 @@
 
   <div class="statspanel hidden" data-tab="mmcmdc">
     <div id="mmcStats">
-      <h2><span class="ico">◆</span> Engrenagens — MMC</h2>
-      <div id="mmcStatTeethLines"></div>
-      <div class="stat-line"><span class="lab">MMC de todas</span><span class="num green" id="mmcStatLcm">—</span></div>
-      <div class="formula-box" id="mmcFormulaBox">
-        Cada engrenagem gira até os dentes marcados apontarem todos para o centro ao mesmo tempo de novo. Toque em "Girar até alinhar" para ver acontecer.
-      </div>
+      <h2><span class="ico">◆</span> Sapos na reta — MMC</h2>
+      <div id="sapoStatLinhas"></div>
+      <div class="stat-line"><span class="lab">Primeiro encontro (MMC)</span><span class="num green" id="sapoStatMmc">—</span></div>
+      <div class="formula-box" id="sapoFormulaBox"></div>
     </div>
     <div id="mdcStats" class="hidden">
-      <h2><span class="ico">◆</span> Torres — MDC</h2>
-      <div id="mdcStatTowerLines"></div>
-      <div class="stat-line"><span class="lab">Divisor testado (N)</span><span class="num orange" id="mdcStatDivisor">—</span></div>
-      <div id="mdcRevealMsg" class="hidden" style="margin:10px 0; padding:12px 14px; border-radius:10px; font-weight:700; font-size:14px; background:rgba(62,207,142,0.18); border:1px solid #3ecf8e; color:#3ecf8e;"></div>
-      <div class="formula-box" id="mdcFormulaBox">
-        Escolha um divisor N e veja cada torre se dividir em blocos de N cubos. Se sobrar cubo destacado no topo de alguma torre, N não é divisor daquele número. O MAIOR N que não deixa sobra em NENHUMA torre é o MDC.
-      </div>
+      <h2><span class="ico">◆</span> Piso com lajotas — MDC</h2>
+      <div id="pisoStatLinhas"></div>
+      <div id="pisoRevealMsg" class="hidden" style="margin:10px 0; padding:12px 14px; border-radius:10px; font-weight:700; font-size:14px; background:rgba(62,207,142,0.18); border:1px solid #3ecf8e; color:#3ecf8e;"></div>
+      <div class="formula-box" id="pisoFormulaBox"></div>
       <div id="mdcGuidePanel" class="hidden" style="margin-top:14px;">
         <h2 style="font-size:15px;"><span class="ico">◆</span> Guia rápido de divisibilidade</h2>
         <div id="mdcGuideContent" style="font-size:13px; line-height:1.65; color:var(--ink-soft);"></div>
       </div>
+    </div>
+    <div id="fatStats" class="hidden">
+      <h2><span class="ico">◆</span> Fatores primos — MDC e MMC</h2>
+      <div id="fatStatLinhas"></div>
+      <div class="formula-box" id="fatFormulaBox"></div>
     </div>
   </div>
 
@@ -769,7 +815,7 @@
 
 <script src="vendor/three.r128.min.js?v=2026-12-fase1"></script>
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
-<script src="js/comum.js?v=2026-12-fase4b"></script>
-<script src="js/aula.js?v=2026-12-fase4b"></script>
-<script src="js/numeros.js?v=2026-12-fase4b"></script>
+<script src="js/comum.js?v=2026-12-fase4c"></script>
+<script src="js/aula.js?v=2026-12-fase4c"></script>
+<script src="js/numeros.js?v=2026-12-fase4c"></script>
 </body></html>

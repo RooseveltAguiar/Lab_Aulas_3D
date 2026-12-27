@@ -1219,6 +1219,55 @@
     }
   }
 
+  // ---- 26/12: triângulo impossível → o último triângulo VÁLIDO fica desenhado, esmaecido ----
+  // Antes, um lado impossível (ex.: 30, 40 e 80) apagava a figura. Agora a figura anterior continua no
+  // lugar, cinza e quase transparente, SEM letras, medidas nem ângulos (nada que pareça valer para os
+  // números novos) e SEM alvos de arrasto (não se arrasta uma figura que não existe); no meio dela, o
+  // aviso "Não existe triângulo com …" (o aviso do painel some no modo aula e no celular recolhido).
+  // A câmera não se mexe. Voltar a um valor válido desenha tudo de novo. Guardado por figura:
+  // Triângulos, Área (triângulo), Lei dos Senos e Lei dos Cossenos.
+  const ultimoTriValido = {};          // chave → { pts (medidas reais), k (escala do desenho) }
+  let figuraEsmaecida = false;          // a cena mostra um triângulo esmaecido (a figura atual não existe)
+  const ESMAECIDO = { preenche: 0.07, linha: 0.32 }; // opacidades (a figura normal: 0,16 / 0,42 e lados opacos)
+  const ESMAECIDO_FILL_MAT = sharedStdMat(0x8a94a6, { transparent: true, opacity: ESMAECIDO.preenche, side: THREE.DoubleSide, depthWrite: false, roughness: 0.9, metalness: 0 });
+  const ESMAECIDO_LINHA_MAT = sharedStdMat(0x9aa3b2, { transparent: true, opacity: ESMAECIDO.linha, depthWrite: false, roughness: 0.9, metalness: 0 });
+  function guardarTriValido(chave, pts) {
+    ultimoTriValido[chave] = { pts: pts.map(p => ({ x: p.x, z: p.z })), k: escalaAtual };
+  }
+  function triEsmaecido(chave, aviso) {
+    vertexMeshes = []; figureBodyMeshes = []; // nada para arrastar
+    const group = new THREE.Group();
+    const u = ultimoTriValido[chave];
+    if (!u) return group; // nunca houve triângulo válido aqui: só o aviso do painel
+    figuraEsmaecida = true;
+    group.userData.esmaecida = true;
+    escalaAtual = u.k; escalaNota = '';
+    const pts = u.pts.map(p => ({ x: p.x * u.k, z: p.z * u.k }));
+    const marca = (o) => { o.userData.esmaecida = true; o.castShadow = false; o.receiveShadow = false; group.add(o); return o; };
+    const shape2d = new THREE.Shape();
+    pts.forEach((p, i) => { if (i === 0) shape2d.moveTo(p.x, p.z); else shape2d.lineTo(p.x, p.z); });
+    shape2d.closePath();
+    const fillGeo = new THREE.ShapeGeometry(shape2d);
+    fillGeo.rotateX(Math.PI / 2);
+    const fill = marca(new THREE.Mesh(fillGeo, ESMAECIDO_FILL_MAT));
+    fill.position.y = -0.01;
+    pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      const rod = marca(makeEdgeCylinder({ x: p.x, y: 0, z: p.z }, { x: q.x, y: 0, z: q.z }, 0.03, 0x9aa3b2));
+      rod.material = ESMAECIDO_LINHA_MAT;
+      marca(sphereMesh(0.06, ESMAECIDO_LINHA_MAT)).position.set(p.x, 0, p.z);
+    });
+    // o aviso no meio da figura cinza (texto do valor NOVO; não é medida da figura antiga)
+    const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cz = pts.reduce((a, p) => a + p.z, 0) / pts.length;
+    if (aviso) {
+      const s1 = marca(makeTextSprite(aviso, { color: '#fff', bg: 'rgba(200,55,45,0.92)', fontSize: 40, scale: 0.62 }));
+      s1.position.set(cx, 0.3, cz - 0.16);
+      const s2 = marca(makeTextSprite('em cinza: o último triângulo possível', { color: '#d5dbe5', bg: 'rgba(10,28,58,0.78)', fontSize: 30, bold: false, scale: 0.5 }));
+      s2.position.set(cx, 0.3, cz + 0.2);
+    }
+    return group;
+  }
+
   // ================= MODE: POLÍGONOS =================
   function setBanner(id, text) {
     const el = document.getElementById(id);
@@ -1329,13 +1378,14 @@
         setTriInvalid(`✗ Não existe triângulo com ${fe(ab)}, ${fe(bc)} e ${fe(ca)}: ${built.reason}`);
         TRI_IDS.forEach((id, i) => erroFigura(id, i === built.lado ? 'Não existe triângulo: ' + built.reason : ''));
         lastPts = [];
-        return new THREE.Group(); // empty scene
+        return triEsmaecido('triangulos', `Não existe triângulo com ${fe(ab)}, ${fe(bc)} e ${fe(ca)}`); // o último válido, esmaecido
       }
       pts = built.pts;
       escalaPara('triangulos', extensao(pts), LIM_ESCALA.triangulos, false);
       TRI_IDS.forEach(id => erroFigura(id, ''));
     }
     lastPts = pts;
+    guardarTriValido('triangulos', pts);
 
     banner.className = 'banner ok';
     banner.textContent = '✓ Triângulo existe (satisfaz a desigualdade triangular)';
@@ -1559,8 +1609,7 @@
       heightRow.classList.add('hidden');
       updateShapeNameBanner(null);
       lastPts = [];
-      vertexMeshes = []; figureBodyMeshes = [];
-      return new THREE.Group();
+      return triEsmaecido('area', `Não existe triângulo com ${fe(a.tri.ab)}, ${fe(a.tri.bc)} e ${fe(a.tri.ca)}`); // o último válido, esmaecido
     }
     banner.classList.add('hidden');
 
@@ -1568,6 +1617,7 @@
     if (dragged) pts = overridePts.area;
     lastPts = pts;
     escalaPara('area', extensao(pts), LIM_ESCALA.area, dragged || arrastando());
+    if (a.shapeType === 'triangulo') guardarTriValido('area', pts);
 
     const angInfo = polygonAngles(pts);
     const PRA = muitosLados ? poligonoRegular(nPoli, a.poligono.raio) : null;
@@ -2526,12 +2576,12 @@
       setTrigStats('Lei dos Senos', 'Lado a', f2(a), 'Lado b', f2(b), 'Lado c', f2(c), '—', '—',
         `✗ Não existe triângulo com a = ${fe(a)}, b = ${fe(b)} e c = ${fe(c)}: ${built.reason}`);
       updateShapeNameBanner(null);
-      vertexMeshes = []; figureBodyMeshes = [];
-      return new THREE.Group();
+      return triEsmaecido('senos', `Não existe triângulo com a = ${fe(a)}, b = ${fe(b)} e c = ${fe(c)}`);
     }
     const pts = built.pts;
     lastPts = pts;
     const k = escalaPara('trigTri', extensao(pts), LIM_ESCALA.trigTri, false);
+    guardarTriValido('senos', pts);
     const [A, B, C] = pts;
 
     const angA = angleBetweenDeg(C, A, B);
@@ -2588,12 +2638,12 @@
       setTrigStats('Lei dos Cossenos', 'Lado a', f2(a), 'Lado b', f2(b), 'Lado c', f2(c), '—', '—',
         `✗ Não existe triângulo com a = ${fe(a)}, b = ${fe(b)} e c = ${fe(c)}: ${built.reason}`);
       updateShapeNameBanner(null);
-      vertexMeshes = []; figureBodyMeshes = [];
-      return new THREE.Group();
+      return triEsmaecido('cossenos', `Não existe triângulo com a = ${fe(a)}, b = ${fe(b)} e c = ${fe(c)}`);
     }
     const pts = built.pts;
     lastPts = pts;
     escalaPara('trigTri', extensao(pts), LIM_ESCALA.trigTri, false);
+    guardarTriValido('cossenos', pts);
     const [A, B, C] = pts;
 
     const angA = angleBetweenDeg(C, A, B);
@@ -2810,6 +2860,7 @@
     floatGroup.remove(shapeGroup);
     disposeTree(shapeGroup);
     semEscala(); // cada aba põe a escala da própria figura (escalaPara)
+    figuraEsmaecida = false; // triEsmaecido() liga de novo se a figura atual não existir
 
     if (state.mode === 'poligonos') shapeGroup = rebuildPoligonos();
     else if (state.mode === 'triangulos') shapeGroup = rebuildTriangulos();
@@ -2835,6 +2886,7 @@
     const vazio = view2D ? 'arraste o vazio: move a vista · pinça ou roda do mouse: zoom'
       : 'arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom';
     const mover = (o) => (figureLocked() ? '' : 'arraste ' + o + ': move no espaço · ');
+    if (figuraEsmaecida) return 'Em cinza, o último triângulo possível · ajuste os lados no painel até formar um triângulo (a soma de dois lados deve ser maior que o terceiro)';
     if (m === 'volume') return 'Toque ou clique num sólido para selecioná-lo · arraste um vértice: deforma o sólido · arraste o sólido: move no espaço · ' + vazio;
     if (m === 'pitagoras' || m === 'relacoes') return 'Arraste o vértice B ou C: muda os catetos · ' + mover('a figura') + vazio;
     if (m === 'trigonometria') {
@@ -3057,6 +3109,7 @@
   // Mudanças pequenas não mexem na vista; durante o arrasto de um vértice a vista fica parada.
   function maybeRefit2D() {
     if (dragMode || camAnim || camera !== orthoCam) return;
+    if (figuraEsmaecida && figureKey() === fit2DKey) return; // figura cinza: a vista fica parada onde estava
     if (figureKey() !== fit2DKey || !contentFitsView()) { fit2D(); return; }
     if (view2DTouched) return;
     const f = fit2DParams(), cur = orthoCam.top / orthoCam.zoom;
@@ -3210,7 +3263,7 @@
       if (triFitActive) { triFitActive = false; triFitKey = ''; fitCameraDistance(); controls.update(); }
       // Fase 4b: a figura nova saiu da tela (número grande digitado)? a câmera recua até caber
       // (só se o professor não mexeu na câmera: aproximar de propósito e depois mudar um valor não desfaz o zoom)
-      else if (!dragMode && !view3DTouched && afastarSeNaoCabe(perspCam.position.distanceTo(controls.target))) controls.update();
+      else if (!dragMode && !view3DTouched && !figuraEsmaecida && afastarSeNaoCabe(perspCam.position.distanceTo(controls.target))) controls.update();
       return;
     }
     if (!triFitWanted()) return; // arrastando vértices ou sem triângulo: câmera parada

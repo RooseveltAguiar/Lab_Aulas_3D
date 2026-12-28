@@ -378,6 +378,20 @@
   .discrepante b { color: var(--yellow); }
   .discrepante .ctrl-btn { margin-top: 8px; width: 100%; }
   .discrepante .resposta { margin-top: 8px; color: #b9f3d6; }
+  .discrepante .linha { margin-top: 6px; }
+
+  /* ---------- Dados e Chance · Tabela ↔ Gráfico (Fase 5b) ---------- */
+  .tg-cab input.campo { font-weight: 800; color: var(--yellow); font-size: 14px; }
+  .tg-cab .tg-cab-vazio { flex: 0 0 28px; }
+  .tg-tipos .ctrl-btn { flex: 1 1 30%; padding: 9px 8px; }
+  .tg-escolhas { display: flex; gap: 8px; }
+  .tg-escolhas .ctrl-btn { flex: 1; font-size: 18px; font-family: 'Fraunces', serif; padding: 8px 0; }
+  table.tg-tab { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--cream); }
+  table.tg-tab th, table.tg-tab td { border-bottom: 1px solid var(--line); padding: 4px 5px; text-align: right; }
+  table.tg-tab th:first-child, table.tg-tab td:first-child { text-align: left; }
+  table.tg-tab th { color: var(--yellow); font-weight: 800; }
+  table.tg-tab tfoot td { font-weight: 800; border-bottom: none; }
+  #tgStatTipo, #tgStatTotal, #tgStatEscala { text-align: right; max-width: 64%; font-size: 12px; }
 </style>
 <link rel="stylesheet" href="css/aula.css?v=2026-12-fase5a">
 </head><body>
@@ -415,6 +429,7 @@
   </div>
   <div class="tabbar">
     <button class="tab-btn active" data-tab="mmm" aria-pressed="true">Média, moda e mediana</button>
+    <button class="tab-btn" data-tab="tg" aria-pressed="false">Tabela ↔ Gráfico</button>
   </div>
   <div class="hint" id="hintText"><span class="dot"></span> Edite os valores no painel e toque em Nivelar, Ordenar ou Moda</div>
 </div>
@@ -510,6 +525,132 @@
 
     <div class="group praticar" data-praticar="mmm"></div>
   </div>
+
+  <div class="tabpanel hidden" data-tab="tg">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Dados</div>
+      <div class="row">
+        <label class="row-label" for="tgExemplo">Exemplo pronto</label>
+        <select id="tgExemplo" class="campo">
+          <option value="">— escolha um exemplo —</option>
+          <option value="frutas">Fruta preferida da turma (colunas)</option>
+          <option value="chuva">Chuva por mês num sítio de Coreaú (linhas)</option>
+          <option value="transporte">Como os alunos chegam à escola (barras)</option>
+          <option value="passeio">Votos para o passeio (setores)</option>
+          <option value="leite">Leite tirado num dia (pictograma, meio ícone)</option>
+          <option value="turmas">Meninos e meninas por ano (duas colunas)</option>
+          <option value="temperatura">Temperatura máxima e mínima (duas linhas)</option>
+          <option value="agua">Vendas parecidas (para testar o eixo cortado)</option>
+          <option value="saldo">Saldo de gols (valores negativos)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="row-label" for="tgTitulo">Título</label>
+        <input type="text" id="tgTitulo" class="campo" autocomplete="off" maxlength="60" placeholder="ex.: Fruta preferida da turma">
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">2</span> Tabela (toque para mudar)</div>
+      <div class="mmm-linha tg-cab">
+        <input type="text" id="tgCabC" class="campo" autocomplete="off" maxlength="20" aria-label="Nome da coluna das categorias" placeholder="Categoria">
+        <input type="text" id="tgCabS1" class="campo" autocomplete="off" maxlength="20" aria-label="Nome da coluna dos valores" placeholder="Valor">
+        <input type="text" id="tgCabS2" class="campo hidden" autocomplete="off" maxlength="20" aria-label="Nome da segunda coluna de valores" placeholder="2ª coluna">
+        <span class="tg-cab-vazio" aria-hidden="true"></span>
+      </div>
+      <div id="tgTabela"></div>
+      <div class="aviso" id="tgTabelaAviso" aria-live="polite"></div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="tgLinhaBtn" style="flex:1;">+ linha</button>
+        <button class="ctrl-btn" id="tgSortearBtn" style="flex:1;">🎲 Sortear</button>
+      </div>
+      <button class="ctrl-btn" id="tgDuasBtn" style="width:100%; margin-top:8px;" aria-pressed="false">+ 2ª coluna de valores (comparar dois grupos)</button>
+      <div class="row" style="margin-top:12px;">
+        <label class="row-label" for="tgListaInput">Digitar a tabela toda (nome: valor; …)</label>
+        <textarea id="tgListaInput" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: Caju: 9; Manga: 12; Goiaba: 6"></textarea>
+      </div>
+      <button class="ctrl-btn" id="tgListaBtn" style="width:100%; margin-top:8px;">Usar esta tabela</button>
+      <div class="aviso" id="tgListaAviso" aria-live="polite"></div>
+      <div class="mmm-dica">Valores com vírgula (2,5), negativos (−3) e com “%” (25%) valem. Setores e pictograma só aceitam valores de 0 para cima.</div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">3</span> Tipo de gráfico</div>
+      <div class="mmm-acoes tg-tipos" role="group" aria-label="Tipo de gráfico">
+        <button class="ctrl-btn tg-tipo-btn active" data-tipo="colunas" aria-pressed="true">▮ Colunas</button>
+        <button class="ctrl-btn tg-tipo-btn" data-tipo="barras" aria-pressed="false">▬ Barras</button>
+        <button class="ctrl-btn tg-tipo-btn" data-tipo="linhas" aria-pressed="false">📈 Linhas</button>
+        <button class="ctrl-btn tg-tipo-btn" data-tipo="setores" aria-pressed="false">◔ Setores</button>
+        <button class="ctrl-btn tg-tipo-btn" data-tipo="pictograma" aria-pressed="false">🙂 Pictograma</button>
+      </div>
+      <div class="mmm-dica" id="tgTipoDica"></div>
+      <div class="aviso" id="tgTipoAviso" aria-live="polite"></div>
+      <div class="mmm-acoes" style="margin-top:8px;">
+        <button class="ctrl-btn" id="tgValoresBtn" aria-pressed="true">🔢 Números no gráfico</button>
+        <button class="ctrl-btn" id="tgTabelaTelaBtn" aria-pressed="true">▦ Tabela na tela</button>
+      </div>
+      <div id="tgPictoGrupo" class="hidden" style="margin-top:12px;">
+        <div style="display:flex; gap:8px; align-items:center;">
+          <label for="tgIcone" style="font-size:12px; font-weight:700; flex:1;">Ícone:</label>
+          <select id="tgIcone" class="campo" style="flex:1.4;">
+            <option value="🙂">🙂 pessoa</option>
+            <option value="🥭">🥭 fruta</option>
+            <option value="🥛">🥛 leite</option>
+            <option value="💧">💧 gota</option>
+            <option value="⚽">⚽ bola</option>
+            <option value="📚">📚 livro</option>
+            <option value="☀️">☀️ sol</option>
+            <option value="●">● bolinha</option>
+          </select>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+          <label for="tgValeInput" style="font-size:12px; font-weight:700; flex:1;">Cada ícone vale:</label>
+          <input type="text" id="tgValeInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="automático" style="flex:1.4; padding:7px 8px;">
+        </div>
+        <div class="aviso" id="tgValeAviso" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div class="group" id="tgEscalaGrupo">
+      <div class="group-title"><span class="num">4</span> Escala do eixo</div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="tgPassoInput" style="font-size:12px; font-weight:700; flex:1.3;">Passo (de quanto em quanto):</label>
+        <input type="text" id="tgPassoInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="automático" style="flex:1; padding:7px 8px;">
+        <button class="ctrl-btn" id="tgPassoAutoBtn" style="flex:0.8;" aria-label="Passo automático">Auto</button>
+      </div>
+      <div class="aviso" id="tgPassoAviso" aria-live="polite"></div>
+      <div class="mmm-acoes" style="margin-top:8px;">
+        <button class="ctrl-btn" id="tgMeioBtn" aria-pressed="false">┄ Linha no meio</button>
+        <button class="ctrl-btn" id="tgCortadoBtn" aria-pressed="false">✂ Eixo cortado</button>
+      </div>
+      <div class="aviso" id="tgEscalaAviso" aria-live="polite"></div>
+      <div class="mmm-dica">O eixo começa no 0. “Eixo cortado” mostra por que isso importa: começar perto do menor valor engana a comparação.</div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">5</span> Qual gráfico é este?</div>
+      <div class="mmm-acoes">
+        <button class="ctrl-btn btn-verde" id="tgDesafioGraficosBtn">🧩 1 tabela, 4 gráficos</button>
+        <button class="ctrl-btn btn-verde" id="tgDesafioTabelasBtn">🧩 1 gráfico, 4 tabelas</button>
+      </div>
+      <div class="aviso" id="tgDesafioAviso" aria-live="polite"></div>
+      <div id="tgDesafioJogo" class="hidden" style="margin-top:10px;">
+        <div class="tg-escolhas" role="group" aria-label="Escolha da turma">
+          <button class="ctrl-btn tg-escolha" data-i="0" aria-pressed="false" aria-label="A turma escolhe A">A</button>
+          <button class="ctrl-btn tg-escolha" data-i="1" aria-pressed="false" aria-label="A turma escolhe B">B</button>
+          <button class="ctrl-btn tg-escolha" data-i="2" aria-pressed="false" aria-label="A turma escolhe C">C</button>
+          <button class="ctrl-btn tg-escolha" data-i="3" aria-pressed="false" aria-label="A turma escolhe D">D</button>
+        </div>
+        <div class="mmm-acoes" style="margin-top:8px;">
+          <button class="ctrl-btn btn-verde" id="tgRevelarBtn">✔ Revelar</button>
+          <button class="ctrl-btn" id="tgOutroBtn">🎲 Outro desafio</button>
+        </div>
+        <button class="ctrl-btn" id="tgSairDesafioBtn" style="width:100%; margin-top:8px;">✕ Voltar ao gráfico</button>
+      </div>
+    </div>
+
+    <div class="group praticar" data-praticar="tg"></div>
+  </div>
 </div>
 
 <div id="stats">
@@ -522,6 +663,15 @@
     <div class="formula-box" id="mmmFormulaBox"></div>
     <div class="discrepante hidden" id="mmmDiscrepante" aria-live="polite"></div>
   </div>
+  <div class="statspanel hidden" data-tab="tg">
+    <h2><span class="ico">◆</span> Tabela ↔ Gráfico</h2>
+    <div class="stat-line"><span class="lab">Gráfico</span><span class="num" id="tgStatTipo">—</span></div>
+    <div class="stat-line"><span class="lab">Total</span><span class="num yellow" id="tgStatTotal">—</span></div>
+    <div class="stat-line"><span class="lab">Escala</span><span class="num green" id="tgStatEscala">—</span></div>
+    <div class="formula-box" id="tgTabelaBox"></div>
+    <div class="formula-box" id="tgComoLer"></div>
+    <div class="discrepante hidden" id="tgDesafioBox" aria-live="polite"></div>
+  </div>
 </div>
 
 <div id="shapeNameBanner"></div>
@@ -530,5 +680,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase5a"></script>
 <script src="js/comum.js?v=2026-12-fase5a"></script>
 <script src="js/aula.js?v=2026-12-fase5a"></script>
-<script src="js/dados.js?v=2026-12-fase5a"></script>
+<script src="js/dados.js?v=2026-12-fase5b"></script>
 </body></html>

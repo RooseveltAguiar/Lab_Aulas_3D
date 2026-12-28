@@ -1027,7 +1027,7 @@
   anos: [6, 7, 8, 9],
   eixo: 'Probabilidade e estatística',
   descritores: ['9P2'],
-  lab: null,
+  lab: { pagina: 'dados.html', aba: 'Tabela ↔ Gráfico' },
   objetivo: 'Associar informações apresentadas em listas e tabelas aos gráficos que as representam (colunas, barras, linhas, setores e pictogramas) e vice-versa, lendo escalas, legendas e proporções.',
   questoes: [
     {

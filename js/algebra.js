@@ -3000,37 +3000,78 @@
     const el = document.getElementById('shapeNameBanner');
     if (!text) { el.classList.add('hidden-banner'); return; }
     el.classList.remove('hidden-banner');
+    if (el.textContent === text) return;
     el.textContent = text;
+    manterLetreiroNaTela(false); // arrastado e com texto maior: continua inteiro na tela
+  }
+
+  // ---- Letreiro arrastável (27/12: sempre inteiro dentro da tela) ----
+  // Arrastado, ele fica onde o professor pôs (estilo inline, transform 'none'); solto, o CSS o
+  // centraliza no topo. Um toque sem arrastar não o "prende" no lugar. Se a largura da janela muda
+  // (girar o celular, redimensionar), ele volta ao lugar de sempre; se só a altura muda ou o texto
+  // cresce, ele é empurrado para dentro da tela.
+  function letreiroArrastado(el) { return !!(el && el.style && el.style.transform === 'none'); }
+  function soltarLetreiro(el) { ['left', 'top', 'right', 'margin', 'transform', 'width'].forEach(k => { el.style[k] = ''; }); }
+  function manterLetreiroNaTela(voltarAoLugar) {
+    const el = document.getElementById('shapeNameBanner');
+    if (!letreiroArrastado(el)) return;
+    if (voltarAoLugar) { soltarLetreiro(el); return; }
+    const W = window.innerWidth, H = window.innerHeight, r = el.getBoundingClientRect();
+    if (r.width > W - 8 || r.height > H - 8) { soltarLetreiro(el); return; }
+    const x = Math.max(4, Math.min(r.left, W - r.width - 4)), y = Math.max(4, Math.min(r.top, H - r.height - 4));
+    if (Math.abs(x - r.left) > 0.5) el.style.left = x + 'px';
+    if (Math.abs(y - r.top) > 0.5) el.style.top = y + 'px';
   }
 
   // The equation banner can be dragged anywhere on screen, so it never has to sit on top of the
   // parabola/vertex it's describing.
   (function makeBannerDraggable() {
     const banner = document.getElementById('shapeNameBanner');
-    let dragging = false;
-    let offset = { x: 0, y: 0 };
+    let dragging = false, moved = false;
+    let offset = { x: 0, y: 0 }, start = { x: 0, y: 0 };
     banner.addEventListener('pointerdown', (e) => {
-      dragging = true;
+      dragging = true; moved = false;
       const rect = banner.getBoundingClientRect();
       offset.x = e.clientX - rect.left;
       offset.y = e.clientY - rect.top;
-      banner.style.left = rect.left + 'px';
-      banner.style.top = rect.top + 'px';
-      banner.style.transform = 'none';
+      start.x = e.clientX; start.y = e.clientY;
       banner.setPointerCapture(e.pointerId);
       e.preventDefault();
       e.stopPropagation();
     });
     banner.addEventListener('pointermove', (e) => {
       if (!dragging) return;
+      if (!moved) {
+        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) return; // toque: não prende
+        moved = true;
+        const rect = banner.getBoundingClientRect();
+        banner.style.left = rect.left + 'px';
+        banner.style.top = rect.top + 'px';
+        // preso pela esquerda; "right" só limita a largura (não passa da borda direita) e margin 0 tira
+        // a centralização do celular
+        banner.style.right = '4px'; banner.style.margin = '0';
+        banner.style.transform = 'none';
+        banner.style.width = rect.width + 'px'; // durante o arraste a caixa não muda de largura
+      }
       const maxLeft = window.innerWidth - banner.offsetWidth - 4;
       const maxTop = window.innerHeight - banner.offsetHeight - 4;
       banner.style.left = Math.max(4, Math.min(e.clientX - offset.x, maxLeft)) + 'px';
       banner.style.top = Math.max(4, Math.min(e.clientY - offset.y, maxTop)) + 'px';
     });
-    function endDrag(e) { dragging = false; try { banner.releasePointerCapture(e.pointerId); } catch (err) {} }
+    function endDrag(e) {
+      dragging = false;
+      if (moved) banner.style.width = 'fit-content'; // solto: a largura volta a seguir o texto (até a borda)
+      try { banner.releasePointerCapture(e.pointerId); } catch (err) {}
+      if (moved) manterLetreiroNaTela(false);
+    }
     banner.addEventListener('pointerup', endDrag);
     banner.addEventListener('pointercancel', endDrag);
+    let larguraJanela = window.innerWidth;
+    window.addEventListener('resize', () => {
+      const mudouLargura = window.innerWidth !== larguraJanela;
+      larguraJanela = window.innerWidth;
+      manterLetreiroNaTela(mudouLargura);
+    });
   })();
 
   // ---------------- Line instance list (mirrors the geometry lab's solid list) ----------------

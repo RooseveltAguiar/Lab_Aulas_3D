@@ -1,5 +1,6 @@
 (function () {
-  // Laboratório de Dados e Chance (Fase 5a): por enquanto, uma aba — Média, moda e mediana (9P1).
+  // Laboratório de Dados e Chance: aba Média, moda e mediana (9P1, Fase 5a) e aba Tabela ↔ Gráfico
+  // (9P2, Fase 5b).
   // Mesmo modelo dos outros três laboratórios: cena Three.js desenhada sob demanda, vista 2D de frente
   // (gráfico sem perspectiva) com V para ver em 3D e 0 para a vista padrão, caixas de número livres
   // (Fase 4b) com avisos e tetos, #aba=, bloco Praticar, modo aula (js/aula.js) e caneta.
@@ -90,10 +91,10 @@
 
   // ---------------- Vista 2D / 3D ----------------
   const pose = { alvo: new THREE.Vector3(0, 0, 0), off: new THREE.Vector3(0, 6.5, 10.5) };
-  const vista = { modo: '2d', plano: 'frente', meiaAltura: 5, anim: null };
+  const vista = { modo: '2d', plano: 'frente', meiaAltura: 5, anim: null, afasta3D: 1 }; // afasta3D: só a vista 3D fica mais longe (figura larga)
   const ORBITA_MAX = THREE.MathUtils.degToRad(85); // na vista 3D, nunca por baixo do gráfico
   const ultimaRegiao = { W: 1, H: 1, x0: 0, x1: 1 };
-  const VISTA_PADRAO = { mmm: '2d' };
+  const VISTA_PADRAO = { mmm: '2d', tg: '2d' }; // gráficos de leitura: sempre de frente
   function vistaPadraoDaAba() { return VISTA_PADRAO[state.tab] || '2d'; }
   function tanMeioFov() { return Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); }
   function movimentoReduzido() {
@@ -137,7 +138,7 @@
       controls.object = cameraOrto;
       controls.target.copy(p.alvo);
     } else {
-      camera.position.copy(pose.alvo).add(pose.off);
+      camera.position.copy(pose.alvo).addScaledVector(pose.off, vista.afasta3D);
       camera.lookAt(pose.alvo);
       camAtiva = camera;
       controls.object = camera;
@@ -168,7 +169,7 @@
       const alvo = controls.target.clone();
       const dist = vista.meiaAltura / (cameraOrto.zoom * tan);
       de = { alvo, sph: esferica(new THREE.Vector3(0, 0, dist)) };
-      ate = { alvo: pose.alvo.clone(), sph: esferica(pose.off) };
+      ate = { alvo: pose.alvo.clone(), sph: esferica(pose.off.clone().multiplyScalar(vista.afasta3D)) };
     } else {
       de = { alvo: controls.target.clone(), sph: esferica(camera.position.clone().sub(controls.target)) };
       const p = pose2D();
@@ -1097,10 +1098,11 @@
     return g;
   }
   // Enquadra a câmera na caixa só quando a caixa muda (não estraga o zoom que o professor escolheu).
-  function enquadrar(caixa, chave) {
-    const st = mmmSt();
+  function enquadrar(caixa, chave, afasta3D) {
+    const st = state[state.tab];
     if (st.chaveQuadro === chave) return;
     st.chaveQuadro = chave;
+    vista.afasta3D = afasta3D || 1;
     const tan = tanMeioFov();
     const cx = (caixa.x0 + caixa.x1) / 2, cy = (caixa.y0 + caixa.y1) / 2;
     const hw = (caixa.x1 - caixa.x0) / 2, hh = (caixa.y1 - caixa.y0) / 2;
@@ -1666,20 +1668,1126 @@
   document.getElementById('mmmMetaInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); calcularMeta(); } });
   document.getElementById('mmmMetaUsarBtn').addEventListener('click', usarMeta);
 
+  // ================= Aba 2: Tabela ↔ Gráfico (9P2, Fase 5b) =================
+  // ======== FUNÇÕES PURAS (Tabela ↔ Gráfico) — início (testadas em node: revisao/testes-dados/pagina_tg.js) ========
+  const TG_TETO_LINHAS = 10;  // linhas da tabela (com mais, os nomes não cabem embaixo das colunas e os setores ficam finos demais)
+  const TG_TETO_ICONES = 40;  // ícones numa linha do pictograma (acima, cada ícone ficaria menor que ~20 px no notebook)
+  const TG_TETO_MARCAS = 50;  // marcas do eixo com o passo escolhido (acima, os números do eixo se encavalam)
+  const TG_TIPOS = ['colunas', 'barras', 'linhas', 'setores', 'pictograma'];
+  const TG_NOME_TIPO = { colunas: 'Gráfico de colunas', barras: 'Gráfico de barras', linhas: 'Gráfico de linhas', setores: 'Gráfico de setores', pictograma: 'Pictograma' };
+  const TG_DICA_TIPO = {
+    colunas: 'Colunas: comparam quantidades de categorias (frutas, turmas, dias). A altura de cada coluna é o valor.',
+    barras: 'Barras: o mesmo que colunas, deitadas. O comprimento de cada barra é o valor; bom quando os nomes são compridos.',
+    linhas: 'Linhas: mostram como um valor muda ao longo do tempo (horas, dias, meses): onde sobe e onde desce.',
+    setores: 'Setores: mostram as partes de um todo. O círculo inteiro é o total (100% ou 360°).',
+    pictograma: 'Pictograma: conta com desenhos. A legenda diz quanto vale cada ícone; meio ícone vale a metade.',
+  };
+  function somaBig(v) { return v.reduce((t, x) => t + x, 0n); }
+  function maxBig(v) { return v.reduce((m, x) => (x > m ? x : m), v[0]); }
+  function minBig(v) { return v.reduce((m, x) => (x < m ? x : m), v[0]); }
+  function fracSoma(a, b) { return fracao(a.n * b.d + b.n * a.d, a.d * b.d); }
+  // Casas decimais de um valor guardado (6,25 → 2).
+  function casasEsc(s) { const t = fmtEsc(s < 0n ? -s : s), k = t.indexOf(','); return k < 0 ? 0 : t.length - k - 1; }
+  // Passo "bonito" (1, 2, 5 × 10^k) para cerca de 5 marcas.
+  function passoBonito(bruto) {
+    const p10 = Math.pow(10, Math.floor(Math.log10(bruto) + 1e-12));
+    const passo = [1, 2, 5, 10].find(b => b * p10 >= bruto * (1 - 1e-9)) * p10;
+    return { passo, casas: Math.max(0, -Math.floor(Math.log10(passo) + 1e-9)) };
+  }
+  // Eixo com o passo escolhido pelo professor, sempre com o 0 dentro.
+  function escalaComPasso(lo, hi, passo, casas) {
+    lo = Math.min(0, lo); hi = Math.max(0, hi);
+    const ini = Math.floor(lo / passo + 1e-9) * passo;
+    let fim = Math.ceil(hi / passo - 1e-9) * passo;
+    if (fim - ini < passo * (1 - 1e-9)) fim = ini + passo;
+    return { passo, ini, fim, casas, marcas: Math.round((fim - ini) / passo) };
+  }
+  // Eixo CORTADO: começa logo abaixo do menor valor (e não no 0). Só existe com todos os valores > 0
+  // e quando o começo fica acima do 0; senão devolve null (não há o que cortar).
+  function escalaCortada(lo, hi, passo, casas) {
+    if (!(lo > 0)) return null;
+    if (!passo) { const b = passoBonito(hi - lo > 1e-12 ? (hi - lo) / 5 : hi / 5); passo = b.passo; casas = b.casas; }
+    let ini = Math.floor(lo / passo + 1e-9) * passo;
+    if (Math.abs(ini - lo) <= 1e-9 * passo) ini -= passo; // a menor coluna não some
+    if (ini <= 1e-9 * passo) return null;
+    let fim = Math.ceil(hi / passo - 1e-9) * passo;
+    if (fim - ini < passo * (1 - 1e-9)) fim = ini + passo;
+    return { passo, ini, fim, casas, marcas: Math.round((fim - ini) / passo), cortado: true };
+  }
+  // Valor de cada ícone do pictograma, automático: o menor de 1, 2, 2,5, 5 × 10^k com no máximo 10
+  // ícones na linha maior e, se der, com todos os valores múltiplos de meio ícone.
+  const VALES = (() => {
+    const c = [];
+    for (let e = 0n; e <= 16n; e++) { const p = 10n ** e; c.push(p, 2n * p, 5n * p); if (e >= 1n) c.push(25n * p / 10n); }
+    return [...new Set(c.map(String))].map(BigInt).sort((a, b) => (a < b ? -1 : 1));
+  })();
+  function valeAuto(vals) {
+    const max = vals.reduce((m, v) => (v > m ? v : m), 0n);
+    if (max === 0n) return ESC;
+    let reserva = null;
+    for (const c of VALES) {
+      if (max > 10n * c) continue;
+      if (vals.every(v => (2n * v) % c === 0n)) return c;
+      if (reserva === null) reserva = c;
+      if (c > max) break;
+    }
+    return reserva || ESC;
+  }
+  // Ícones de um valor: inteiros e o pedaço do último (fração exata).
+  function iconesDe(v, N) {
+    const q = fracao(v, N), int = q.n / q.d, resto = fracao(q.n - int * q.d, q.d);
+    return { q, inteiros: int, resto, total: int + (resto.n > 0n ? 1n : 0n) };
+  }
+  function textoIcones(ic) {
+    const int = ic.inteiros, r = ic.resto;
+    const parte = int === 0n ? '' : int === 1n ? '1 ícone' : fmtBig(int) + ' ícones';
+    if (r.n === 0n) return parte || 'nenhum ícone';
+    const meio = r.n === 1n && r.d === 2n;
+    if (meio) return parte ? parte + ' e meio' : 'meio ícone';
+    return (parte ? parte + ' e ' : '') + fracTexto(r) + ' de ícone';
+  }
+  // Porcentagem ou ângulo: exato com até 2 casas ("25", "12,5"); senão arredondado com 1 casa ("33,3").
+  function txtAte2(f) {
+    for (let k = 0; k <= 2; k++) { const p = 10n ** BigInt(k); if ((f.n * p) % f.d === 0n) return { exato: true, txt: fmtDecimal(f.n * p / f.d, k), cent: f.n * 100n / f.d }; }
+    const q = divArred(f.n * 10n, f.d);
+    return { exato: false, txt: fmtDecimal(q, 1), cent: q * 10n };
+  }
+  // Setores: parte do total, porcentagem e ângulo de cada valor (frações exatas).
+  function partesSetores(vals) {
+    const tot = somaBig(vals);
+    return vals.map(v => {
+      const f = fracao(v, tot), pct = fracao(100n * v, tot), ang = fracao(360n * v, tot);
+      return { f, pct, ang, pctT: txtAte2(pct), angT: txtAte2(ang) };
+    });
+  }
+  // Soma das porcentagens como aparecem escritas (em centésimos de ponto percentual): 10000 = 100%.
+  function somaPctEscrita(partes) { return partes.reduce((t, p) => t + p.pctT.cent, 0n); }
+  // Duas tabelas (ou gráficos) mostram os mesmos dados?
+  function mesmaSerie(a, b) { return a.length === b.length && a.every((v, i) => v === b[i]); }
+  function mesmaProporcao(a, b) {
+    const ta = somaBig(a), tb = somaBig(b);
+    return a.length === b.length && ta > 0n && tb > 0n && a.every((v, i) => v * tb === b[i] * ta);
+  }
+  // Setores comparam as PARTES do total (o mesmo gráfico serve para 4, 2, 1, 1 e para 800, 400, 200, 200);
+  // os outros gráficos comparam os valores, série por série. Setores e pictograma usam só a 1ª série.
+  function combinaTg(tipo, certo, op) {
+    if (tipo === 'setores') return mesmaProporcao(certo[0], op[0]);
+    if (tipo === 'pictograma') return mesmaSerie(certo[0], op[0]);
+    return certo.length === op.length && certo.every((s, j) => mesmaSerie(s, op[j]));
+  }
+  function embaralhar(a, rnd) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+  // Três opções erradas para o desafio "Qual gráfico é este?", com os erros comuns: dois valores
+  // trocados, um valor uma linha da grade acima ou abaixo (g), a ordem contrária, setores iguais,
+  // séries trocadas. Todas diferentes da certa e entre si (pelo critério do tipo de gráfico).
+  function distratoresTg(tipo, certo, g, rnd) {
+    const so1 = tipo === 'setores' || tipo === 'pictograma';
+    const base = so1 ? [certo[0]] : certo, n = base[0].length;
+    const semNeg = so1 || base.every(s => s.every(v => v >= 0n)); // votos, alunos…: a opção errada também não fica negativa
+    const copia = () => base.map(s => s.slice());
+    const grupos = [[], [], []];
+    for (let d = 1; d < n; d++) for (let i = 0; i + d < n; i++) base.forEach((s, j) => {
+      if (s[i] === s[i + d]) return;
+      const c = copia(); [c[j][i], c[j][i + d]] = [c[j][i + d], c[j][i]]; grupos[0].push(c);
+    });
+    for (let i = 0; i < n; i++) base.forEach((s, j) => [1n, -1n, 2n, -2n].forEach(m => {
+      const c = copia(); c[j][i] += m * g;
+      if (!semNeg || c[j][i] >= 0n) grupos[1].push(c);
+    }));
+    grupos[2].push(base.map(s => s.slice().reverse()));
+    if (tipo === 'setores') grupos[2].push([base[0].map(() => ESC)]);
+    if (base.length === 2) grupos[2].push([base[1].slice(), base[0].slice()]);
+    grupos.forEach(gr => embaralhar(gr, rnd));
+    const escolhidos = [], ordem = embaralhar([0, 1, 2], rnd);
+    const serve = c => (tipo !== 'setores' || somaBig(c[0]) > 0n) && !combinaTg(tipo, base, c) && escolhidos.every(o => !combinaTg(tipo, o, c));
+    for (let volta = 0; escolhidos.length < 3 && grupos.some(gr => gr.length); volta++) {
+      const gr = grupos[ordem[volta % 3]];
+      while (gr.length) { const c = gr.shift(); if (serve(c)) { escolhidos.push(c); break; } }
+    }
+    return escolhidos;
+  }
+  // O que uma opção tem de diferente da certa (para o "por quê" da revelação).
+  function diferencasTg(tipo, cats, nomes, certo, op, fmtV) {
+    if (tipo === 'setores') {
+      const a = certo[0], b = op[0];
+      if (somaBig(b) === 0n) return ['não tem total'];
+      if (b.every(v => v === b[0]) && !a.every(v => v === a[0])) return ['os setores são todos iguais'];
+      const pa = partesSetores(a), pb = partesSetores(b), out = [];
+      cats.forEach((c, i) => { if (!fracIgual(pa[i].pct, pb[i].pct)) out.push(`${c}: ${pb[i].pctT.exato ? '' : '≈ '}${pb[i].pctT.txt}% em vez de ${pa[i].pctT.exato ? '' : '≈ '}${pa[i].pctT.txt}%`); });
+      return out;
+    }
+    const usa = tipo === 'pictograma' ? [certo[0]] : certo, ob = tipo === 'pictograma' ? [op[0]] : op;
+    if (ob.length === 2 && mesmaSerie(ob[0], usa[1]) && mesmaSerie(ob[1], usa[0])) return [`${nomes[0]} e ${nomes[1]} trocados (confira a legenda)`];
+    const dif = [];
+    ob.forEach((s, j) => s.forEach((v, i) => { if (v !== usa[j][i]) dif.push({ i, j, v, c: usa[j][i] }); }));
+    const pre = j => (usa.length === 2 ? nomes[j] + ', ' : '');
+    if (dif.length === 2 && dif[0].j === dif[1].j && dif[0].v === dif[1].c && dif[1].v === dif[0].c) return [`${pre(dif[0].j)}${cats[dif[0].i]} e ${cats[dif[1].i]} trocados`];
+    if (dif.length > 2 && ob.every((s, j) => mesmaSerie(s, usa[j].slice().reverse()))) return ['os valores estão na ordem contrária'];
+    return dif.map(d => `${pre(d.j)}${cats[d.i]}: ${fmtV(d.v)} em vez de ${fmtV(d.c)}`);
+  }
+  // "Digitar a tabela toda": "Caju: 9; Manga: 12" (ou uma por linha; "Caju 9"; "6º: 15 / 13" com 2 colunas).
+  function lerTabelaTexto(txt) {
+    const itens = String(txt == null ? '' : txt).split(/[;\n]+/).map(s => s.trim()).filter(Boolean);
+    return itens.map(it => {
+      let c, resto;
+      const k = it.lastIndexOf(':');
+      if (k >= 0) { c = it.slice(0, k).trim(); resto = it.slice(k + 1).trim(); }
+      else {
+        const m = /^(.*?\S)\s+([\d.,%\u2212\u2013-]+(?:\s*\/\s*[\d.,%\u2212\u2013-]+)?)$/.exec(it);
+        if (!m) return { c: it, v: '', v2: null, ruim: true };
+        c = m[1]; resto = m[2];
+      }
+      const partes = resto.split('/').map(s => s.trim());
+      return { c, v: partes[0] || '', v2: partes.length > 1 ? partes[1] : null, ruim: partes.length > 2 };
+    });
+  }
+  // ======== FUNÇÕES PURAS (Tabela ↔ Gráfico) — fim ========
+
+  // ================= Aba 2: estado =================
+  // Exemplos prontos (números diferentes dos da lista 9P2). linhas: [categoria, valor] ou [categoria, valor, valor 2].
+  const EXEMPLOS_TG = {
+    frutas: { titulo: 'Fruta preferida da turma', cab: ['Fruta', 'Votos'], linhas: [['Caju', 9], ['Manga', 12], ['Goiaba', 6], ['Acerola', 3]], tipo: 'colunas', icone: '🥭' },
+    chuva: { titulo: 'Chuva por mês num sítio de Coreaú', cab: ['Mês', 'Chuva (mm)'], linhas: [['Jan', 110], ['Fev', 170], ['Mar', 260], ['Abr', 230], ['Mai', 120], ['Jun', 40]], tipo: 'linhas', icone: '💧' },
+    transporte: { titulo: 'Como os alunos chegam à escola', cab: ['Transporte', 'Alunos'], linhas: [['A pé', 11], ['Bicicleta', 7], ['Carona', 4], ['Ônibus escolar', 13]], tipo: 'barras', icone: '🙂' },
+    passeio: { titulo: 'Votos para o passeio da turma', cab: ['Passeio', 'Votos'], linhas: [['Praia', 16], ['Serra', 8], ['Açude', 4], ['Parque', 4]], tipo: 'setores', icone: '🙂' },
+    leite: { titulo: 'Leite tirado num dia', cab: ['Produtor', 'Litros'], linhas: [['Seu Tonho', 25], ['Dona Rita', 40], ['Seu Biu', 15], ['Dona Socorro', 35]], tipo: 'pictograma', icone: '🥛', vale: 10 },
+    turmas: { titulo: 'Alunos por ano: meninos e meninas', cab: ['Ano', 'Meninos', 'Meninas'], linhas: [['6º', 15, 13], ['7º', 11, 16], ['8º', 14, 12], ['9º', 9, 13]], tipo: 'colunas', icone: '🙂' },
+    temperatura: { titulo: 'Temperatura máxima e mínima da semana (°C)', cab: ['Dia', 'Máxima', 'Mínima'], linhas: [['Seg', 35, 23], ['Ter', 36, 24], ['Qua', 34, 23], ['Qui', 33, 22], ['Sex', 35, 24]], tipo: 'linhas', icone: '☀️' },
+    agua: { titulo: 'Garrafas de água vendidas por dia', cab: ['Dia', 'Garrafas'], linhas: [['Seg', 46], ['Ter', 49], ['Qua', 44], ['Qui', 50], ['Sex', 47]], tipo: 'colunas', icone: '💧' },
+    saldo: { titulo: 'Saldo de gols no campeonato', cab: ['Time', 'Saldo'], linhas: [['Azul', 5], ['Verde', -2], ['Branco', 3], ['Vermelho', -4]], tipo: 'colunas', icone: '⚽' },
+  };
+  const ICONES_TG = [['🙂', 'pessoa'], ['🥭', 'fruta'], ['🥛', 'leite'], ['💧', 'gota'], ['⚽', 'bola'], ['📚', 'livro'], ['☀️', 'sol'], ['●', 'bolinha']];
+  state.tg = {
+    linhasTxt: [],      // o que está escrito nas caixas { c, v, v2 }
+    linhas: [],         // última tabela válida [{ c, s (BigInt), s2 (BigInt|null) }]
+    duas: false,        // 2ª coluna de valores (comparar dois grupos)
+    cab: { c: '', s1: '', s2: '' },
+    titulo: '', tipo: 'colunas',
+    passo: null,        // BigInt (décimos de milésimo) ou null = automático
+    meio: false,        // uma linha da grade sem número no meio de cada intervalo
+    cortado: false,     // eixo que não começa no 0 (para mostrar que engana)
+    valores: true,      // números em cima das colunas, pontos e barras
+    tabelaNaTela: true, // a tabela desenhada ao lado do gráfico
+    icone: '🙂', vale: null, // pictograma: ícone e quanto vale (null = automático)
+    desafio: null, anim: null,
+    chaveQuadro: '', versao: 0,
+  };
+  function tgSt() { return state.tg; }
+  let refsTg = null;
+  function nomesSeries() {
+    const st = tgSt();
+    return [st.cab.s1 || 'Valor', st.cab.s2 || '2ª coluna'];
+  }
+  function seriesTg(linhas, duas) { return duas ? [linhas.map(l => l.s), linhas.map(l => l.s2)] : [linhas.map(l => l.s)]; }
+  // O gráfico atual como dados (o desenho só depende disto).
+  function grafTg(extra) {
+    const st = tgSt();
+    return Object.assign({
+      tipo: st.tipo, cats: st.linhas.map(l => l.c), series: seriesTg(st.linhas, st.duas), nomes: nomesSeries(),
+      unidade: st.cab.s1, passoEsc: st.passo, meio: st.meio, cortado: st.cortado, valores: st.valores,
+      icone: st.icone, vale: st.vale,
+    }, extra || {});
+  }
+  function mudouTg() { const st = tgSt(); st.versao++; st.desafio = null; terminarAnimTg(); }
+
+  // ================= Aba 2: desenho dos gráficos (sempre de frente, em 2D) =================
+  const TG_COR = [0x4fc3f7, 0xffa94d];
+  const TG_CSS = ['#4fc3f7', '#ffa94d'];
+  const PALETA = ['#4fc3f7', '#ffa94d', '#3ecf8e', '#ff8fa3', '#c084fc', '#ffd93d', '#a3e635', '#f87171', '#2dd4bf', '#e5e7eb'];
+  function corPaleta(i) { return parseInt(PALETA[i % PALETA.length].slice(1), 16); }
+  function tgTxt(t, op, tx, largMax, minimo) {
+    return rotuloQueCabe(t, Object.assign({ fontSize: 40, bold: true, scale: escRot() * tx }, op), largMax, minimo);
+  }
+  function geoPlano() {
+    let g = cacheGeometrias.get('plano');
+    if (!g) { g = compartilhar(new THREE.PlaneGeometry(1, 1)); cacheGeometrias.set('plano', g); }
+    return g;
+  }
+  function geoDisco() {
+    let g = cacheGeometrias.get('disco');
+    if (!g) { g = compartilhar(new THREE.CircleGeometry(0.5, 24)); cacheGeometrias.set('disco', g); }
+    return g;
+  }
+  // Ícone do pictograma: desenho do emoji (ou uma bolinha) numa textura, num plano no plano do gráfico.
+  function matIcone(ch) {
+    const key = 'icone|' + ch;
+    let m = cacheMateriais.get(key);
+    if (!m) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 128; canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      if (ch === '●') { ctx.fillStyle = '#ffc72c'; ctx.beginPath(); ctx.arc(64, 64, 54, 0, Math.PI * 2); ctx.fill(); }
+      else {
+        ctx.font = '104px "Segoe UI Emoji", "Noto Color Emoji", "Apple Color Emoji", sans-serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(ch, 64, 70);
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.minFilter = THREE.LinearFilter;
+      m = compartilhar(new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+      cacheMateriais.set(key, m);
+    }
+    return m;
+  }
+  // Pedaço de ícone (a parte da esquerda, fração f da largura): mesmo desenho, cortado.
+  function geoIconeCortado(f) {
+    const g = new THREE.PlaneGeometry(1, 1), uv = g.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setX(k, uv.getX(k) * f);
+    uv.needsUpdate = true;
+    return g;
+  }
+  // Tabela desenhada (cabeçalho + linhas) numa textura, num plano de frente.
+  function tabelaMesh(cab, linhasTab, op) {
+    op = op || {};
+    const fs = 40, padX = 22, rowH = 62;
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+    const fonte = b => (b ? 'bold ' : '') + fs + 'px Manrope, sans-serif';
+    const ncol = cab.length, larg = new Array(ncol).fill(0);
+    [cab].concat(linhasTab).forEach((l, r) => l.forEach((t, c) => { ctx.font = fonte(r === 0); larg[c] = Math.max(larg[c], Math.ceil(ctx.measureText(String(t)).width) + 2 * padX); }));
+    const W = larg.reduce((a, b) => a + b, 0), H = rowH * (linhasTab.length + 1);
+    canvas.width = W; canvas.height = H;
+    ctx.fillStyle = 'rgba(253,249,241,0.97)'; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#163a72'; ctx.fillRect(0, 0, W, rowH);
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    [cab].concat(linhasTab).forEach((l, r) => {
+      let x = 0;
+      l.forEach((t, c) => { ctx.font = fonte(r === 0 || c === 0); ctx.fillStyle = r === 0 ? '#ffffff' : '#0a1c3a'; ctx.fillText(String(t), x + larg[c] / 2, r * rowH + rowH / 2 + 1); x += larg[c]; });
+    });
+    ctx.strokeStyle = '#8fa8d6'; ctx.lineWidth = 2;
+    for (let r = 1; r <= linhasTab.length; r++) { ctx.beginPath(); ctx.moveTo(0, r * rowH); ctx.lineTo(W, r * rowH); ctx.stroke(); }
+    let x = 0; for (let c = 0; c < ncol - 1; c++) { x += larg[c]; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+    ctx.strokeRect(1, 1, W - 2, H - 2);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.minFilter = THREE.LinearFilter;
+    const m = new THREE.Mesh(geoPlano(), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    const u = 0.0108 * (op.tx || 1) * (telaEstreita.matches ? 1.2 : 1);
+    m.scale.set(W * u, H * u, 1);
+    m.userData.tabela = { cab: cab.slice(), linhas: linhasTab.map(l => l.slice()) };
+    m.userData.larg = W * u; m.userData.alt = H * u;
+    m.renderOrder = 5;
+    return m;
+  }
+  function cabTabela(duas) { const st = tgSt(); return [st.cab.c || 'Categoria'].concat(duas ? nomesSeries() : [nomesSeries()[0]]); }
+  function linhasTabela(cats, series) { return cats.map((c, i) => [c].concat(series.map(s => fmtEsc(s[i])))); }
+
+  // Eixo do gráfico: o passo do professor (se servir), o automático, ou o cortado.
+  function eixoTg(G) {
+    const vals = G.faixa || [].concat(...G.series).map(numEsc);
+    const lo = Math.min(...vals), hi = Math.max(...vals);
+    const info = { naoCorta: false, excesso: null };
+    const passoN = G.passoEsc ? numEsc(G.passoEsc) : null, casasP = G.passoEsc ? casasEsc(G.passoEsc) : null;
+    let ex = null;
+    if (G.cortado) { ex = escalaCortada(lo, hi, passoN, casasP); if (!ex) info.naoCorta = true; }
+    if (!ex && passoN) ex = escalaComPasso(lo, hi, passoN, casasP);
+    if (ex && ex.marcas > TG_TETO_MARCAS) { info.excesso = ex; ex = null; }
+    if (!ex) ex = (G.cortado && !info.naoCorta && escalaCortada(lo, hi, null, null)) || escalaEixo(lo, hi);
+    ex.info = info;
+    ex.meio = !!G.meio && ex.marcas <= 25;
+    ex.grade = ex.meio ? ex.passo / 2 : ex.passo; // quanto vale cada linha da grade
+    ex.lo = lo; ex.hi = hi;
+    return ex;
+  }
+  function valorParaMundo(ex, ori) {
+    const k = (ori === 'v' ? CH : CW) / (ex.fim - ex.ini), off = ori === 'v' ? 0 : -CW / 2;
+    return v => off + (v - ex.ini) * k;
+  }
+  // Grade, números do eixo e a linha da base (o zero; no eixo cortado, a linha de baixo com a "quebra").
+  function eixoGrade(g, ex, ori, tx) {
+    const V = valorParaMundo(ex, ori);
+    const xE = -CW / 2 - 0.15, xD = CW / 2 + 0.15, yB = -0.15, yT = CH + 0.15;
+    const grade = [], meio = [];
+    let largEixo = 0, altEixo = 0;
+    for (let k = 0; k <= ex.marcas; k++) {
+      const v = ex.ini + k * ex.passo, p = V(v);
+      const ehBase = ex.cortado ? k === 0 : Math.abs(v) <= 1e-9 * ex.passo;
+      if (!ehBase) { if (ori === 'v') grade.push(xE, p, -PROF / 2, xD, p, -PROF / 2); else grade.push(p, yB, -PROF / 2, p, yT, -PROF / 2); }
+      if (ex.meio && k < ex.marcas) { const q = V(v + ex.passo / 2); if (ori === 'v') meio.push(xE, q, -PROF / 2, xD, q, -PROF / 2); else meio.push(q, yB, -PROF / 2, q, yT, -PROF / 2); }
+      const lbl = makeTextSprite(Lab.fmtE(v, ex.casas), { color: '#cfd9ee', bg: 'rgba(10,28,58,0)', fontSize: 34, bold: true, scale: escRot() * 0.95 * tx });
+      if (ori === 'v') lbl.position.set(xE - 0.12 - lbl.scale.x / 2, p, 0);
+      else lbl.position.set(p, yB - 0.1 - lbl.scale.y / 2, 0);
+      lbl.userData.marcaEixo = v;
+      g.add(lbl);
+      largEixo = Math.max(largEixo, lbl.scale.x); altEixo = Math.max(altEixo, lbl.scale.y);
+    }
+    linhas(g, grade, COR.grade, 0.26);
+    linhas(g, meio, COR.grade, 0.14);
+    if (ori === 'v') linhas(g, [xE, V(ex.ini), -PROF / 2, xE, V(ex.fim), -PROF / 2], COR.eixo, 0.6);
+    else linhas(g, [V(ex.ini), yB, -PROF / 2, V(ex.fim), yB, -PROF / 2], COR.eixo, 0.6);
+    const pb = V(ex.cortado ? ex.ini : 0), zero = new THREE.Mesh(geoCubo(), matBasico(COR.eixo));
+    if (ori === 'v') { zero.scale.set(xD - xE, 0.05, PROF + 0.04); zero.position.set((xE + xD) / 2, pb, 0); }
+    else { zero.scale.set(0.05, yT - yB, PROF + 0.04); zero.position.set(pb, (yB + yT) / 2, 0); }
+    zero.userData.zero = !ex.cortado; zero.userData.base = true;
+    g.add(zero);
+    if (ex.cortado) { // a "quebra" do eixo: o pedaço de 0 até o começo foi tirado
+      const a = 0.14, z = Z_FRENTE + 0.02;
+      const pts = ori === 'v'
+        ? [xE - a, pb + 0.14, z, xE + a, pb + 0.26, z, xE - a, pb + 0.28, z, xE + a, pb + 0.40, z]
+        : [pb + 0.14, yB - a, z, pb + 0.26, yB + a, z, pb + 0.28, yB - a, z, pb + 0.40, yB + a, z];
+      const l = linhas(g, pts, 0xffd93d, 1); if (l) l.userData.quebra = true;
+    }
+    return { V, xE, xD, yB, yT, largEixo, altEixo };
+  }
+  function barraTg(g, c, a, b, larg, cor, ori) { // caixa de a até b ao longo do valor; c = centro na outra direção
+    const h = Math.abs(b - a), alt = Math.max(h, 0.035), meio = h >= alt ? (a + b) / 2 : Math.min(a, b) + alt / 2;
+    const m = new THREE.Mesh(geoCubo(), matCor(cor));
+    if (ori === 'v') { m.scale.set(larg, alt, PROF); m.position.set(c, meio, 0); } else { m.scale.set(alt, larg, PROF); m.position.set(meio, c, 0); }
+    g.add(m);
+    if (refsTg) refsTg.anim.push({ m, ori, base: a, meio, alt });
+    return m;
+  }
+  function segmentoTg(g, x1, y1, x2, y2, cor, esp, z) {
+    const L = Math.hypot(x2 - x1, y2 - y1), m = new THREE.Mesh(geoCubo(), matBasico(cor));
+    m.scale.set(L, esp, 0.04);
+    m.position.set((x1 + x2) / 2, (y1 + y2) / 2, z);
+    m.rotation.z = Math.atan2(y2 - y1, x2 - x1);
+    g.add(m);
+    return m;
+  }
+  function legendaSeries(g, G, x0, y, tx) { // ■ Meninos   ■ Meninas
+    let x = x0, alto = 0;
+    G.nomes.forEach((nm, j) => {
+      const q = new THREE.Mesh(geoCubo(), matBasico(TG_COR[j]));
+      const t = 0.3 * tx; q.scale.set(t, t, 0.02); q.position.set(x + t / 2, y, Z_FRENTE);
+      g.add(q);
+      const l = tgTxt(nm + (G.tipo === 'linhas' && j === 1 ? ' (tracejada)' : ''), { color: '#ffffff', bg: 'rgba(10,28,58,0.0)', fontSize: 36 }, tx * 0.9);
+      l.position.set(x + t + 0.12 + l.scale.x / 2, y, Z_FRENTE); l.userData.legenda = j;
+      g.add(l);
+      x += t + 0.12 + l.scale.x + 0.45; alto = Math.max(alto, l.scale.y);
+    });
+    return { x1: x, alto };
+  }
+  // Rótulos de cima: unidade (1 série) ou legenda (2 séries) e o aviso do eixo cortado.
+  function cabecalhoGrafico(g, G, ex, x0, yTopo, tx) {
+    let y = yTopo + 0.5 * tx, x1 = x0;
+    if (G.series.length === 2) x1 = legendaSeries(g, G, x0, y, tx).x1;
+    else if (G.unidade) {
+      const l = tgTxt(G.unidade, { color: '#cfd9ee', bg: 'rgba(10,28,58,0)', fontSize: 32 }, tx * 0.9);
+      l.position.set(x0 + l.scale.x / 2, y, 0); l.userData.legendaEixo = true; g.add(l); x1 = x0 + l.scale.x;
+    }
+    if (ex && ex.cortado) {
+      y += 0.62 * tx;
+      const l = tgTxt(`⚠ Eixo cortado: começa em ${Lab.fmtE(ex.ini, ex.casas)}, e não no 0`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 36 }, tx * 0.9);
+      l.position.set(x0 + l.scale.x / 2, y, Z_FRENTE + 0.1); l.userData.avisoCortado = true; g.add(l);
+      x1 = Math.max(x1, x0 + l.scale.x);
+    }
+    return { y1: y + 0.35 * tx, x1 };
+  }
+  function avisoGrafico(g, R, linhasTexto) {
+    R.aviso = linhasTexto;
+    avisoNaCena(g, linhasTexto);
+    R.caixa = caixaAvisoNaCena(linhasTexto);
+    return R;
+  }
+
+  // Desenha um gráfico G no grupo g (coordenadas locais) e devolve { caixa, ex, aviso, … }.
+  // op.tx: aumento das letras (gráficos pequenos do desafio); op.semValores: sem os números das barras.
+  function desenharGrafico(g, G, op) {
+    op = op || {};
+    const tx = op.tx || 1, R = { tipo: G.tipo, caixa: null, ex: null, aviso: null };
+    if (G.tipo === 'setores' || G.tipo === 'pictograma') {
+      const vals = G.series[0], neg = vals.findIndex(v => v < 0n);
+      if (neg >= 0) return avisoGrafico(g, R, G.tipo === 'setores'
+        ? ['Setores mostram as partes de um total:', `${G.cats[neg]} tem ${fmtEsc(vals[neg])}, e não existe setor negativo.`, 'Use colunas, barras ou linhas.']
+        : ['O pictograma conta objetos com desenhos:', `${G.cats[neg]} tem ${fmtEsc(vals[neg])}, e não existe desenho negativo.`, 'Use colunas, barras ou linhas.']);
+      if (G.tipo === 'setores' && somaBig(vals) === 0n) return avisoGrafico(g, R, ['A soma dos valores é 0:', 'não há total para repartir em setores.']);
+      return G.tipo === 'setores' ? grafSetores(g, G, R, tx) : grafPicto(g, G, R, tx, op);
+    }
+    R.ex = eixoTg(G);
+    return G.tipo === 'barras' ? grafBarras(g, G, R, tx, op) : grafColLin(g, G, R, tx, op);
+  }
+  function grafColLin(g, G, R, tx, op) {
+    const ex = R.ex, n = G.cats.length, ns = G.series.length;
+    const E = eixoGrade(g, ex, 'v', tx), V = E.V;
+    const slot = CW / n, base = ex.cortado ? ex.ini : 0, yb = V(base);
+    const yBaixo = V(ex.ini) - 0.45 * tx;
+    const xc = i => -CW / 2 + slot * (i + 0.5);
+    let altCat = 0;
+    G.cats.forEach((c, i) => {
+      const l = tgTxt(c, { color: '#ffffff', bg: 'rgba(22,58,114,0.9)' }, tx, slot * 0.98, 0.35);
+      if (l) { l.position.set(xc(i), yBaixo, Z_FRENTE); l.userData.categoria = i; g.add(l); altCat = Math.max(altCat, l.scale.y); }
+    });
+    const comValores = G.valores && !op.semValores;
+    if (G.tipo === 'colunas') {
+      const larg = ns === 1 ? slot * 0.6 : slot * 0.36;
+      G.series.forEach((s, j) => s.forEach((vB, i) => {
+        const v = numEsc(vB), x = xc(i) + (ns === 1 ? 0 : (j === 0 ? -1 : 1) * larg * 0.55), yv = V(v);
+        const b = barraTg(g, x, yb, yv, larg, TG_COR[j], 'v');
+        b.userData.barra = i; b.userData.serie = j; b.userData.valor = v;
+        if (comValores) {
+          const l = tgTxt(fmtEsc(vB), { color: '#ffffff', bg: 'rgba(10,28,58,0.82)' }, tx, ns === 1 ? slot * 0.96 : slot * 0.5, 0.45);
+          if (l) { l.position.set(x, v >= base ? yv + 0.3 * tx : yv - 0.3 * tx, Z_FRENTE + 0.1); l.userData.valorBarra = i; l.userData.serie = j; g.add(l); if (refsTg) (refsTg.rotulos = refsTg.rotulos || []).push(l); }
+        }
+      }));
+    } else {
+      G.series.forEach((s, j) => {
+        const pts = s.map((vB, i) => [xc(i), V(numEsc(vB))]);
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+          if (j === 0) { const m = segmentoTg(g, x1, y1, x2, y2, TG_COR[j], 0.08, Z_FRENTE - 0.05); m.userData.segmento = { serie: j, de: i }; }
+          else { // 2ª série: linha tracejada (lida em preto e branco também)
+            const L = Math.hypot(x2 - x1, y2 - y1), tr = 0.26, vao = 0.13, ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+            for (let t = 0; t < L - 1e-9; t += tr + vao) {
+              const t2 = Math.min(L, t + tr);
+              const m = segmentoTg(g, x1 + ux * t, y1 + uy * t, x1 + ux * t2, y1 + uy * t2, TG_COR[j], 0.08, Z_FRENTE - 0.05);
+              m.userData.segmento = { serie: j, de: i, t0: t / L, t1: t2 / L };
+            }
+          }
+        }
+        pts.forEach(([x, y], i) => {
+          const m = new THREE.Mesh(j === 0 ? geoDisco() : geoCubo(), matBasico(TG_COR[j]));
+          const t = j === 0 ? 0.3 : 0.26; m.scale.set(t, t, j === 0 ? 1 : 0.04);
+          m.position.set(x, y, Z_FRENTE); m.userData.ponto = i; m.userData.serie = j; m.userData.valor = numEsc(s[i]);
+          g.add(m);
+          if (comValores) {
+            const outra = ns === 2 ? numEsc(G.series[1 - j][i]) : -Infinity, emCima = numEsc(s[i]) >= outra || (ns === 2 && numEsc(s[i]) === outra && j === 0);
+            const l = tgTxt(fmtEsc(s[i]), { color: '#ffffff', bg: 'rgba(10,28,58,0.82)' }, tx, slot * 0.96, 0.45);
+            if (l) { l.position.set(x, y + (emCima ? 0.34 : -0.34) * tx, Z_FRENTE + 0.1); l.userData.valorBarra = i; l.userData.serie = j; g.add(l); }
+          }
+        });
+      });
+    }
+    const topo = cabecalhoGrafico(g, G, ex, E.xE, comValores ? CH + 0.3 * tx : CH, tx);
+    R.caixa = { x0: E.xE - 0.15 - E.largEixo - 0.2, x1: Math.max(E.xD + 0.25, topo.x1 + 0.2), y0: yBaixo - altCat / 2 - 0.25, y1: topo.y1 + 0.15 };
+    return R;
+  }
+  function grafBarras(g, G, R, tx, op) {
+    const ex = R.ex, n = G.cats.length, ns = G.series.length;
+    const E = eixoGrade(g, ex, 'h', tx), V = E.V;
+    const slot = CH / n, base = ex.cortado ? ex.ini : 0, xb = V(base);
+    const yc = i => CH - slot * (i + 0.5);
+    let largCat = 0, largVal = 0;
+    G.cats.forEach((c, i) => {
+      const l = tgTxt(c, { color: '#ffffff', bg: 'rgba(22,58,114,0.9)' }, tx, 3.6, 0.4);
+      if (l) { l.position.set(V(ex.ini) - 0.25 - l.scale.x / 2, yc(i), Z_FRENTE); l.userData.categoria = i; g.add(l); largCat = Math.max(largCat, l.scale.x); }
+    });
+    const larg = ns === 1 ? slot * 0.6 : slot * 0.36;
+    G.series.forEach((s, j) => s.forEach((vB, i) => {
+      const v = numEsc(vB), y = yc(i) + (ns === 1 ? 0 : (j === 0 ? 1 : -1) * larg * 0.55), xv = V(v);
+      const b = barraTg(g, y, xb, xv, larg, TG_COR[j], 'h');
+      b.userData.barra = i; b.userData.serie = j; b.userData.valor = v;
+      if (G.valores && !op.semValores) {
+        const l = tgTxt(fmtEsc(vB), { color: '#ffffff', bg: 'rgba(10,28,58,0.82)' }, tx * (ns === 1 ? 1 : 0.85), null, null);
+        l.position.set(v >= base ? xv + 0.15 + l.scale.x / 2 : xv - 0.15 - l.scale.x / 2, y, Z_FRENTE + 0.1);
+        l.userData.valorBarra = i; l.userData.serie = j; g.add(l);
+        if (refsTg) (refsTg.rotulos = refsTg.rotulos || []).push(l);
+        largVal = Math.max(largVal, v >= base ? xv + 0.15 + l.scale.x - E.xD : 0);
+      }
+    }));
+    const topo = cabecalhoGrafico(g, G, ex, V(ex.ini) - 0.25 - largCat, E.yT, tx);
+    R.caixa = { x0: V(ex.ini) - 0.25 - largCat - 0.25, x1: Math.max(E.xD + Math.max(0, largVal) + 0.3, V(ex.fim) + 0.4, topo.x1 + 0.2), y0: E.yB - 0.1 - E.altEixo - 0.25, y1: topo.y1 + 0.15 };
+    return R;
+  }
+  function grafSetores(g, G, R, tx) {
+    const vals = G.series[0], partes = partesSetores(vals);
+    R.partes = partes;
+    const RR = 2.9, cx = -2.4, cy = CH / 2;
+    const gp = new THREE.Group(); gp.position.set(cx, cy, 0); g.add(gp);
+    if (refsTg) refsTg.pizza = gp;
+    let acum = { n: 0n, d: 1n };
+    const naoZero = vals.filter(v => v > 0n).length;
+    partes.forEach((p, i) => {
+      if (vals[i] === 0n) return;
+      const th = 2 * Math.PI * fracNum(p.f), a0 = Math.PI / 2 - 2 * Math.PI * fracNum(acum), a1 = a0 - th;
+      const shape = new THREE.Shape();
+      if (p.f.n === p.f.d) shape.absarc(0, 0, RR, 0, 2 * Math.PI, false);
+      else { shape.moveTo(0, 0); shape.absarc(0, 0, RR, a0, a1, true); shape.lineTo(0, 0); }
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.24, bevelEnabled: false, curveSegments: Math.max(3, Math.ceil(th / (2 * Math.PI) * 64)) });
+      const m = new THREE.Mesh(geo, matCor(corPaleta(i)));
+      m.position.z = -0.12; m.userData.setor = i; m.userData.a0 = a0; m.userData.a1 = a1;
+      gp.add(m);
+      if (naoZero > 1) { const s = segmentoTg(gp, 0, 0, RR * Math.cos(a0), RR * Math.sin(a0), 0x0a1c3a, 0.05, 0.14); s.userData.divisa = i; }
+      const am = a0 - th / 2;
+      const txt = p.pctT.txt + '%'; // no setor, sem o "≈" (a legenda e o painel dizem quando foi arredondado)
+      if (th >= 0.4) {
+        const l = tgTxt(txt, { color: '#0a1c3a', bg: 'rgba(253,249,241,0.0)', fontSize: 40 }, tx);
+        l.position.set(0.6 * RR * Math.cos(am), 0.6 * RR * Math.sin(am), 0.3); l.userData.pctSetor = i; gp.add(l);
+      } else if (th >= 0.12) {
+        const l = tgTxt(txt, { color: '#ffffff', bg: 'rgba(10,28,58,0.85)', fontSize: 34 }, tx * 0.85);
+        l.position.set((RR + 0.25 + l.scale.x / 2) * Math.cos(am), (RR + 0.25 + l.scale.y / 2) * Math.sin(am), 0.3); l.userData.pctSetor = i; gp.add(l);
+      }
+      acum = fracSoma(acum, p.f);
+    });
+    // legenda: ■ Caju — 30%
+    const x0L = cx + RR + 0.9, m = G.cats.length, dy = Math.min(0.72 * tx, 2 * RR / Math.max(1, m - 1));
+    let largL = 0;
+    G.cats.forEach((c, i) => {
+      const y = cy + (m - 1) / 2 * dy - i * dy;
+      const q = new THREE.Mesh(geoCubo(), matCor(corPaleta(i))); const t = 0.32 * tx;
+      q.scale.set(t, t, 0.05); q.position.set(x0L + t / 2, y, 0); g.add(q);
+      const l = tgTxt(`${c} — ${partes[i].pctT.exato ? '' : '≈ '}${partes[i].pctT.txt}%`, { color: '#ffffff', bg: 'rgba(10,28,58,0)', fontSize: 36 }, tx * 0.9);
+      l.position.set(x0L + t + 0.15 + l.scale.x / 2, y, 0); l.userData.legendaSetor = i; g.add(l);
+      largL = Math.max(largL, t + 0.15 + l.scale.x);
+    });
+    const meiaL = (m - 1) / 2 * dy + 0.3;
+    let y1 = Math.max(cy + RR + 0.75, cy + meiaL);
+    if (G.series.length === 2 || G.unidade) {
+      const l = tgTxt(G.series.length === 2 ? G.nomes[0] : G.unidade, { color: '#cfd9ee', bg: 'rgba(10,28,58,0)', fontSize: 32 }, tx * 0.9);
+      l.position.set(x0L + l.scale.x / 2, cy + meiaL + 0.35, 0); l.userData.legendaEixo = true; g.add(l);
+      largL = Math.max(largL, l.scale.x); y1 = Math.max(y1, cy + meiaL + 0.35 + l.scale.y / 2 + 0.1);
+    }
+    R.caixa = { x0: cx - RR - 0.85, x1: x0L + largL + 0.2, y0: Math.min(cy - RR - 0.75, cy - meiaL), y1 };
+    return R;
+  }
+  function grafPicto(g, G, R, tx, op) {
+    const vals = G.series[0], N = G.vale || valeAuto(vals), ics = vals.map(v => iconesDe(v, N));
+    R.vale = N; R.icones = ics;
+    const maxIc = ics.reduce((m, ic) => (ic.total > m ? ic.total : m), 0n);
+    if (maxIc > BigInt(TG_TETO_ICONES)) {
+      const i = ics.findIndex(ic => ic.total === maxIc);
+      R.teto = { i, total: maxIc, sug: valeAuto(vals) };
+      return avisoGrafico(g, R, [`${G.cats[i]}: ${fmtBig(maxIc)} ícones numa linha`, `o pictograma desenha até ${TG_TETO_ICONES} ícones por linha.`, `Use cada ícone valendo mais (ex.: ${fmtEsc(R.teto.sug)}).`]);
+    }
+    const n = G.cats.length, h = Math.min(1.1, (CH - 0.2) / n), pitch = Math.min(h, (CW - 0.4) / Math.max(1, Number(maxIc))), s = pitch * 0.86;
+    R.icone = { pitch, s };
+    const xs = -CW / 2 + 0.2, mat = matIcone(G.icone);
+    let largCat = 0, xFim = xs;
+    G.cats.forEach((c, i) => {
+      const yc = CH - h * (i + 0.5), ic = ics[i];
+      const l = tgTxt(c, { color: '#ffffff', bg: 'rgba(22,58,114,0.9)' }, tx, 3.6, 0.4);
+      if (l) { l.position.set(xs - 0.25 - l.scale.x / 2, yc, Z_FRENTE); l.userData.categoria = i; g.add(l); largCat = Math.max(largCat, l.scale.x); }
+      const nInt = Number(ic.inteiros);
+      for (let k = 0; k < nInt; k++) {
+        const m = new THREE.Mesh(geoPlano(), mat);
+        m.scale.set(s, s, 1); m.position.set(xs + k * pitch + s / 2, yc, 0.02);
+        m.userData.icone = i; m.userData.frac = 1; g.add(m);
+      }
+      let fim = xs + nInt * pitch;
+      if (ic.resto.n > 0n) {
+        const f = fracNum(ic.resto), m = new THREE.Mesh(geoIconeCortado(f), mat);
+        m.scale.set(s * f, s, 1); m.position.set(fim + s * f / 2, yc, 0.02);
+        m.userData.icone = i; m.userData.frac = f; m.userData.fracTxt = fracTexto(ic.resto); g.add(m);
+        fim += s * f;
+      }
+      if (G.valores && !op.semValores) {
+        const l = tgTxt(fmtEsc(vals[i]), { color: '#ffffff', bg: 'rgba(10,28,58,0.82)' }, tx * 0.9);
+        l.position.set(fim + 0.22 + l.scale.x / 2, yc, Z_FRENTE); l.userData.valorBarra = i; g.add(l);
+        fim += 0.22 + l.scale.x;
+      }
+      xFim = Math.max(xFim, fim);
+    });
+    // legenda: [ícone] = 10 litros
+    const yL = CH - h * n - 0.55 * tx, sl = Math.min(0.7, Math.max(s, 0.45));
+    const li = new THREE.Mesh(geoPlano(), mat); li.scale.set(sl, sl, 1); li.position.set(xs + sl / 2, yL, 0.02); li.userData.legendaIcone = true; g.add(li);
+    const un = G.unidade ? ' ' + G.unidade.toLocaleLowerCase('pt-BR') : '';
+    const lt = tgTxt(`= ${fmtEsc(N)}${un}`, { color: '#ffffff', bg: 'rgba(10,28,58,0)', fontSize: 38 }, tx);
+    lt.position.set(xs + sl + 0.15 + lt.scale.x / 2, yL, 0); lt.userData.legendaVale = fmtEsc(N); g.add(lt);
+    R.caixa = { x0: xs - 0.25 - largCat - 0.25, x1: Math.max(xFim, xs + sl + 0.15 + lt.scale.x) + 0.3, y0: yL - Math.max(sl, lt.scale.y) / 2 - 0.25, y1: CH + 0.2 };
+    return R;
+  }
+
+  // ================= Aba 2: cena (gráfico + tabela, ou o desafio) =================
+  function uniao(a, b) { return { x0: Math.min(a.x0, b.x0), x1: Math.max(a.x1, b.x1), y0: Math.min(a.y0, b.y0), y1: Math.max(a.y1, b.y1) }; }
+  function chaveCaixa(c) { return [c.x0, c.x1, c.y0, c.y1].map(v => v.toFixed(2)).join('|') + '|' + telaEstreita.matches; }
+  // Põe a tabela ao lado (tela larga) ou em cima (celular) da caixa `c`; devolve a caixa das duas.
+  function porTabelaAoLado(g, T, c, gap) {
+    const w = T.userData.larg, h = T.userData.alt;
+    if (telaEstreita.matches) T.position.set((c.x0 + c.x1) / 2, c.y1 + gap + h / 2, 0.05);
+    else T.position.set(c.x0 - gap - w / 2, (c.y0 + c.y1) / 2, 0.05);
+    g.add(T);
+    return uniao(c, { x0: T.position.x - w / 2, x1: T.position.x + w / 2, y0: T.position.y - h / 2, y1: T.position.y + h / 2 });
+  }
+  const AFASTA_3D_TG = 1.16;
+  function buildTg() {
+    const st = tgSt(), g = new THREE.Group();
+    refsTg = { anim: [], pizza: null, rotulos: [] };
+    if (!st.linhas.length) return g;
+    // na vista 3D, a parte da figura mais perto da câmera cresce: gráfico + tabela (largos) pedem a câmera um pouco mais longe
+    if (st.desafio) { const c = construirDesafio(g); enquadrar(c, 'desafio|' + chaveCaixa(c), AFASTA_3D_TG); atualizarTextosTg(null); return g; }
+    const G = grafTg();
+    const R = desenharGrafico(g, G, {});
+    refsTg.R = R;
+    let caixa = R.caixa;
+    if (st.tabelaNaTela) {
+      const T = tabelaMesh(cabTabela(st.duas), linhasTabela(G.cats, G.series), {});
+      T.userData.tabelaPrincipal = true;
+      caixa = porTabelaAoLado(g, T, caixa, 0.8);
+    }
+    enquadrar(caixa, chaveCaixa(caixa), AFASTA_3D_TG);
+    if (st.anim) animarTg(performance.now(), true);
+    atualizarTextosTg(R);
+    return g;
+  }
+  // ---------- desafio "Qual gráfico é este?" ----------
+  const LETRAS = 'ABCD';
+  function grafDesafio(D, o) {
+    const faixa = [].concat(...D.opcoes.map(x => [].concat(...x.series)), ...D.base.series).map(numEsc);
+    const valesPicto = [].concat(...D.opcoes.filter(x => x.tipo === 'pictograma').map(x => x.series[0]), D.base.series[0]);
+    return Object.assign({}, D.base.G, {
+      tipo: o.tipo, series: o.tipo === 'setores' || o.tipo === 'pictograma' ? [o.series[0]] : o.series,
+      faixa, cortado: false, valores: false, vale: o.vale || D.base.G.vale || valeAuto(valesPicto.filter(v => v >= 0n)),
+    });
+  }
+  function moldura(g, c, cor, esp) { // retângulo em volta da caixa c
+    const z = Z_FRENTE + 0.2;
+    [[c.x0, c.y0, c.x1, c.y0], [c.x1, c.y0, c.x1, c.y1], [c.x1, c.y1, c.x0, c.y1], [c.x0, c.y1, c.x0, c.y0]].forEach(([a, b, d, e]) => {
+      const m = segmentoTg(g, a, b, d, e, cor, esp, z); m.userData.moldura = true;
+    });
+  }
+  function construirDesafio(g) {
+    const st = tgSt(), D = st.desafio, s = 0.5, txm = 1.7, gap = 0.7, faixaLetra = 0.85, faixaMotivo = 0.75;
+    const celulas = [];
+    // 4 opções: gráficos pequenos (modo 'graficos') ou tabelas (modo 'tabelas')
+    D.opcoes.forEach((o, i) => {
+      const gm = new THREE.Group();
+      let c;
+      if (D.modo === 'graficos') {
+        const R = desenharGrafico(gm, grafDesafio(D, o), { tx: txm, semValores: true });
+        gm.scale.set(s, s, s);
+        c = { x0: R.caixa.x0 * s, x1: R.caixa.x1 * s, y0: R.caixa.y0 * s, y1: R.caixa.y1 * s };
+        gm.userData.opcao = i; gm.userData.tipo = o.tipo;
+      } else {
+        const T = tabelaMesh(cabTabela(o.series.length === 2), linhasTabela(D.base.G.cats, o.series), { tx: 0.95 });
+        T.userData.opcao = i; gm.add(T);
+        c = { x0: -T.userData.larg / 2, x1: T.userData.larg / 2, y0: -T.userData.alt / 2, y1: T.userData.alt / 2 };
+      }
+      celulas.push({ gm, c, o });
+    });
+    const w = Math.max(...celulas.map(k => k.c.x1 - k.c.x0)), h = Math.max(...celulas.map(k => k.c.y1 - k.c.y0));
+    const cw = w + 0.5, chh = h + faixaLetra + faixaMotivo;
+    celulas.forEach((k, i) => {
+      const col = i % 2, lin = Math.floor(i / 2);
+      const left = col * (cw + gap), top = -lin * (chh + gap);
+      const cel = { x0: left, x1: left + cw, y0: top - chh, y1: top };
+      k.cel = cel;
+      // o conteúdo centrado na faixa do meio da célula
+      const cx = (cel.x0 + cel.x1) / 2, cy = top - faixaLetra - h / 2;
+      k.gm.position.set(cx - (k.c.x0 + k.c.x1) / 2, cy - (k.c.y0 + k.c.y1) / 2, 0);
+      g.add(k.gm);
+      const certa = D.certas.includes(i), esc = D.escolha === i;
+      let fundo = 'rgba(253,249,241,0.95)', corT = '#0a1c3a', txt = LETRAS[i];
+      if (D.revelado) { fundo = certa ? 'rgba(62,207,142,0.97)' : 'rgba(255,122,112,0.95)'; corT = certa ? '#06281a' : '#3a0a0a'; txt = LETRAS[i] + (certa ? ' ✓ combina' : ' ✗'); }
+      const L = makeTextSprite(txt, { color: corT, bg: fundo, fontSize: 48, bold: true, scale: escRot() * 1.05 });
+      L.position.set(cel.x0 + 0.1 + L.scale.x / 2, top - faixaLetra / 2, Z_FRENTE + 0.2); L.userData.letra = i; g.add(L);
+      if (esc) {
+        const e = makeTextSprite(D.revelado ? (certa ? 'escolha da turma: acertou!' : 'escolha da turma') : 'escolha da turma', { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 34, bold: true, scale: escRot() * 0.85 });
+        e.position.set(cel.x1 - 0.1 - e.scale.x / 2, top - faixaLetra / 2, Z_FRENTE + 0.2); e.userData.escolha = i; g.add(e);
+        moldura(g, cel, 0xffd93d, 0.07);
+      }
+      if (D.revelado) {
+        moldura(g, { x0: cel.x0 + 0.08, x1: cel.x1 - 0.08, y0: cel.y0 + 0.08, y1: cel.y1 - 0.08 }, certa ? 0x3ecf8e : 0xff7a70, certa ? 0.1 : 0.05);
+        if (!certa) {
+          const dif = D.motivos[i];
+          const m = rotuloQueCabe(dif.length ? dif[0] + (dif.length > 1 ? ' …' : '') : 'não combina', { color: '#ffffff', bg: 'rgba(120,30,30,0.9)', fontSize: 34, bold: true, scale: escRot() * 0.85 }, cw - 0.2, 0.3);
+          if (m) { m.position.set(cx, cel.y0 + faixaMotivo / 2, Z_FRENTE + 0.2); m.userData.motivo = i; g.add(m); }
+        }
+      }
+    });
+    let caixa = { x0: 0, x1: 2 * cw + gap, y0: -(2 * chh + gap), y1: 0 };
+    // o lado "1": a tabela (modo 'graficos') ou o gráfico (modo 'tabelas')
+    if (D.modo === 'graficos') {
+      const T = tabelaMesh(cabTabela(D.base.series.length === 2), linhasTabela(D.base.G.cats, D.base.series), { tx: 1.05 });
+      T.userData.tabelaPrincipal = true;
+      caixa = porTabelaAoLado(g, T, caixa, 1.0);
+    } else {
+      const gg = new THREE.Group();
+      const R = desenharGrafico(gg, Object.assign({}, D.base.G, { valores: false, cortado: false }), {});
+      gg.userData.graficoPrincipal = true;
+      const c = R.caixa, alvo = telaEstreita.matches
+        ? { x: (caixa.x0 + caixa.x1) / 2 - (c.x0 + c.x1) / 2, y: caixa.y1 + 1.0 - c.y0 }
+        : { x: caixa.x0 - 1.0 - c.x1, y: (caixa.y0 + caixa.y1) / 2 - (c.y0 + c.y1) / 2 };
+      gg.position.set(alvo.x, alvo.y, 0);
+      g.add(gg);
+      caixa = uniao(caixa, { x0: c.x0 + alvo.x, x1: c.x1 + alvo.x, y0: c.y0 + alvo.y, y1: c.y1 + alvo.y });
+    }
+    return caixa;
+  }
+
+  // ---------------- Animação: as colunas crescem / os setores abrem ao trocar o tipo ----------------
+  const DUR_TG = 450;
+  function animarTg(agora, soPosicionar) {
+    const st = tgSt(), a = st.anim;
+    if (!a || !refsTg) return;
+    const p = a.dur > 0 ? Math.min(1, Math.max(0, (agora - a.t0) / a.dur)) : 1, e = suave(p);
+    refsTg.anim.forEach(r => {
+      const alt = Math.max(1e-4, r.alt * e), pos = r.base + (r.meio - r.base) * e;
+      if (r.ori === 'v') { r.m.scale.y = alt; r.m.position.y = pos; } else { r.m.scale.x = alt; r.m.position.x = pos; }
+    });
+    if (refsTg.pizza) refsTg.pizza.scale.setScalar(Math.max(0.001, e));
+    (refsTg.rotulos || []).forEach(o => { o.visible = p >= 1; });
+    if (soPosicionar) return;
+    pedirRender();
+    if (p >= 1) { st.anim = null; rebuild(); }
+  }
+  function terminarAnimTg() { const st = tgSt(); if (st.anim) { st.anim = null; } }
+
+  // ================= Aba 2: painel =================
+  function fmtNumTg(v, casas) { return Lab.fmtE(v, casas); }
+  function linhaPasso(ex) { // "de 0 a 50, de 10 em 10 (cada linha da grade vale 5)"
+    const c = ex.casas, g = ex.meio ? ` (cada linha da grade vale ${fmtNumTg(ex.grade, c + 1)})` : '';
+    return `de ${fmtNumTg(ex.ini, c)} a ${fmtNumTg(ex.fim, c)}, de ${fmtNumTg(ex.passo, c)} em ${fmtNumTg(ex.passo, c)}${g}`;
+  }
+  function textoCortado(G, ex) {
+    const vals = [].concat(...G.series), mx = maxBig(vals), mn = minBig(vals);
+    const ini = BigInt(Math.round(ex.ini * ESC_N));
+    const vis = fracao(mx - ini, mn - ini), real = fracao(mx, mn);
+    const nome = G.tipo === 'barras' ? 'a barra' : 'a coluna', maior = G.tipo === 'barras' ? 'mais comprida' : 'mais alta';
+    const vezes = f => medidaCurta(f) + (fracNum(f) < 2 ? ' vez' : ' vezes');
+    if (G.tipo === 'linhas') return `⚠ Eixo cortado: começa em ${fmtEsc(ini)}, e não no 0. A linha atravessa o gráfico quase de baixo a cima, mas de ${fmtEsc(mn)} a ${fmtEsc(mx)} a diferença é só ${fmtEsc(mx - mn)}: a subida e a descida parecem maiores do que são.`;
+    return `⚠ Eixo cortado: começa em ${fmtEsc(ini)}, e não no 0. Na tela, ${nome} de ${fmtEsc(mx)} fica ${medidaCurta(vis)} vezes ${maior} que a de ${fmtEsc(mn)} (${fmtEsc(mx - ini)} ÷ ${fmtEsc(mn - ini)}), mas ${fmtEsc(mx)} é só ${vezes(real)} ${fmtEsc(mn)}. Um eixo que não começa no zero engana a comparação.`;
+  }
+  function atualizarTextosTg(R) {
+    const st = tgSt(), d = document, G = grafTg();
+    const D = st.desafio;
+    d.getElementById('tgStatTipo').textContent = D ? (D.modo === 'graficos' ? 'Desafio: 1 tabela, 4 gráficos' : 'Desafio: 1 gráfico, 4 tabelas') : TG_NOME_TIPO[st.tipo];
+    const tot = G.series.map(s => fmtEsc(somaBig(s)));
+    d.getElementById('tgStatTotal').textContent = G.series.length === 2 ? `${G.nomes[0]} ${tot[0]} · ${G.nomes[1]} ${tot[1]}` : tot[0];
+    let escala = '—';
+    if (R && R.ex) escala = (R.ex.cortado ? 'eixo cortado: ' : '') + linhaPasso(R.ex);
+    else if (R && R.vale) escala = `cada ícone vale ${fmtEsc(R.vale)}`;
+    else if (R && R.partes) escala = 'círculo = total = 100% = 360°';
+    d.getElementById('tgStatEscala').textContent = escala;
+    // tabela do painel (com as contas do tipo de gráfico)
+    const set = st.tipo === 'setores' && R && R.partes, pic = st.tipo === 'pictograma' && R && R.icones;
+    const cab = cabTabela(st.duas).map(escHtml);
+    let html = '<table class="tg-tab"><thead><tr>' + cab.map(c => `<th>${c}</th>`).join('') + (set ? '<th>Parte</th><th>%</th><th>Ângulo</th>' : '') + (pic ? '<th>Ícones</th>' : '') + '</tr></thead><tbody>';
+    G.cats.forEach((c, i) => {
+      html += `<tr><td>${escHtml(c)}</td>` + G.series.map(s => `<td>${fmtEsc(s[i])}</td>`).join('');
+      if (set) { const p = R.partes[i]; html += `<td>${fracTexto(p.f)}</td><td>${p.pctT.exato ? '' : '≈ '}${p.pctT.txt}%</td><td>${p.angT.exato ? '' : '≈ '}${p.angT.txt}°</td>`; }
+      if (pic) html += `<td>${textoIcones(R.icones[i])}</td>`;
+      html += '</tr>';
+    });
+    html += '</tbody><tfoot><tr><td>Total</td>' + tot.map(t => `<td>${t}</td>`).join('') + (set ? '<td>1</td><td>100%</td><td>360°</td>' : '') + (pic ? '<td></td>' : '') + '</tr></tfoot></table>';
+    d.getElementById('tgTabelaBox').innerHTML = html;
+    // como ler
+    const lin = [];
+    if (D) lin.push(D.modo === 'graficos' ? 'Cada gráfico (A, B, C, D) foi feito com uma tabela. Só um deles combina com a tabela: confira categoria por categoria, lendo a escala.' : 'Cada tabela (A, B, C, D) daria um gráfico. Só uma tem os dados do gráfico: leia o gráfico na escala e compare.');
+    else {
+      lin.push(TG_DICA_TIPO[st.tipo]);
+      if (R && R.ex) {
+        lin.push(`<b>Escala:</b> ${linhaPasso(R.ex)}.` + (R.ex.meio ? ' A linha sem número fica no meio de dois números do eixo.' : ''));
+        if (R.ex.cortado) lin.push(textoCortado(G, R.ex));
+      }
+      if (set) {
+        const p0 = R.partes.findIndex((p, i) => G.series[0][i] > 0n), p = R.partes[p0], t = somaBig(G.series[0]);
+        lin.push(`<b>Ângulo de cada setor</b> = valor ÷ total × 360°. Ex.: ${escHtml(G.cats[p0])}: ${fmtEsc(G.series[0][p0])} ÷ ${fmtEsc(t)} × 360° = ${fracTexto(p.f)} × 360° ${p.angT.exato ? '=' : '≈'} ${p.angT.txt}°.`);
+        const soma = somaPctEscrita(R.partes);
+        if (R.partes.some(q => !q.pctT.exato)) lin.push(`As porcentagens com ≈ foram arredondadas para 1 casa; ${soma === 10000n ? 'mesmo assim, a soma dá 100%.' : `por isso, somadas, dão ${fmtDecimal(soma, 2).replace(/,?0+$/, '')}% (sem arredondar, a soma é exatamente 100%).`}`);
+        if (st.duas) lin.push(`Setores mostram uma coluna de valores só: mostrei a 1ª (${escHtml(G.nomes[0])}).`);
+      }
+      if (pic) {
+        const i = R.icones.findIndex(ic => ic.resto.n > 0n), k = i >= 0 ? i : 0;
+        lin.push(`<b>Cada ícone vale ${fmtEsc(R.vale)}.</b> Ex.: ${escHtml(G.cats[k])}: ${fmtEsc(G.series[0][k])} ÷ ${fmtEsc(R.vale)} = ${medidaTexto(R.icones[k].q)} → ${textoIcones(R.icones[k])}.` + (R.icones.some(ic => ic.resto.n > 0n) ? ` Um pedaço de ícone vale o mesmo pedaço de ${fmtEsc(R.vale)} (meio ícone = ${medidaCurta(fracao(R.vale, 2n * ESC))}).` : ''));
+        if (st.duas) lin.push(`O pictograma mostra uma coluna de valores só: mostrei a 1ª (${escHtml(G.nomes[0])}).`);
+      }
+    }
+    d.getElementById('tgComoLer').innerHTML = lin.map(t => `<div class="linha">${t}</div>`).join('');
+    // avisos do gráfico e da escala
+    const avTipo = d.getElementById('tgTipoAviso');
+    avTipo.textContent = !D && R && R.aviso && !R.teto ? '⚠ ' + R.aviso.join(' ') : '';
+    avTipo.classList.toggle('aviso-erro', !!avTipo.textContent);
+    const avEsc = d.getElementById('tgEscalaAviso');
+    let info = '';
+    if (!D && R && R.ex) {
+      const ex = R.ex;
+      if (ex.info.excesso) { const e = ex.info.excesso; info = `Com passo ${fmtEsc(st.passo)}, o eixo de ${fmtNumTg(e.ini, e.casas)} a ${fmtNumTg(e.fim, e.casas)} teria ${fmtBig(BigInt(e.marcas))} marcas: o gráfico mostra até ${TG_TETO_MARCAS}. Usei o passo automático (${fmtNumTg(ex.passo, ex.casas)}).`; }
+      if (st.cortado && ex.info.naoCorta) info += (info ? ' ' : '') + 'Aqui não dá para cortar o eixo: há valor zero ou negativo, ou o começo cairia no 0. O eixo continua começando no 0.';
+      if (st.meio && !ex.meio) info += (info ? ' ' : '') + 'Com mais de 25 marcas no eixo, a linha do meio fica de fora (a grade ficaria cheia demais).';
+    }
+    avEsc.textContent = info;
+    const avVale = d.getElementById('tgValeAviso');
+    if (!d.getElementById('tgValeInput').classList.contains('campo-invalido')) {
+      avVale.classList.remove('aviso-erro');
+      avVale.textContent = !D && R && R.teto ? `Com cada ícone valendo ${fmtEsc(R.vale)}, ${G.cats[R.teto.i]} precisaria de ${fmtBig(R.teto.total)} ícones numa linha: o pictograma desenha até ${TG_TETO_ICONES}. Use um valor maior para o ícone (ex.: ${fmtEsc(R.teto.sug)}).` : '';
+    }
+    atualizarBotoesTg();
+    atualizarDesafioUI();
+    // pílula do topo
+    const titulo = st.titulo || 'Sua tabela';
+    updateShapeNameBanner(D ? (D.modo === 'graficos' ? 'Qual gráfico representa a tabela?' : 'Qual tabela tem os dados do gráfico?') : titulo + ' — ' + TG_NOME_TIPO[st.tipo]);
+  }
+  function atualizarBotoesTg() {
+    const st = tgSt(), d = document, comEixo = st.tipo !== 'setores' && st.tipo !== 'pictograma';
+    d.querySelectorAll('.tg-tipo-btn').forEach(b => { const a = b.dataset.tipo === st.tipo; b.classList.toggle('active', a); b.setAttribute('aria-pressed', a ? 'true' : 'false'); });
+    const liga = (id, on, txtOn, txtOff) => { const b = d.getElementById(id); b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); if (txtOn) b.textContent = on ? txtOn : txtOff; };
+    liga('tgMeioBtn', st.meio);
+    liga('tgCortadoBtn', st.cortado, '✂ Eixo cortado (ligado)', '✂ Eixo cortado');
+    liga('tgValoresBtn', st.valores);
+    liga('tgTabelaTelaBtn', st.tabelaNaTela);
+    liga('tgDuasBtn', st.duas, '− Tirar a 2ª coluna de valores', '+ 2ª coluna de valores (comparar dois grupos)');
+    ['tgMeioBtn', 'tgCortadoBtn', 'tgPassoInput', 'tgPassoAutoBtn'].forEach(id => { d.getElementById(id).disabled = !comEixo; });
+    d.getElementById('tgEscalaGrupo').classList.toggle('hidden', !comEixo);
+    d.getElementById('tgPictoGrupo').classList.toggle('hidden', st.tipo !== 'pictograma');
+    d.getElementById('tgTipoDica').textContent = TG_DICA_TIPO[st.tipo];
+    d.getElementById('tgCabS2').classList.toggle('hidden', !st.duas);
+    d.getElementById('tgLinhaBtn').disabled = st.linhasTxt.length >= TG_TETO_LINHAS;
+  }
+  function atualizarDesafioUI() {
+    const st = tgSt(), D = st.desafio, d = document;
+    d.getElementById('tgDesafioJogo').classList.toggle('hidden', !D);
+    const box = d.getElementById('tgDesafioBox');
+    if (!D) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    d.querySelectorAll('.tg-escolha').forEach(b => {
+      const i = +b.dataset.i, a = D.escolha === i;
+      b.classList.toggle('active', a); b.setAttribute('aria-pressed', a ? 'true' : 'false');
+      b.classList.toggle('btn-verde', D.revelado && D.certas.includes(i));
+    });
+    d.getElementById('tgRevelarBtn').disabled = D.revelado;
+    box.classList.remove('hidden');
+    const pergunta = D.modo === 'graficos' ? 'Qual gráfico representa a tabela?' : 'Qual tabela tem os dados do gráfico?';
+    let html = `<b>${pergunta}</b>`;
+    if (!D.revelado) html += '<br>A turma escolhe A, B, C ou D (toque na letra, no painel). Depois toque em <b>Revelar</b>.';
+    else {
+      const c = D.certas.map(i => LETRAS[i]);
+      html += '<div class="resposta">' + (c.length === 1 ? `Combina: <b>${c[0]}</b>.` : c.length ? `Combinam: <b>${listaE(c)}</b>.` : 'Nenhuma opção combina.') + '</div>';
+      html += D.opcoes.map((o, i) => D.certas.includes(i) ? `<div class="linha">✓ <b>${LETRAS[i]}</b>: os mesmos dados${D.modo === 'graficos' && o.tipo === 'setores' ? ' (as mesmas partes do total)' : ''}.</div>` : `<div class="linha">✗ <b>${LETRAS[i]}</b>: ${escHtml(listaE(D.motivos[i]))}.</div>`).join('');
+      if (D.escolha !== null) html += `<div class="linha">${D.certas.includes(D.escolha) ? `A turma escolheu ${LETRAS[D.escolha]}: acertou!` : `A turma escolheu ${LETRAS[D.escolha]}; a certa é ${listaE(c)}.`}</div>`;
+    }
+    box.innerHTML = html;
+  }
+
+  // ================= Aba 2: caixas da tabela =================
+  function validarTabelaTg(linhasTxt, duas) {
+    const erros = linhasTxt.map(() => ({ c: '', v: '', v2: '' }));
+    const linhas = [];
+    const vistos = new Map();
+    const valor = (t) => validarValor(String(t == null ? '' : t).trim().replace(/\s*%$/, ''));
+    linhasTxt.forEach((l, i) => {
+      const c = String(l.c == null ? '' : l.c).trim();
+      if (!c) erros[i].c = 'Digite o nome da categoria.';
+      else if (c.length > MAX_ROTULO) erros[i].c = `Use um nome curto (até ${MAX_ROTULO} letras).`;
+      else { const k = c.toLocaleLowerCase('pt-BR'); if (vistos.has(k)) erros[i].c = 'Categoria repetida: junte as duas linhas numa só.'; else vistos.set(k, i); }
+      const r = valor(l.v); if (r.erro) erros[i].v = r.erro;
+      let r2 = { s: null };
+      if (duas) { r2 = valor(l.v2); if (r2.erro) erros[i].v2 = r2.erro; }
+      linhas.push({ c, s: r.s, s2: r2.s });
+    });
+    const ok = erros.every(e => !e.c && !e.v && !e.v2);
+    return { ok, erros, linhas };
+  }
+  function renderTabelaTg() {
+    const st = tgSt(), box = document.getElementById('tgTabela');
+    const so1 = st.linhasTxt.length <= 1;
+    box.innerHTML = st.linhasTxt.map((l, i) => `<div class="mmm-linha tg-linha"><input type="text" class="campo tg-c" autocomplete="off" data-i="${i}" value="${escHtml(l.c)}" aria-label="Categoria da linha ${i + 1}"><input type="text" class="campo tg-v" inputmode="decimal" autocomplete="off" data-i="${i}" value="${escHtml(l.v)}" aria-label="Valor da linha ${i + 1}">` +
+      (st.duas ? `<input type="text" class="campo tg-v2" inputmode="decimal" autocomplete="off" data-i="${i}" value="${escHtml(l.v2 == null ? '' : l.v2)}" aria-label="Segundo valor da linha ${i + 1}">` : '') +
+      `<button class="mmm-tirar tg-tirar" data-i="${i}" aria-label="Tirar a linha ${i + 1}" title="Tirar esta linha"${so1 ? ' disabled' : ''}>×</button></div>`).join('');
+    const campos = () => ['tg-c', 'tg-v', 'tg-v2'].map(k => Array.from(box.querySelectorAll('.' + k)));
+    const aplicar = (final) => {
+      const s2 = tgSt(), [cs, vs, v2s] = campos();
+      cs.forEach(inp => { s2.linhasTxt[+inp.dataset.i].c = inp.value; });
+      vs.forEach(inp => { s2.linhasTxt[+inp.dataset.i].v = inp.value; });
+      v2s.forEach(inp => { s2.linhasTxt[+inp.dataset.i].v2 = inp.value; });
+      const r = validarTabelaTg(s2.linhasTxt, s2.duas);
+      [[cs, 'c'], [vs, 'v'], [v2s, 'v2']].forEach(([lista, k]) => lista.forEach(inp => { const e = r.erros[+inp.dataset.i][k]; if (!e) marcar(inp, ''); else if (final) marcar(inp, e); }));
+      mostrarAvisos(document.getElementById('tgTabelaAviso'), cs.concat(vs, v2s), '');
+      if (!r.ok) return;
+      if (final) {
+        vs.forEach(inp => { inp.value = fmtEsc(r.linhas[+inp.dataset.i].s); s2.linhasTxt[+inp.dataset.i].v = inp.value; });
+        v2s.forEach(inp => { inp.value = fmtEsc(r.linhas[+inp.dataset.i].s2); s2.linhasTxt[+inp.dataset.i].v2 = inp.value; });
+        cs.forEach(inp => { inp.value = r.linhas[+inp.dataset.i].c; s2.linhasTxt[+inp.dataset.i].c = inp.value; });
+      }
+      const nova = JSON.stringify(r.linhas.map(l => [l.c, String(l.s), String(l.s2)]));
+      const velha = JSON.stringify(s2.linhas.map(l => [l.c, String(l.s), String(l.s2)]));
+      if (nova !== velha) { s2.linhas = r.linhas; mudouTg(); limparExemploTg(); rebuildNoQuadro(); }
+    };
+    campos().forEach(lista => lista.forEach(inp => {
+      inp.addEventListener('input', () => aplicar(false));
+      inp.addEventListener('change', () => aplicar(true));
+    }));
+    box.querySelectorAll('.tg-tirar').forEach(b => b.addEventListener('click', () => {
+      const s2 = tgSt();
+      if (s2.linhasTxt.length <= 1) return;
+      s2.linhasTxt.splice(parseInt(b.dataset.i, 10), 1);
+      renderTabelaTg(); aplicarTabelaTgDoTexto();
+    }));
+    document.getElementById('tgLinhaBtn').disabled = st.linhasTxt.length >= TG_TETO_LINHAS;
+  }
+  function aplicarTabelaTgDoTexto() {
+    const st = tgSt(), r = validarTabelaTg(st.linhasTxt, st.duas), box = document.getElementById('tgTabela');
+    const todos = [];
+    [['tg-c', 'c'], ['tg-v', 'v'], ['tg-v2', 'v2']].forEach(([cl, k]) => box.querySelectorAll('.' + cl).forEach(inp => { marcar(inp, r.erros[+inp.dataset.i][k]); todos.push(inp); }));
+    mostrarAvisos(document.getElementById('tgTabelaAviso'), todos, '');
+    if (r.ok) { st.linhas = r.linhas; mudouTg(); limparExemploTg(); }
+    rebuild();
+  }
+  function novaLinhaTg() {
+    const st = tgSt(), aviso = document.getElementById('tgTabelaAviso');
+    if (st.linhasTxt.length >= TG_TETO_LINHAS) { aviso.textContent = `⚠ A tabela tem no máximo ${TG_TETO_LINHAS} linhas (com mais, os nomes não cabem embaixo das colunas e os setores ficam finos demais).`; aviso.classList.add('aviso-erro'); return; }
+    let k = st.linhasTxt.length + 1, nome = 'Item ' + k;
+    const usados = new Set(st.linhasTxt.map(l => String(l.c).trim().toLocaleLowerCase('pt-BR')));
+    while (usados.has(nome.toLocaleLowerCase('pt-BR'))) nome = 'Item ' + (++k);
+    st.linhasTxt.push({ c: nome, v: '1', v2: st.duas ? '1' : null });
+    renderTabelaTg(); aplicarTabelaTgDoTexto();
+  }
+  function alternarDuas() {
+    const st = tgSt();
+    st.duas = !st.duas;
+    if (st.duas) { st.linhasTxt.forEach(l => { if (l.v2 == null || l.v2 === '') l.v2 = l.v; }); if (!st.cab.s2) { st.cab.s2 = 'Grupo 2'; document.getElementById('tgCabS2').value = st.cab.s2; } }
+    renderTabelaTg(); aplicarTabelaTgDoTexto();
+  }
+  function usarTabelaTexto() {
+    const inp = document.getElementById('tgListaInput'), aviso = document.getElementById('tgListaAviso');
+    const itens = lerTabelaTexto(inp.value);
+    let erro = '';
+    if (!itens.length) erro = 'Digite pelo menos uma linha (ex.: Caju: 9; Manga: 12).';
+    else if (itens.some(x => x.ruim || !x.v)) erro = 'Escreva cada linha com o nome e o valor, separados por dois-pontos, e as linhas separadas por ponto e vírgula (ex.: Caju: 9; Manga: 12). Para duas colunas: 6º: 15 / 13.';
+    else if (itens.length > TG_TETO_LINHAS) erro = `Use até ${TG_TETO_LINHAS} linhas.`;
+    else if (itens.some(x => x.v2 !== null) && itens.some(x => x.v2 === null)) erro = 'Com duas colunas de valores, escreva os dois em todas as linhas (ex.: 6º: 15 / 13).';
+    let r = null;
+    if (!erro) {
+      const duas = itens[0].v2 !== null;
+      r = validarTabelaTg(itens, duas);
+      if (!r.ok) { const e = r.erros.map((x, i) => (x.c || x.v || x.v2) ? `${itens[i].c || 'linha ' + (i + 1)}: ${x.c || x.v || x.v2}` : '').filter(Boolean); erro = e.slice(0, 2).join(' '); }
+      else { carregarTabelaTg(itens.map(x => duas ? [x.c, x.v, x.v2] : [x.c, x.v]), null, null); }
+    }
+    if (erro) { marcarCampo(inp, aviso, erro); return; }
+    marcarCampo(inp, aviso, '', `Tabela com ${fmtBig(BigInt(itens.length))} ${itens.length === 1 ? 'linha' : 'linhas'}.`);
+  }
+  function sortearTabelaTg() {
+    const nomes = ['Caju', 'Manga', 'Goiaba', 'Acerola', 'Cajá', 'Coco', 'Graviola', 'Siriguela'];
+    embaralhar(nomes, rnd);
+    const n = 4 + Math.floor(rnd() * 3);
+    carregarTabelaTg(nomes.slice(0, n).map(c => [c, 1 + Math.floor(rnd() * 20)]), 'Valores sorteados', null);
+  }
+  function limparExemploTg() { document.getElementById('tgExemplo').value = ''; }
+  // Carrega uma tabela: linhas [[categoria, valor], …] ou [[categoria, valor, valor 2], …]; cab: [categoria, série 1, série 2].
+  function carregarTabelaTg(linhas, titulo, cab) {
+    const st = tgSt();
+    terminarAnimTg();
+    st.duas = linhas.length > 0 && linhas[0].length > 2;
+    const txt = v => (typeof v === 'number' ? fmtEsc(escalaDeNumero(v)) : String(v));
+    st.linhasTxt = linhas.map(l => ({ c: String(l[0]), v: txt(l[1]), v2: st.duas ? txt(l[2]) : null }));
+    if (cab) { st.cab = { c: cab[0] || '', s1: cab[1] || '', s2: cab[2] || '' }; ['tgCabC', 'tgCabS1', 'tgCabS2'].forEach((id, k) => { document.getElementById(id).value = [st.cab.c, st.cab.s1, st.cab.s2][k]; }); }
+    if (titulo !== null) { st.titulo = titulo || ''; document.getElementById('tgTitulo').value = st.titulo; }
+    const r = validarTabelaTg(st.linhasTxt, st.duas);
+    st.linhas = r.linhas;
+    st.linhasTxt.forEach((l, i) => { if (r.linhas[i].s !== null && !r.erros[i].v) l.v = fmtEsc(r.linhas[i].s); if (st.duas && r.linhas[i].s2 !== null && !r.erros[i].v2) l.v2 = fmtEsc(r.linhas[i].s2); });
+    mudouTg();
+    ['tgTabelaAviso', 'tgListaAviso'].forEach(id => { const a = document.getElementById(id); a.textContent = ''; a.classList.remove('aviso-erro'); });
+    marcar(document.getElementById('tgListaInput'), '');
+    renderTabelaTg(); rebuild();
+  }
+  function carregarExemploTg(chave) {
+    const ex = EXEMPLOS_TG[chave];
+    if (!ex) return;
+    const st = tgSt();
+    st.tipo = ex.tipo; st.icone = ex.icone || '🙂'; st.vale = ex.vale ? escalaDeNumero(ex.vale) : null;
+    st.passo = null; st.meio = false; st.cortado = false;
+    document.getElementById('tgIcone').value = st.icone;
+    document.getElementById('tgValeInput').value = st.vale ? fmtEsc(st.vale) : '';
+    document.getElementById('tgPassoInput').value = '';
+    ['tgValeInput', 'tgPassoInput'].forEach(id => marcar(document.getElementById(id), ''));
+    ['tgValeAviso', 'tgPassoAviso'].forEach(id => { const a = document.getElementById(id); a.textContent = ''; a.classList.remove('aviso-erro'); });
+    carregarTabelaTg(ex.linhas, ex.titulo, ex.cab);
+    document.getElementById('tgExemplo').value = chave;
+  }
+  function escolherTipo(tipo) {
+    const st = tgSt();
+    if (!TG_TIPOS.includes(tipo)) return;
+    const mudou = st.tipo !== tipo;
+    st.tipo = tipo; st.desafio = null;
+    terminarAnimTg();
+    if (mudou && !movimentoReduzido() && (tipo === 'colunas' || tipo === 'barras' || tipo === 'setores')) st.anim = { t0: performance.now(), dur: DUR_TG };
+    rebuild();
+  }
+  function definirPasso(txt) { // '' = automático
+    const st = tgSt(), inp = document.getElementById('tgPassoInput'), aviso = document.getElementById('tgPassoAviso');
+    if (String(txt == null ? '' : txt).trim() === '') { st.passo = null; marcarCampo(inp, aviso, ''); inp.value = ''; st.desafio = null; rebuild(); return; }
+    const r = validarValor(txt);
+    if (r.erro) { marcarCampo(inp, aviso, r.erro); return; }
+    if (r.s <= 0n) { marcarCampo(inp, aviso, 'O passo tem de ser maior que 0 (ex.: 5).'); return; }
+    marcarCampo(inp, aviso, '');
+    inp.value = fmtEsc(r.s);
+    st.passo = r.s; st.desafio = null; rebuild();
+  }
+  function definirVale(txt) {
+    const st = tgSt(), inp = document.getElementById('tgValeInput'), aviso = document.getElementById('tgValeAviso');
+    if (String(txt == null ? '' : txt).trim() === '') { st.vale = null; marcarCampo(inp, aviso, ''); inp.value = ''; st.desafio = null; rebuild(); return; }
+    const r = validarValor(txt);
+    if (r.erro) { marcarCampo(inp, aviso, r.erro); return; }
+    if (r.s <= 0n) { marcarCampo(inp, aviso, 'Cada ícone tem de valer mais que 0 (ex.: 5).'); return; }
+    marcarCampo(inp, aviso, '');
+    inp.value = fmtEsc(r.s);
+    st.vale = r.s; st.desafio = null; rebuild();
+  }
+  function alternarTg(chave) { const st = tgSt(); st[chave] = !st[chave]; st.desafio = null; terminarAnimTg(); rebuild(); }
+
+  // ---------------- Desafio "Qual gráfico é este?" ----------------
+  // modo 'graficos': a tabela e 4 gráficos; 'tabelas': o gráfico e 4 tabelas. Sem `fixo`, as 3 opções
+  // erradas são sorteadas com os erros comuns; com `fixo` (modo aula, testes), vêm prontas:
+  // { opcoes: [{ tipo?, series: [[números], …], vale? }] }. Em todos os casos o LABORATÓRIO decide
+  // qual opção combina, comparando os dados (setores: as partes do total).
+  function iniciarDesafio(modo, fixo) {
+    const st = tgSt(), aviso = document.getElementById('tgDesafioAviso');
+    terminarAnimTg();
+    const G = grafTg();
+    const avisa = t => { aviso.textContent = '⚠ ' + t; aviso.classList.add('aviso-erro'); return false; };
+    aviso.textContent = ''; aviso.classList.remove('aviso-erro');
+    if (G.cats.length < 2) return avisa('Para o desafio, a tabela precisa de pelo menos 2 linhas.');
+    const so1 = G.tipo === 'setores' || G.tipo === 'pictograma';
+    const base = { G: Object.assign({}, G, { valores: false, cortado: false }), series: so1 ? [G.series[0]] : G.series };
+    base.G.series = base.series;
+    if (so1 && (base.series[0].some(v => v < 0n) || somaBig(base.series[0]) === 0n)) return avisa('Com esses valores não dá para fazer ' + (G.tipo === 'setores' ? 'gráfico de setores' : 'pictograma') + ': veja o aviso do gráfico.');
+    let opcoes;
+    if (fixo) opcoes = fixo.opcoes.map(o => ({ tipo: o.tipo || G.tipo, series: o.series.map(s => s.map(v => (typeof v === 'bigint' ? v : escalaDeNumero(v)))), vale: o.vale != null ? escalaDeNumero(o.vale) : null }));
+    else {
+      let g;
+      if (G.tipo === 'pictograma') g = G.vale || valeAuto(base.series[0]);
+      else if (G.tipo === 'setores') { const mx = maxBig(base.series[0]); g = mx / 4n / ESC * ESC; if (g === 0n) g = mx / 4n > 0n ? mx / 4n : 1n; }
+      else { const ex = eixoTg(Object.assign({}, G, { cortado: false })); g = BigInt(Math.max(1, Math.round(ex.grade * ESC_N))); }
+      const dist = distratoresTg(G.tipo, base.series, g, rnd);
+      if (dist.length < 3) return avisa('Não consegui montar 3 opções diferentes com esses dados: mude algum valor e tente de novo.');
+      const certa = Math.floor(rnd() * 4);
+      const series = dist.slice(); series.splice(certa, 0, base.series.map(s => s.slice()));
+      opcoes = series.map(s => ({ tipo: G.tipo, series: s, vale: G.tipo === 'pictograma' ? (G.vale || null) : null }));
+    }
+    const D = { modo, base, opcoes, escolha: null, revelado: false };
+    D.certas = opcoes.map((o, i) => (combinaTg(o.tipo, base.series, o.series) ? i : -1)).filter(i => i >= 0);
+    D.motivos = opcoes.map(o => diferencasTg(o.tipo, G.cats, G.nomes, base.series, o.series, fmtEsc));
+    st.desafio = D;
+    rebuild();
+    return true;
+  }
+  function escolherDesafio(i) { const D = tgSt().desafio; if (!D || D.revelado) return; D.escolha = D.escolha === i ? null : i; rebuild(); }
+  function revelarDesafio() { const D = tgSt().desafio; if (!D) return; D.revelado = true; rebuild(); }
+  function sairDesafio() { const st = tgSt(); st.desafio = null; document.getElementById('tgDesafioAviso').textContent = ''; rebuild(); }
+  function outroDesafio() { const D = tgSt().desafio; iniciarDesafio(D ? D.modo : 'graficos'); }
+
+  // ---------------- Ligações dos controles da aba 2 ----------------
+  document.getElementById('tgExemplo').addEventListener('change', () => carregarExemploTg(document.getElementById('tgExemplo').value));
+  document.getElementById('tgTitulo').addEventListener('input', () => { tgSt().titulo = document.getElementById('tgTitulo').value.trim(); atualizarTextosTg(refsTg && refsTg.R); });
+  [['tgCabC', 'c'], ['tgCabS1', 's1'], ['tgCabS2', 's2']].forEach(([id, k]) => {
+    const inp = document.getElementById(id);
+    inp.addEventListener('input', () => { tgSt().cab[k] = inp.value.trim().slice(0, MAX_ROTULO); rebuildNoQuadro(); });
+  });
+  document.getElementById('tgLinhaBtn').addEventListener('click', novaLinhaTg);
+  document.getElementById('tgDuasBtn').addEventListener('click', alternarDuas);
+  document.getElementById('tgSortearBtn').addEventListener('click', sortearTabelaTg);
+  document.getElementById('tgListaBtn').addEventListener('click', usarTabelaTexto);
+  document.querySelectorAll('.tg-tipo-btn').forEach(b => b.addEventListener('click', () => escolherTipo(b.dataset.tipo)));
+  document.getElementById('tgPassoInput').addEventListener('change', () => definirPasso(document.getElementById('tgPassoInput').value));
+  document.getElementById('tgPassoInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); definirPasso(document.getElementById('tgPassoInput').value); } });
+  document.getElementById('tgPassoAutoBtn').addEventListener('click', () => definirPasso(''));
+  document.getElementById('tgMeioBtn').addEventListener('click', () => alternarTg('meio'));
+  document.getElementById('tgCortadoBtn').addEventListener('click', () => alternarTg('cortado'));
+  document.getElementById('tgValoresBtn').addEventListener('click', () => alternarTg('valores'));
+  document.getElementById('tgTabelaTelaBtn').addEventListener('click', () => alternarTg('tabelaNaTela'));
+  document.getElementById('tgIcone').addEventListener('change', () => { tgSt().icone = document.getElementById('tgIcone').value; tgSt().desafio = null; rebuild(); });
+  document.getElementById('tgValeInput').addEventListener('change', () => definirVale(document.getElementById('tgValeInput').value));
+  document.getElementById('tgValeInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); definirVale(document.getElementById('tgValeInput').value); } });
+  document.getElementById('tgDesafioGraficosBtn').addEventListener('click', () => iniciarDesafio('graficos'));
+  document.getElementById('tgDesafioTabelasBtn').addEventListener('click', () => iniciarDesafio('tabelas'));
+  document.querySelectorAll('.tg-escolha').forEach(b => b.addEventListener('click', () => escolherDesafio(+b.dataset.i)));
+  document.getElementById('tgRevelarBtn').addEventListener('click', revelarDesafio);
+  document.getElementById('tgOutroBtn').addEventListener('click', outroDesafio);
+  document.getElementById('tgSairDesafioBtn').addEventListener('click', sairDesafio);
+
   function rebuild() {
     rebuildPendente = false;
     scene.remove(planeGroup);
     liberar(planeGroup);
     limparCacheRotulosSeGrande();
     planeGroup = new THREE.Group();
-    planeGroup.add(buildMmm());
+    planeGroup.add(state.tab === 'tg' ? buildTg() : buildMmm());
     scene.add(planeGroup);
     pedirRender();
   }
 
   // ================= Abas, endereço #aba= e Praticar =================
-  const SUBTITULOS = { mmm: 'Média, moda e mediana — nivele as barras, ponha em ordem e ache o que mais se repete' };
-  const DICAS = { mmm: 'Mude os valores no painel · toque em Nivelar (média), Ordenar (mediana) ou Moda' };
+  const SUBTITULOS = { mmm: 'Média, moda e mediana — nivele as barras, ponha em ordem e ache o que mais se repete',
+    tg: 'Tabela ↔ Gráfico — a mesma tabela em colunas, barras, linhas, setores e pictograma' };
+  const DICAS = { mmm: 'Mude os valores no painel · toque em Nivelar (média), Ordenar (mediana) ou Moda',
+    tg: 'Mude a tabela no painel · escolha o tipo de gráfico · 🧩 Qual gráfico é este?' };
+  const ROTULO_CENA = { mmm: 'Gráfico de colunas dos dados. As medidas aparecem no painel de resultados.',
+    tg: 'Gráfico feito com a tabela do painel. A tabela, as porcentagens e as contas aparecem no painel de resultados.' };
   const DICA_VISTA = {
     '2d': ' · arraste o vazio para deslizar · pinça ou roda do mouse para zoom' + (Lab.toque ? '' : ' · V: ver em 3D'),
     '3d': ' · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom' + (Lab.toque ? '' : ' · V: ver em 2D'),
@@ -1689,7 +2797,7 @@
     document.getElementById('hintText').innerHTML = '<span class="dot"></span> ' + dica;
     document.getElementById('hintGaveta').textContent = dica;
   }
-  const NOMES_ABA = { mmm: 'Média, moda e mediana' };
+  const NOMES_ABA = { mmm: 'Média, moda e mediana', tg: 'Tabela ↔ Gráfico' };
   function abaDoSlug(slug) {
     if (!slug) return null;
     if (NOMES_ABA[slug]) return slug;
@@ -1707,8 +2815,8 @@
     if (btn) btn.click();
   }
   window.addEventListener('hashchange', abrirAbaDoEndereco);
-  const PRATICAR = { mmm: ['9P1'] };
-  const TITULOS_LISTA = { '9P1': 'Média, moda e mediana' };
+  const PRATICAR = { mmm: ['9P1'], tg: ['9P2'] };
+  const TITULOS_LISTA = { '9P1': 'Média, moda e mediana', '9P2': 'Tabelas e gráficos' };
   const QUESTOES_POR_LISTA = 25;
   document.querySelectorAll('.praticar').forEach(bloco => {
     const lista = PRATICAR[bloco.dataset.praticar] || [];
@@ -1718,8 +2826,9 @@
   });
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      terminarAnimacao();
+      terminarAnimacao(); terminarAnimTg();
       state.tab = btn.dataset.tab;
+      renderer.domElement.setAttribute('aria-label', ROTULO_CENA[state.tab]);
       document.querySelectorAll('.tab-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
       document.querySelectorAll('.tabpanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
       document.querySelectorAll('.statspanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
@@ -1727,7 +2836,7 @@
       vistaDaAba(); // cada aba abre na sua vista padrão: nada "vaza" da aba anterior
       atualizarDica();
       atualizarEndereco();
-      mmmSt().chaveQuadro = '';
+      state[state.tab].chaveQuadro = '';
       medirTopo();
       rebuild();
       if (Lab.aula) Lab.aula.trocouAba(); // modo aula: perguntas da aba nova, pergunta 1, passo 1
@@ -1777,7 +2886,7 @@
     textosDosBotoesPainel();
     medirTopo();
     aplicarProjecao();
-    mmmSt().chaveQuadro = '';
+    state[state.tab].chaveQuadro = '';
     rebuildNoQuadro(); // os rótulos mudam de tamanho no celular
   }
   if (telaEstreita.addEventListener) telaEstreita.addEventListener('change', aoMudarLargura);
@@ -1904,6 +3013,7 @@
     if (rebuildPendente) rebuild();
     if (vista.anim) passoAnimacaoVista(performance.now());
     animarMmm(performance.now()); // nivelar e ordenar
+    animarTg(performance.now());  // colunas crescendo / setores abrindo
     if (controls.enabled) controls.update(); // com amortecimento, dispara 'change' enquanto se move
     if (precisaRender) {
       precisaRender = false;
@@ -1918,6 +3028,19 @@
   // (conferido em node: revisao/testes-dados/aula_dados.js).
   function aulaLista(valores, titulo) { carregarLista(valores.map(escalaDeNumero), titulo); limparExemplo(); }
   function aulaTabela(linhas, titulo) { carregarTabela(linhas, titulo); limparExemplo(); }
+  // Aba 2: tabela, tipo e escala de cada pergunta (op: { passo, meio, valores, icone, vale }).
+  function aulaTg(linhas, titulo, cab, tipo, op) {
+    op = op || {};
+    const st = tgSt(), d = document;
+    st.tipo = tipo; st.passo = op.passo ? escalaDeNumero(op.passo) : null; st.meio = !!op.meio; st.cortado = false;
+    st.valores = op.valores !== false; st.tabelaNaTela = true;
+    st.icone = op.icone || '🙂'; st.vale = op.vale ? escalaDeNumero(op.vale) : null;
+    d.getElementById('tgPassoInput').value = st.passo ? fmtEsc(st.passo) : '';
+    d.getElementById('tgValeInput').value = st.vale ? fmtEsc(st.vale) : '';
+    d.getElementById('tgIcone').value = st.icone;
+    ['tgPassoInput', 'tgValeInput'].forEach(id => marcar(d.getElementById(id), ''));
+    carregarTabelaTg(linhas, titulo, cab); limparExemploTg();
+  }
   function aulaAcrescentar(v) { terminarAnimacao(); mmmSt().valores.push(escalaDeNumero(v)); mudouDados(); renderValores(); rebuild(); }
   const PERGUNTAS_AULA = {
     'media-moda-e-mediana': [
@@ -1962,6 +3085,51 @@
         resposta: 'Nota 7: (8 × 3 + 4 × 1) ÷ (3 + 1) = 28 ÷ 4 = 7.',
         porque: 'Na média ponderada, cada nota conta tantas vezes quanto o seu peso: é como a média de 8, 8, 8 e 4. Por isso a nota fica mais perto do 8.' },
     ],
+    'tabela-grafico': [
+      { id: 'tg-setores-quermesse',
+        pergunta: 'Na quermesse de Coreaú, uma barraca vendeu <b>40 pastéis, 20 tapiocas, 10 cocadas e 10 bolos</b>. No gráfico de setores, qual é o ângulo do setor da tapioca?',
+        alternativas: ['20°', '90°', '45°', '120°'],
+        correta: 1,
+        preparar() { aulaTg([['Pastel', 40], ['Tapioca', 20], ['Cocada', 10], ['Bolo', 10]], 'Vendas da barraca na quermesse', ['Item', 'Vendidos'], 'colunas'); },
+        fazer() { escolherTipo('setores'); return 'Troquei o gráfico de colunas pelo de setores.'; },
+        resposta: 'A tapioca fica com 90°: um quarto do círculo (25%).',
+        porque: 'São 80 itens, e 20 de 80 é 1/4. Um quarto de 360° é 90°.' },
+      { id: 'tg-eixo-cortado',
+        pergunta: 'Duas bodegas venderam <b>52 e 48</b> rapaduras na semana. Vou fazer o eixo começar em <b>47</b>, e não no 0. Na tela, a coluna de 52 vai ficar quantas vezes mais alta que a de 48?',
+        alternativas: ['Quase da mesma altura', 'O dobro da altura', '4 vezes mais alta', '5 vezes mais alta'],
+        correta: 3,
+        preparar() { aulaTg([['Bodega do Zé', 52], ['Bodega da Lia', 48]], 'Rapaduras vendidas na semana', ['Bodega', 'Rapaduras'], 'colunas'); },
+        fazer() { if (!tgSt().cortado) alternarTg('cortado'); return 'Cortei o eixo: agora ele começa em 47.'; },
+        resposta: 'Na tela, a coluna de 52 fica 5 vezes mais alta que a de 48.',
+        porque: 'Acima do 47 sobram 5 e 1: por isso parece 5 vezes. Mas 52 é só um pouco mais que 48, e o eixo cortado engana a comparação.' },
+      { id: 'tg-pictograma-leite',
+        pergunta: 'Num pictograma, cada 🥛 vale <b>10 litros</b> de leite. Dona Rita tirou <b>55 litros</b>. Quantos 🥛 vão aparecer na linha dela?',
+        alternativas: ['55', '5', '5 e meio', '6'],
+        correta: 2,
+        preparar() { aulaTg([['Seu Tonho', 40], ['Dona Rita', 55], ['Seu Biu', 15]], 'Leite tirado num dia', ['Produtor', 'Litros'], 'colunas', { icone: '🥛', vale: 10 }); },
+        fazer() { escolherTipo('pictograma'); return 'Mudei para pictograma: cada 🥛 vale 10 litros.'; },
+        resposta: '5 ícones e meio: 5 × 10 = 50, e o meio ícone vale 5.',
+        porque: '55 ÷ 10 = 5,5. Meio ícone vale a metade de 10, ou seja, 5 litros.' },
+      { id: 'tg-qual-grafico',
+        pergunta: 'Votos para o passeio: <b>Praia 14, Serra 8, Açude 10 e Sítio 4</b>. Qual dos quatro gráficos representa essa tabela?',
+        alternativas: ['Gráfico A', 'Gráfico B', 'Gráfico C', 'Gráfico D'],
+        correta: 0,
+        preparar() {
+          aulaTg([['Praia', 14], ['Serra', 8], ['Açude', 10], ['Sítio', 4]], 'Votos para o passeio', ['Passeio', 'Votos'], 'colunas', { passo: 2 });
+          iniciarDesafio('graficos', { opcoes: [{ series: [[14, 8, 10, 4]] }, { series: [[14, 10, 8, 4]] }, { series: [[14, 8, 10, 6]] }, { series: [[12, 8, 10, 4]] }] });
+        },
+        fazer() { revelarDesafio(); return 'Revelei qual gráfico combina com a tabela.'; },
+        resposta: 'O gráfico A: Praia 14, Serra 8, Açude 10 e Sítio 4.',
+        porque: 'No B, Serra e Açude estão trocados; no C, Sítio vai até 6; no D, Praia vai só até 12.' },
+      { id: 'tg-grade-meio',
+        pergunta: 'O eixo vai de <b>4 em 4</b>, com uma linha sem número no meio de cada intervalo. A coluna de quinta para na linha do meio entre 20 e 24. Quantos alunos ela mostra?',
+        alternativas: ['21', '22', '24', '20'],
+        correta: 1,
+        preparar() { aulaTg([['Seg', 8], ['Ter', 18], ['Qua', 12], ['Qui', 22], ['Sex', 16]], 'Alunos que vieram de bicicleta', ['Dia', 'Alunos'], 'colunas', { passo: 4, meio: true, valores: false }); },
+        fazer() { if (!tgSt().valores) alternarTg('valores'); return 'Escrevi o número em cima de cada coluna.'; },
+        resposta: 'Quinta: 22 alunos.',
+        porque: 'De 4 em 4 com uma linha no meio, cada linha da grade vale 2. A linha do meio entre 20 e 24 é a do 22.' },
+    ],
   };
 
   // Painéis: no modo aula, recolhidos (o professor ainda abre pelo botão); ao sair, como estavam.
@@ -1989,7 +3157,10 @@
   // Para os testes em node (revisao/testes-dados).
   window.__dados = { state, PERGUNTAS_AULA, dados, refs: () => mmmRefs, EXEMPLOS,
     TETO_VALORES, TETO_BARRAS, TETO_CAIXAS, TETO_LINHAS, TETO_UNIDADES, CW, CH, PROF,
-    nivelar, ordenar, mostrarModa, mostrarTudo, esconderMedidas, carregarLista, carregarTabela, carregarExemplo, escalaDeNumero };
+    nivelar, ordenar, mostrarModa, mostrarTudo, esconderMedidas, carregarLista, carregarTabela, carregarExemplo, escalaDeNumero,
+    tg: { state: state.tg, grafTg, refs: () => refsTg, EXEMPLOS_TG, carregarTabelaTg, carregarExemploTg, escolherTipo, definirPasso, definirVale, alternarTg,
+      iniciarDesafio, escolherDesafio, revelarDesafio, sairDesafio, aulaTg, eixoTg, TG_TETO_LINHAS, TG_TETO_ICONES, TG_TETO_MARCAS,
+      puras: { valeAuto, iconesDe, textoIcones, partesSetores, txtAte2, somaPctEscrita, escalaCortada, escalaComPasso, combinaTg, distratoresTg, diferencasTg, lerTabelaTexto, mesmaProporcao } } };
 
   // ---------------- Início ----------------
   if (telaEstreita.matches) setStatsCollapsed(true);          // no celular os resultados começam fechados
@@ -2026,6 +3197,7 @@
 
   vistaDaAba();
   carregarExemplo('cajus');
+  carregarExemploTg('frutas');
   atualizarBarraVista();
   abrirAbaDoEndereco(); // dados.html#aba=media-moda-e-mediana abre direto na aba pedida
   animate();

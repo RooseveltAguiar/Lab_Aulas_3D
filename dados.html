@@ -334,7 +334,9 @@
   }
   @media (max-width: 900px) {
     body.modo-aula { --aula-base: var(--gaveta); }
-    body.modo-aula #shapeNameBanner { font-size: 15px; }
+    /* "html" na frente: sem ele, a letra maior de css/aula.css (carregado depois) vencia, e a pílula
+       ficava com 3 linhas sobre a cena do celular (28/12) */
+    html body.modo-aula #shapeNameBanner { font-size: 15px; }
     body.modo-aula #statsToggle, body.modo-aula #statsToggle.panel-collapsed { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); }
     body.modo-aula #stats { top: calc(var(--header-h) + var(--aula-cartao-h) + 60px); max-height: max(120px, calc(100% - var(--header-h) - var(--aula-cartao-h) - 60px - var(--gaveta) - var(--aula-barra-h) - 80px)); }
     body.modo-aula #vistaBar, body.modo-aula.controles-recolhidos #vistaBar { top: auto; bottom: calc(var(--gaveta) + var(--aula-barra-h) + 12px); }
@@ -378,6 +380,7 @@
   .discrepante b { color: var(--yellow); }
   .discrepante .ctrl-btn { margin-top: 8px; width: 100%; }
   .discrepante .resposta { margin-top: 8px; color: #b9f3d6; }
+  .discrepante .resposta:first-child { margin-top: 0; }
   .discrepante .linha { margin-top: 6px; }
 
   /* ---------- Dados e Chance · Tabela ↔ Gráfico (Fase 5b) ---------- */
@@ -422,7 +425,7 @@
   <div class="brand">
     <div class="stripe"></div>
     <div>
-      <h1>Laboratório de Dados e Chance</h1>
+      <h1><a href="matriz.html" title="Voltar à matriz de descritores" style="color:inherit;text-decoration:none">Laboratório de Dados e Chance</a></h1>
       <div class="subtitle" id="topSubtitle">Média, moda e mediana — nivele as barras, ponha em ordem e ache o que mais se repete</div>
       <div class="credit">Prof. Roosevelt Aguiar</div>
     </div>
@@ -667,7 +670,7 @@
     <h2><span class="ico">◆</span> Tabela ↔ Gráfico</h2>
     <div class="stat-line"><span class="lab">Gráfico</span><span class="num" id="tgStatTipo">—</span></div>
     <div class="stat-line"><span class="lab">Total</span><span class="num yellow" id="tgStatTotal">—</span></div>
-    <div class="stat-line"><span class="lab">Escala</span><span class="num green" id="tgStatEscala">—</span></div>
+    <div class="stat-line" id="tgLinhaEscala"><span class="lab">Escala</span><span class="num green" id="tgStatEscala">—</span></div>
     <div class="formula-box" id="tgTabelaBox"></div>
     <div class="formula-box" id="tgComoLer"></div>
     <div class="discrepante hidden" id="tgDesafioBox" aria-live="polite"></div>
@@ -680,5 +683,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase5a"></script>
 <script src="js/comum.js?v=2026-12-fase5a"></script>
 <script src="js/aula.js?v=2026-12-fase5a"></script>
-<script src="js/dados.js?v=2026-12-fase5b"></script>
+<script src="js/dados.js?v=2026-12-fase6a"></script>
 </body></html>

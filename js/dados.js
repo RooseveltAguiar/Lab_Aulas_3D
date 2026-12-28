@@ -63,21 +63,52 @@
   let fatorCamera = 1;
 
   // Em tela larga a cena ocupa a janela toda e os painéis flutuam por cima; a figura é enquadrada na
-  // faixa livre entre eles. Em tela estreita a cena já fica só na área livre (acima da gaveta).
+  // faixa livre entre eles. Em tela estreita a cena já fica só na área livre (acima da gaveta), mas
+  // botões ficam POR CIMA dela: em cima, "Resultados" e a pílula do título (8 px abaixo do topo da
+  // cena); embaixo, "Ver em 3D"/"Vista padrão" e a caneta (12 px acima da base). A figura é
+  // enquadrada entre essas duas faixas (28/12: antes eles cobriam os rótulos do eixo X e a pílula
+  // encostava na tabela desenhada). Os 8 e 12 px vêm do CSS (#statsToggle, #vistaBar,
+  // #annotateToolbar no @media do celular e no modo aula); a altura de cada botão é medida.
+  const FOLGA_BOTOES = 6; // px entre a figura e os botões
+  function faixasOcupadas(H) {
+    if (!telaEstreita.matches) return { y0: 0, y1: H };
+    const alto = (id, padrao) => { const el = document.getElementById(id); return el ? (el.offsetHeight || padrao) : 0; };
+    const banner = document.getElementById('shapeNameBanner');
+    const comBanner = banner && banner.textContent && !banner.classList.contains('hidden-banner');
+    const soBotao = 8 + alto('statsToggle', 44) + FOLGA_BOTOES;
+    const cima = Math.max(soBotao, comBanner ? 8 + (banner.offsetHeight || 30) + FOLGA_BOTOES : 0);
+    const baixo = 12 + Math.max(alto('vistaBar', 44), alto('annotateToolbar', 58)) + FOLGA_BOTOES;
+    const MIN_LIVRE = 80; // px: menos que isso, a figura ficaria pequena demais
+    if (H - cima - baixo >= MIN_LIVRE) return { y0: cima, y1: H - baixo };
+    // Pílula muito alta (título longo no modo aula de um celular pequeno): ela pode cobrir um canto;
+    // os botões, não.
+    if (H - soBotao - baixo >= MIN_LIVRE) return { y0: soBotao, y1: H - baixo };
+    // Cena mais baixa que os próprios botões (celular no modo aula com a gaveta aberta): não sobra
+    // faixa livre que preste; enquadra na cena toda, como antes.
+    return { y0: 0, y1: H };
+  }
   function regiaoLivre() {
     const W = container.clientWidth || window.innerWidth;
     const H = container.clientHeight || window.innerHeight;
-    if (telaEstreita.matches) return { W, H, x0: 0, x1: W };
+    if (telaEstreita.matches) return Object.assign({ W, H, x0: 0, x1: W }, faixasOcupadas(H));
     const ctrlAberto = !document.getElementById('controls').classList.contains('panel-collapsed');
     const statsAberto = !document.getElementById('stats').classList.contains('panel-collapsed');
     let x0 = ctrlAberto ? 362 : 26;
     let x1 = W - (statsAberto ? 348 : 26);
     if (x1 - x0 < W * 0.3) { x0 = 0; x1 = W; }
-    return { W, H, x0, x1 };
+    return { W, H, x0, x1, y0: 0, y1: H };
   }
+  // Quanto a câmera se afasta para a figura caber na área livre (largura x1 − x0, altura y1 − y0).
   function fatorDistancia(r) {
-    const asp = (r.x1 - r.x0) / Math.max(1, r.H);
-    return Math.max(1, REF_ASPECTO / asp);
+    const hl = Math.max(1, r.y1 - r.y0);
+    const asp = (r.x1 - r.x0) / hl;
+    return Math.max(1, REF_ASPECTO / asp) * (r.H / hl);
+  }
+  // Centro da área livre na tela: a câmera aponta para ele (deslocamento da vista).
+  function deslocarVista(cam, r) {
+    const dx = r.W / 2 - (r.x0 + r.x1) / 2, dy = r.H / 2 - (r.y0 + r.y1) / 2;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) cam.setViewOffset(r.W, r.H, dx, dy, r.W, r.H);
+    else cam.clearViewOffset();
   }
 
   // A pose guardada é a "vista padrão" da aba; na vista 2D, a câmera ortográfica olha o mesmo alvo de
@@ -93,7 +124,7 @@
   const pose = { alvo: new THREE.Vector3(0, 0, 0), off: new THREE.Vector3(0, 6.5, 10.5) };
   const vista = { modo: '2d', plano: 'frente', meiaAltura: 5, anim: null, afasta3D: 1 }; // afasta3D: só a vista 3D fica mais longe (figura larga)
   const ORBITA_MAX = THREE.MathUtils.degToRad(85); // na vista 3D, nunca por baixo do gráfico
-  const ultimaRegiao = { W: 1, H: 1, x0: 0, x1: 1 };
+  const ultimaRegiao = { W: 1, H: 1, x0: 0, x1: 1, y0: 0, y1: 1 };
   const VISTA_PADRAO = { mmm: '2d', tg: '2d' }; // gráficos de leitura: sempre de frente
   function vistaPadraoDaAba() { return VISTA_PADRAO[state.tab] || '2d'; }
   function tanMeioFov() { return Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); }
@@ -109,9 +140,7 @@
     const asp = r.W / Math.max(1, r.H);
     cameraOrto.top = vista.meiaAltura; cameraOrto.bottom = -vista.meiaAltura;
     cameraOrto.right = vista.meiaAltura * asp; cameraOrto.left = -cameraOrto.right;
-    const cx = (r.x0 + r.x1) / 2;
-    if (Math.abs(cx - r.W / 2) > 1) cameraOrto.setViewOffset(r.W, r.H, r.W / 2 - cx, 0, r.W, r.H);
-    else cameraOrto.clearViewOffset();
+    deslocarVista(cameraOrto, r);
     cameraOrto.updateProjectionMatrix();
   }
   // Arrastar o vazio: gira na 3D; desliza na 2D (sem girar). Roda/pinça: zoom nas duas.
@@ -266,12 +295,10 @@
   function aplicarProjecao() {
     posicionarPilula();
     const r = regiaoLivre();
-    ultimaRegiao.W = r.W; ultimaRegiao.H = r.H; ultimaRegiao.x0 = r.x0; ultimaRegiao.x1 = r.x1;
+    Object.assign(ultimaRegiao, { W: r.W, H: r.H, x0: r.x0, x1: r.x1, y0: r.y0, y1: r.y1 });
     renderer.setSize(r.W, r.H);
     camera.aspect = r.W / r.H;
-    const cx = (r.x0 + r.x1) / 2;
-    if (Math.abs(cx - r.W / 2) > 1) camera.setViewOffset(r.W, r.H, r.W / 2 - cx, 0, r.W, r.H);
-    else camera.clearViewOffset();
+    deslocarVista(camera, r);
     camera.updateProjectionMatrix();
     const novoFator = fatorDistancia(r);
     if (Math.abs(novoFator - fatorCamera) > 1e-6) {
@@ -445,9 +472,16 @@
 
   function updateShapeNameBanner(text) {
     const el = document.getElementById('shapeNameBanner');
-    if (!text) { el.classList.add('hidden-banner'); return; }
+    if (!text) { el.classList.add('hidden-banner'); conferirFaixas(); return; }
     el.classList.remove('hidden-banner');
-    el.textContent = text;
+    if (el.textContent !== text) el.textContent = text;
+    conferirFaixas();
+  }
+  // Celular: se a altura da pílula ou dos botões mudou, a faixa livre muda e a figura é reenquadrada.
+  function conferirFaixas() {
+    if (!telaEstreita.matches) return;
+    const H = container.clientHeight || window.innerHeight, f = faixasOcupadas(H);
+    if (Math.abs(f.y0 - ultimaRegiao.y0) >= 1 || Math.abs(f.y1 - ultimaRegiao.y1) >= 1) aplicarProjecao();
   }
   (function makeBannerDraggable() {
     const banner = document.getElementById('shapeNameBanner');
@@ -1894,6 +1928,9 @@
   const TG_CSS = ['#4fc3f7', '#ffa94d'];
   const PALETA = ['#4fc3f7', '#ffa94d', '#3ecf8e', '#ff8fa3', '#c084fc', '#ffd93d', '#a3e635', '#f87171', '#2dd4bf', '#e5e7eb'];
   function corPaleta(i) { return parseInt(PALETA[i % PALETA.length].slice(1), 16); }
+  // espaço (no mundo) entre o número de um valor negativo e o nome da categoria: no celular a figura
+  // fica menor na tela, então o espaço no mundo é maior (≥ 4 px na tela nos dois casos)
+  function folgaRotulos() { return telaEstreita.matches ? 0.6 : 0.25; }
   function tgTxt(t, op, tx, largMax, minimo) {
     return rotuloQueCabe(t, Object.assign({ fontSize: 40, bold: true, scale: escRot() * tx }, op), largMax, minimo);
   }
@@ -2098,12 +2135,13 @@
     const ex = R.ex, n = G.cats.length, ns = G.series.length;
     const E = eixoGrade(g, ex, 'v', tx), V = E.V;
     const slot = CW / n, base = ex.cortado ? ex.ini : 0, yb = V(base);
-    const yBaixo = V(ex.ini) - 0.45 * tx;
+    let yBaixo = V(ex.ini) - 0.45 * tx;
     const xc = i => -CW / 2 + slot * (i + 0.5);
     let altCat = 0;
+    const rotCat = [], rotVal = []; // para afastar o nome da categoria do número de um valor negativo
     G.cats.forEach((c, i) => {
       const l = tgTxt(c, { color: '#ffffff', bg: 'rgba(22,58,114,0.9)' }, tx, slot * 0.98, 0.35);
-      if (l) { l.position.set(xc(i), yBaixo, Z_FRENTE); l.userData.categoria = i; g.add(l); altCat = Math.max(altCat, l.scale.y); }
+      if (l) { l.position.set(xc(i), yBaixo, Z_FRENTE); l.userData.categoria = i; g.add(l); altCat = Math.max(altCat, l.scale.y); rotCat.push(l); }
     });
     const comValores = G.valores && !op.semValores;
     if (G.tipo === 'colunas') {
@@ -2114,7 +2152,7 @@
         b.userData.barra = i; b.userData.serie = j; b.userData.valor = v;
         if (comValores) {
           const l = tgTxt(fmtEsc(vB), { color: '#ffffff', bg: 'rgba(10,28,58,0.82)' }, tx, ns === 1 ? slot * 0.96 : slot * 0.5, 0.45);
-          if (l) { l.position.set(x, v >= base ? yv + 0.3 * tx : yv - 0.3 * tx, Z_FRENTE + 0.1); l.userData.valorBarra = i; l.userData.serie = j; g.add(l); if (refsTg) (refsTg.rotulos = refsTg.rotulos || []).push(l); }
+          if (l) { l.position.set(x, v >= base ? yv + 0.3 * tx : yv - 0.3 * tx, Z_FRENTE + 0.1); l.userData.valorBarra = i; l.userData.serie = j; g.add(l); if (refsTg) (refsTg.rotulos = refsTg.rotulos || []).push(l); rotVal.push(l); }
         }
       }));
     } else {
@@ -2140,10 +2178,17 @@
           if (comValores) {
             const outra = ns === 2 ? numEsc(G.series[1 - j][i]) : -Infinity, emCima = numEsc(s[i]) >= outra || (ns === 2 && numEsc(s[i]) === outra && j === 0);
             const l = tgTxt(fmtEsc(s[i]), { color: '#ffffff', bg: 'rgba(10,28,58,0.82)' }, tx, slot * 0.96, 0.45);
-            if (l) { l.position.set(x, y + (emCima ? 0.34 : -0.34) * tx, Z_FRENTE + 0.1); l.userData.valorBarra = i; l.userData.serie = j; g.add(l); }
+            if (l) { l.position.set(x, y + (emCima ? 0.34 : -0.34) * tx, Z_FRENTE + 0.1); l.userData.valorBarra = i; l.userData.serie = j; g.add(l); rotVal.push(l); }
           }
         });
       });
+    }
+    // 28/12: o número de um valor negativo fica embaixo da coluna (ou do ponto); se ele chega perto
+    // dos nomes das categorias, os nomes descem (nunca se tocam: ao menos FOLGA_ROTULOS entre eles).
+    if (rotVal.length && rotCat.length) {
+      const baseVal = Math.min(...rotVal.map(l => l.position.y - l.scale.y / 2));
+      const desce = yBaixo + altCat / 2 + folgaRotulos() * tx - baseVal;
+      if (desce > 0) { yBaixo -= desce; rotCat.forEach(l => { l.position.y -= desce; }); }
     }
     const topo = cabecalhoGrafico(g, G, ex, E.xE, comValores ? CH + 0.3 * tx : CH, tx);
     R.caixa = { x0: E.xE - 0.15 - E.largEixo - 0.2, x1: Math.max(E.xD + 0.25, topo.x1 + 0.2), y0: yBaixo - altCat / 2 - 0.25, y1: topo.y1 + 0.15 };
@@ -2154,10 +2199,11 @@
     const E = eixoGrade(g, ex, 'h', tx), V = E.V;
     const slot = CH / n, base = ex.cortado ? ex.ini : 0, xb = V(base);
     const yc = i => CH - slot * (i + 0.5);
-    let largCat = 0, largVal = 0;
+    let largCat = 0, largVal = 0, xCat = V(ex.ini) - 0.25; // xCat: onde terminam (à direita) os nomes
+    const rotCat = [], rotVal = [];
     G.cats.forEach((c, i) => {
       const l = tgTxt(c, { color: '#ffffff', bg: 'rgba(22,58,114,0.9)' }, tx, 3.6, 0.4);
-      if (l) { l.position.set(V(ex.ini) - 0.25 - l.scale.x / 2, yc(i), Z_FRENTE); l.userData.categoria = i; g.add(l); largCat = Math.max(largCat, l.scale.x); }
+      if (l) { l.position.set(xCat - l.scale.x / 2, yc(i), Z_FRENTE); l.userData.categoria = i; g.add(l); largCat = Math.max(largCat, l.scale.x); rotCat.push(l); }
     });
     const larg = ns === 1 ? slot * 0.6 : slot * 0.36;
     G.series.forEach((s, j) => s.forEach((vB, i) => {
@@ -2170,10 +2216,18 @@
         l.userData.valorBarra = i; l.userData.serie = j; g.add(l);
         if (refsTg) (refsTg.rotulos = refsTg.rotulos || []).push(l);
         largVal = Math.max(largVal, v >= base ? xv + 0.15 + l.scale.x - E.xD : 0);
+        if (v < base) rotVal.push(l);
       }
     }));
-    const topo = cabecalhoGrafico(g, G, ex, V(ex.ini) - 0.25 - largCat, E.yT, tx);
-    R.caixa = { x0: V(ex.ini) - 0.25 - largCat - 0.25, x1: Math.max(E.xD + Math.max(0, largVal) + 0.3, V(ex.fim) + 0.4, topo.x1 + 0.2), y0: E.yB - 0.1 - E.altEixo - 0.25, y1: topo.y1 + 0.15 };
+    // 28/12: o número de um valor negativo fica à esquerda da barra; se chega perto dos nomes das
+    // categorias, os nomes vão mais para a esquerda (nunca se tocam).
+    if (rotVal.length && rotCat.length) {
+      const esq = Math.min(...rotVal.map(l => l.position.x - l.scale.x / 2));
+      const anda = xCat + folgaRotulos() * tx - esq;
+      if (anda > 0) { xCat -= anda; rotCat.forEach(l => { l.position.x -= anda; }); }
+    }
+    const topo = cabecalhoGrafico(g, G, ex, xCat - largCat, E.yT, tx);
+    R.caixa = { x0: xCat - largCat - 0.25, x1: Math.max(E.xD + Math.max(0, largVal) + 0.3, V(ex.fim) + 0.4, topo.x1 + 0.2), y0: E.yB - 0.1 - E.altEixo - 0.25, y1: topo.y1 + 0.15 };
     return R;
   }
   function grafSetores(g, G, R, tx) {
@@ -2470,6 +2524,12 @@
       }
     }
     d.getElementById('tgComoLer').innerHTML = lin.map(t => `<div class="linha">${t}</div>`).join('');
+    // 28/12: no desafio, a tabela e o "como ler" do gráfico principal saem do painel (a tabela daria a
+    // resposta no modo "1 gráfico, 4 tabelas"; a dica do desafio vai para a caixa do desafio): assim a
+    // revelação, com as 4 justificativas, cabe no painel sem rolar (1366×768 e 1920×1080).
+    d.getElementById('tgTabelaBox').classList.toggle('hidden', !!D);
+    d.getElementById('tgComoLer').classList.toggle('hidden', !!D);
+    d.getElementById('tgLinhaEscala').classList.toggle('hidden', !!D); // no desafio a escala é a de cada gráfico
     // avisos do gráfico e da escala
     const avTipo = d.getElementById('tgTipoAviso');
     avTipo.textContent = !D && R && R.aviso && !R.teto ? '⚠ ' + R.aviso.join(' ') : '';
@@ -2523,15 +2583,37 @@
     d.getElementById('tgRevelarBtn').disabled = D.revelado;
     box.classList.remove('hidden');
     const pergunta = D.modo === 'graficos' ? 'Qual gráfico representa a tabela?' : 'Qual tabela tem os dados do gráfico?';
-    let html = `<b>${pergunta}</b>`;
-    if (!D.revelado) html += '<br>A turma escolhe A, B, C ou D (toque na letra, no painel). Depois toque em <b>Revelar</b>.';
+    // revelado, a pergunta fica só na pílula do topo (o painel guarda o espaço para as justificativas)
+    let html = D.revelado ? '' : `<b>${pergunta}</b>`;
+    if (!D.revelado) html += '<div class="linha">' + (D.modo === 'graficos' ? 'Cada gráfico (A, B, C, D) foi feito com uma tabela; só um combina com a tabela: confira categoria por categoria, lendo a escala.' : 'Cada tabela (A, B, C, D) daria um gráfico; só uma tem os dados do gráfico: leia o gráfico na escala e compare.') + '</div><div class="linha">A turma escolhe A, B, C ou D (toque na letra, no painel). Depois toque em <b>Revelar</b>.</div>';
     else {
       const c = D.certas.map(i => LETRAS[i]);
+      let cortou = false;
       html += '<div class="resposta">' + (c.length === 1 ? `Combina: <b>${c[0]}</b>.` : c.length ? `Combinam: <b>${listaE(c)}</b>.` : 'Nenhuma opção combina.') + '</div>';
-      html += D.opcoes.map((o, i) => D.certas.includes(i) ? `<div class="linha">✓ <b>${LETRAS[i]}</b>: os mesmos dados${D.modo === 'graficos' && o.tipo === 'setores' ? ' (as mesmas partes do total)' : ''}.</div>` : `<div class="linha">✗ <b>${LETRAS[i]}</b>: ${escHtml(listaE(D.motivos[i]))}.</div>`).join('');
+      html += D.opcoes.map((o, i) => {
+        if (D.certas.includes(i)) return `<div class="linha">✓ <b>${LETRAS[i]}</b>: os mesmos dados${D.modo === 'graficos' && o.tipo === 'setores' ? ' (as mesmas partes do total)' : ''}.</div>`;
+        const r = resumoMotivos(D.motivos[i], D.verTudo);
+        if (r.resto) cortou = true;
+        return `<div class="linha">✗ <b>${LETRAS[i]}</b>: ${escHtml(r.txt)}.</div>`;
+      }).join('');
       if (D.escolha !== null) html += `<div class="linha">${D.certas.includes(D.escolha) ? `A turma escolheu ${LETRAS[D.escolha]}: acertou!` : `A turma escolheu ${LETRAS[D.escolha]}; a certa é ${listaE(c)}.`}</div>`;
+      if (cortou || D.verTudo) html += `<button class="ctrl-btn" id="tgVerTudoBtn" aria-expanded="${D.verTudo ? 'true' : 'false'}">${D.verTudo ? '▴ Ver menos' : '▾ Ver todas as diferenças'}</button>`;
     }
     box.innerHTML = html;
+    const ver = box.querySelector('#tgVerTudoBtn');
+    if (ver) ver.addEventListener('click', () => { D.verTudo = !D.verTudo; atualizarDesafioUI(); });
+  }
+  // Justificativa de uma opção errada: as diferenças, até ~48 letras (sempre a 1ª); o resto vira
+  // "e mais N", que o botão "Ver todas as diferenças" mostra (28/12: o painel cabe sem rolar).
+  const MAX_MOTIVO = 48;
+  function resumoMotivos(m, tudo) {
+    if (!m.length) return { txt: 'não combina', resto: 0 };
+    if (tudo || m.length === 1) return { txt: listaE(m), resto: 0 };
+    let k = 1;
+    while (k < m.length && m.slice(0, k + 1).join(', ').length <= MAX_MOTIVO) k++;
+    if (k === m.length) return { txt: listaE(m), resto: 0 };
+    const resto = m.length - k;
+    return { txt: m.slice(0, k).join(', ') + ` e mais ${resto}`, resto };
   }
 
   // ================= Aba 2: caixas da tabela =================
@@ -3186,10 +3268,12 @@
     let quadroTopo = 0;
     const roTopo = new ResizeObserver(() => {
       if (quadroTopo) return;
-      quadroTopo = requestAnimationFrame(() => { quadroTopo = 0; medirTopo(); });
+      quadroTopo = requestAnimationFrame(() => { quadroTopo = 0; medirTopo(); conferirFaixas(); });
     });
     roTopo.observe(topbar);
     roTopo.observe(statsToggle);
+    // celular: a pílula e os botões sobre a cena mudam de altura (texto, letra do modo aula)
+    ['shapeNameBanner', 'vistaBar', 'annotateToolbar'].forEach(id => roTopo.observe(document.getElementById(id)));
   }
   window.addEventListener('resize', () => { medirTopo(); aplicarProjecao(); });
   window.addEventListener('orientationchange', () => setTimeout(() => { medirTopo(); aplicarProjecao(); resizeAnnotateCanvas(); }, 250));

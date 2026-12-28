@@ -250,7 +250,7 @@
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = 0;
       const { w, h } = containerSize();
-      if (w !== lastSize.w || h !== lastSize.h) onResize();
+      if (w !== lastSize.w || h !== lastSize.h) { onResize(); manterLetreiroNaTela(false); } // gaveta/modo aula: o letreiro arrastado fica na cena
     });
   }
   if (window.ResizeObserver) new ResizeObserver(queueResize).observe(container);
@@ -3012,13 +3012,22 @@
   // cresce, ele é empurrado para dentro da tela.
   function letreiroArrastado(el) { return !!(el && el.style && el.style.transform === 'none'); }
   function soltarLetreiro(el) { ['left', 'top', 'right', 'margin', 'transform', 'width'].forEach(k => { el.style[k] = ''; }); }
+  // Faixa vertical onde o letreiro arrastado pode ficar (28/12): a área da cena, abaixo do cabeçalho
+  // (e do cartão do modo aula) e acima da gaveta, da barra da gaveta e da barra do modo aula.
+  function faixaDoLetreiro() {
+    const H = window.innerHeight, c = container.getBoundingClientRect();
+    const topo = document.querySelector('.topbar');
+    const t = Math.max(0, c.top || 0, topo ? Math.ceil(topo.offsetHeight || 0) : 0);
+    const b = Math.min(H, c.bottom > t ? c.bottom : H);
+    return { t, b };
+  }
   function manterLetreiroNaTela(voltarAoLugar) {
     const el = document.getElementById('shapeNameBanner');
     if (!letreiroArrastado(el)) return;
     if (voltarAoLugar) { soltarLetreiro(el); return; }
-    const W = window.innerWidth, H = window.innerHeight, r = el.getBoundingClientRect();
-    if (r.width > W - 8 || r.height > H - 8) { soltarLetreiro(el); return; }
-    const x = Math.max(4, Math.min(r.left, W - r.width - 4)), y = Math.max(4, Math.min(r.top, H - r.height - 4));
+    const W = window.innerWidth, F = faixaDoLetreiro(), r = el.getBoundingClientRect();
+    if (r.width > W - 8 || r.height > F.b - F.t - 8) { soltarLetreiro(el); return; }
+    const x = Math.max(4, Math.min(r.left, W - r.width - 4)), y = Math.max(F.t + 4, Math.min(r.top, F.b - r.height - 4));
     if (Math.abs(x - r.left) > 0.5) el.style.left = x + 'px';
     if (Math.abs(y - r.top) > 0.5) el.style.top = y + 'px';
   }
@@ -3054,9 +3063,10 @@
         banner.style.width = rect.width + 'px'; // durante o arraste a caixa não muda de largura
       }
       const maxLeft = window.innerWidth - banner.offsetWidth - 4;
-      const maxTop = window.innerHeight - banner.offsetHeight - 4;
+      const F = faixaDoLetreiro(); // para cima e para baixo, só dentro da área da cena
+      const maxTop = F.b - banner.offsetHeight - 4;
       banner.style.left = Math.max(4, Math.min(e.clientX - offset.x, maxLeft)) + 'px';
-      banner.style.top = Math.max(4, Math.min(e.clientY - offset.y, maxTop)) + 'px';
+      banner.style.top = Math.max(F.t + 4, Math.min(e.clientY - offset.y, maxTop)) + 'px';
     });
     function endDrag(e) {
       dragging = false;

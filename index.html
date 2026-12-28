@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Laboratórios 3D · Prof. Roosevelt Aguiar</title>
 <style>
   :root {
@@ -18,14 +18,15 @@
     margin: 0;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
     background: radial-gradient(circle at 20% -10%, #1f4a8e 0%, var(--navy-deep) 55%);
+    background-color: var(--navy-deep);
     color: var(--cream);
     min-height: 100vh;
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 56px 24px 40px;
+    padding: 48px 24px 40px;
   }
-  header { text-align: center; max-width: 640px; margin-bottom: 48px; }
+  header { text-align: center; max-width: 680px; margin-bottom: 34px; }
   .eyebrow {
     color: var(--yellow);
     font-weight: 700;
@@ -40,6 +41,7 @@
   header p {
     color: var(--ink-soft);
     font-size: 15.5px;
+    line-height: 1.5;
     margin: 0;
   }
   .grid {
@@ -49,7 +51,7 @@
     width: 100%;
     max-width: 880px;
   }
-  a.card {
+  .card {
     display: block;
     background: rgba(255,255,255,0.04);
     border: 1px solid rgba(255,255,255,0.12);
@@ -65,6 +67,7 @@
     background: rgba(255,255,255,0.07);
   }
   a.card:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
+  a.card.ativa { border-color: rgba(255,199,44,0.55); background: rgba(255,255,255,0.06); }
   .card-tag {
     display: inline-block;
     font-size: 12px;
@@ -77,8 +80,10 @@
   }
   .card h2 {
     font-size: 21px;
+    line-height: 1.25;
     margin: 0 0 10px;
   }
+  .card h2 .tipo { display: block; font-size: 14.5px; font-weight: 600; color: var(--ink-soft); margin-bottom: 4px; }
   .card p {
     color: var(--ink-soft);
     font-size: 14.5px;
@@ -90,13 +95,60 @@
     font-weight: 700;
     font-size: 14.5px;
   }
+  /* Matrizes ainda sem conteúdo: esmaecidas, sem link e sem cursor de mão. */
+  .card.desligado { opacity: 0.55; cursor: default; padding: 22px 24px; }
+  .card.desligado h2 { font-size: 18px; }
+  .card.desligado .card-tag { background: var(--ink-soft); }
+  .card.desligado .breve {
+    display: inline-block; font-size: 13.5px; font-weight: 700; color: var(--ink-soft);
+    border: 1px dashed rgba(169,187,219,0.7); border-radius: 999px; padding: 3px 12px;
+  }
+  .outros { margin-top: 34px; text-align: center; font-size: 15px; }
+  .outros a {
+    display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px;
+    color: var(--ink-soft); text-decoration: underline; text-underline-offset: 3px;
+  }
+  .outros a:hover { color: var(--cream); }
+  .outros a:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; border-radius: 8px; }
   footer {
-    margin-top: 56px;
+    margin-top: 40px;
     text-align: center;
     color: var(--ink-soft);
     font-size: 13px;
   }
-  footer a { color: var(--ink-soft); }
+  /* Projetor / TV: letra maior para quem olha de longe. */
+  @media (min-width: 1600px) {
+    body { padding-top: 80px; }
+    header { max-width: 900px; margin-bottom: 52px; }
+    .eyebrow { font-size: 18px; }
+    h1 { font-size: 52px; }
+    header p { font-size: 20px; }
+    .grid { max-width: 1180px; gap: 28px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .card { padding: 34px 32px; }
+    .card.desligado { padding: 28px 30px; }
+    .card.desligado h2 { font-size: 23px; }
+    .card-tag { font-size: 15px; }
+    .card h2 { font-size: 27px; }
+    .card h2 .tipo { font-size: 18px; }
+    .card p, .card .enter { font-size: 18px; }
+    .card.desligado .breve { font-size: 16px; }
+    .outros { font-size: 19px; }
+    footer { font-size: 16px; }
+  }
+  /* Celular (uma coluna): a matriz que abre vem primeiro; as em construção, depois. */
+  @media (max-width: 620px) {
+    a.card.ativa { order: -1; }
+  }
+  @media (max-width: 420px) {
+    body { padding: 32px 14px 28px; }
+    header { margin-bottom: 28px; }
+    .grid { gap: 14px; }
+    .card { padding: 20px 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .card { transition: none; }
+    a.card:hover, a.card:focus-visible { transform: none; }
+  }
 </style>
 </head>
 <body>
@@ -104,43 +156,38 @@
 <header>
   <div class="eyebrow">Prof. Roosevelt Aguiar</div>
   <h1>Laboratórios de Matemática 3D</h1>
-  <p>Ferramentas interativas offline para as aulas de Matemática — abra direto no navegador, sem instalar nada.</p>
+  <p>Escolha a matriz de referência do SAMAC 2026. Em cada descritor, abra o laboratório interativo ou a lista de questões para projetar.</p>
 </header>
 
-<div class="grid">
-  <a class="card" href="algebra.html">
-    <span class="card-tag">Álgebra</span>
-    <h2>Laboratório de Álgebra 3D</h2>
-    <p>Função afim e quadrática, retas e sistemas no plano, valor numérico, produtos notáveis, fatoração e proporcionalidade — tudo manipulável em 3D.</p>
-    <span class="enter">Abrir laboratório →</span>
-  </a>
+<div class="grid" id="matrizes">
+  <div class="card desligado" role="link" aria-disabled="true">
+    <span class="card-tag">4.2</span>
+    <h2><span class="tipo">Matriz de Referência de Numeracia –</span> Educação Infantil</h2>
+    <span class="breve">em construção</span>
+  </div>
 
-  <a class="card" href="poligonos_3d.html">
-    <span class="card-tag">Geometria</span>
-    <h2>Laboratório de Geometria 3D</h2>
-    <p>Polígonos, triângulos, quadriláteros, área, volume e planificações, Pitágoras, relações métricas e trigonometria.</p>
-    <span class="enter">Abrir laboratório →</span>
-  </a>
+  <div class="card desligado" role="link" aria-disabled="true">
+    <span class="card-tag">4.4</span>
+    <h2><span class="tipo">Matriz de Referência de Matemática –</span> Ciclo de Alfabetização (2º Ano)</h2>
+    <span class="breve">em construção</span>
+  </div>
 
-  <a class="card" href="numeros.html">
-    <span class="card-tag">Números</span>
-    <h2>Laboratório de Números 3D</h2>
-    <p>Reta numérica com correção automática, MMC e MDC, frações equivalentes e operações, descontos e juros, e a balança das equações.</p>
-    <span class="enter">Abrir laboratório →</span>
-  </a>
+  <div class="card desligado" role="link" aria-disabled="true">
+    <span class="card-tag">4.6</span>
+    <h2><span class="tipo">Matriz de Referência de Matemática –</span> Anos Iniciais do Ensino Fundamental</h2>
+    <span class="breve">em construção</span>
+  </div>
 
-  <a class="card" href="dados.html">
-    <span class="card-tag">Dados e Chance</span>
-    <h2>Laboratório de Dados e Chance</h2>
-    <p>Média, moda e mediana: nivele as barras do gráfico, ponha os valores em ordem e veja o que mais se repete — com listas, tabelas de frequência e médias ponderadas.</p>
-    <span class="enter">Abrir laboratório →</span>
+  <a class="card ativa" href="matriz.html">
+    <span class="card-tag">4.8</span>
+    <h2><span class="tipo">Matriz de Referência de Matemática –</span> Anos Finais do Ensino Fundamental</h2>
+    <p>40 descritores em 5 unidades (N, A, G, M e P), cada um com a sua lista de questões e, quando há, o laboratório.</p>
+    <span class="enter">Abrir a matriz →</span>
   </a>
-  <a class="card" href="listas.html">
-    <span class="card-tag">Listas</span>
-    <h2>Listas para projetar</h2>
-    <p>40 listas e 1.000 questões do 6º ao 9º ano, ligadas aos descritores SAMAC: uma questão por tela, resposta revelada na hora certa e resolução passo a passo.</p>
-    <span class="enter">Abrir listas →</span>
-  </a>
+</div>
+
+<div class="outros">
+  <a href="laboratorios.html">Ver por laboratório</a>
 </div>
 
 <footer>

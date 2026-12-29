@@ -1,6 +1,6 @@
 (function () {
-  // Laboratório de Dados e Chance: aba Média, moda e mediana (9P1, Fase 5a) e aba Tabela ↔ Gráfico
-  // (9P2, Fase 5b).
+  // Laboratório de Dados e Chance: aba Média, moda e mediana (9P1, Fase 5a), aba Tabela ↔ Gráfico
+  // (9P2, Fase 5b) e aba Ler gráficos e tabelas (9P3, Fase 6b).
   // Mesmo modelo dos outros três laboratórios: cena Three.js desenhada sob demanda, vista 2D de frente
   // (gráfico sem perspectiva) com V para ver em 3D e 0 para a vista padrão, caixas de número livres
   // (Fase 4b) com avisos e tetos, #aba=, bloco Praticar, modo aula (js/aula.js) e caneta.
@@ -125,7 +125,7 @@
   const vista = { modo: '2d', plano: 'frente', meiaAltura: 5, anim: null, afasta3D: 1 }; // afasta3D: só a vista 3D fica mais longe (figura larga)
   const ORBITA_MAX = THREE.MathUtils.degToRad(85); // na vista 3D, nunca por baixo do gráfico
   const ultimaRegiao = { W: 1, H: 1, x0: 0, x1: 1, y0: 0, y1: 1 };
-  const VISTA_PADRAO = { mmm: '2d', tg: '2d' }; // gráficos de leitura: sempre de frente
+  const VISTA_PADRAO = { mmm: '2d', tg: '2d', lg: '2d' }; // gráficos de leitura: sempre de frente
   function vistaPadraoDaAba() { return VISTA_PADRAO[state.tab] || '2d'; }
   function tanMeioFov() { return Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); }
   function movimentoReduzido() {
@@ -1924,8 +1924,8 @@
   function mudouTg() { const st = tgSt(); st.versao++; st.desafio = null; terminarAnimTg(); }
 
   // ================= Aba 2: desenho dos gráficos (sempre de frente, em 2D) =================
-  const TG_COR = [0x4fc3f7, 0xffa94d];
-  const TG_CSS = ['#4fc3f7', '#ffa94d'];
+  const TG_COR = [0x4fc3f7, 0xffa94d, 0x3ecf8e]; // a 3ª cor só aparece na aba 3 (tabela de dupla entrada com 3 colunas)
+  const TG_CSS = ['#4fc3f7', '#ffa94d', '#3ecf8e'];
   const PALETA = ['#4fc3f7', '#ffa94d', '#3ecf8e', '#ff8fa3', '#c084fc', '#ffd93d', '#a3e635', '#f87171', '#2dd4bf', '#e5e7eb'];
   function corPaleta(i) { return parseInt(PALETA[i % PALETA.length].slice(1), 16); }
   // espaço (no mundo) entre o número de um valor negativo e o nome da categoria: no celular a figura
@@ -1984,10 +1984,14 @@
     canvas.width = W; canvas.height = H;
     ctx.fillStyle = 'rgba(253,249,241,0.97)'; ctx.fillRect(0, 0, W, H);
     ctx.fillStyle = '#163a72'; ctx.fillRect(0, 0, W, rowH);
+    const xs = []; larg.reduce((x, w, c) => { xs[c] = x; return x + w; }, 0);
+    // aba 3: op.fundo(r, c) pinta a célula (marcas das ferramentas de leitura); a aba 2 não usa
+    const fundos = {};
+    if (op.fundo) [cab].concat(linhasTab).forEach((l, r) => l.forEach((t, c) => { const f = op.fundo(r, c); if (f) { fundos[r + '|' + c] = f; ctx.fillStyle = f; ctx.fillRect(xs[c], r * rowH, larg[c], rowH); } }));
     ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
     [cab].concat(linhasTab).forEach((l, r) => {
       let x = 0;
-      l.forEach((t, c) => { ctx.font = fonte(r === 0 || c === 0); ctx.fillStyle = r === 0 ? '#ffffff' : '#0a1c3a'; ctx.fillText(String(t), x + larg[c] / 2, r * rowH + rowH / 2 + 1); x += larg[c]; });
+      l.forEach((t, c) => { ctx.font = fonte(r === 0 || c === 0); ctx.fillStyle = r === 0 && !(op.fundo && op.fundo(r, c)) ? '#ffffff' : '#0a1c3a'; ctx.fillText(String(t), x + larg[c] / 2, r * rowH + rowH / 2 + 1); x += larg[c]; });
     });
     ctx.strokeStyle = '#8fa8d6'; ctx.lineWidth = 2;
     for (let r = 1; r <= linhasTab.length; r++) { ctx.beginPath(); ctx.moveTo(0, r * rowH); ctx.lineTo(W, r * rowH); ctx.stroke(); }
@@ -2000,6 +2004,8 @@
     m.scale.set(W * u, H * u, 1);
     m.userData.tabela = { cab: cab.slice(), linhas: linhasTab.map(l => l.slice()) };
     m.userData.larg = W * u; m.userData.alt = H * u;
+    m.userData.grade = { W, H, rowH, xs, larg: larg.slice(), u }; // em pixels da textura (u: mundo por pixel)
+    if (op.fundo) m.userData.fundos = fundos; // células pintadas (aba 3): 'linha|coluna' → cor
     m.renderOrder = 5;
     return m;
   }
@@ -2085,7 +2091,7 @@
       const q = new THREE.Mesh(geoCubo(), matBasico(TG_COR[j]));
       const t = 0.3 * tx; q.scale.set(t, t, 0.02); q.position.set(x + t / 2, y, Z_FRENTE);
       g.add(q);
-      const l = tgTxt(nm + (G.tipo === 'linhas' && j === 1 ? ' (tracejada)' : ''), { color: '#ffffff', bg: 'rgba(10,28,58,0.0)', fontSize: 36 }, tx * 0.9);
+      const l = tgTxt(nm + (G.tipo === 'linhas' && j === 1 ? ' (tracejada)' : G.tipo === 'linhas' && j === 2 ? ' (pontilhada)' : ''), { color: '#ffffff', bg: 'rgba(10,28,58,0.0)', fontSize: 36 }, tx * 0.9);
       l.position.set(x + t + 0.12 + l.scale.x / 2, y, Z_FRENTE); l.userData.legenda = j;
       g.add(l);
       x += t + 0.12 + l.scale.x + 0.45; alto = Math.max(alto, l.scale.y);
@@ -2095,7 +2101,7 @@
   // Rótulos de cima: unidade (1 série) ou legenda (2 séries) e o aviso do eixo cortado.
   function cabecalhoGrafico(g, G, ex, x0, yTopo, tx) {
     let y = yTopo + 0.5 * tx, x1 = x0;
-    if (G.series.length === 2) x1 = legendaSeries(g, G, x0, y, tx).x1;
+    if (G.series.length >= 2) x1 = legendaSeries(g, G, x0, y, tx).x1;
     else if (G.unidade) {
       const l = tgTxt(G.unidade, { color: '#cfd9ee', bg: 'rgba(10,28,58,0)', fontSize: 32 }, tx * 0.9);
       l.position.set(x0 + l.scale.x / 2, y, 0); l.userData.legendaEixo = true; g.add(l); x1 = x0 + l.scale.x;
@@ -2145,13 +2151,13 @@
     });
     const comValores = G.valores && !op.semValores;
     if (G.tipo === 'colunas') {
-      const larg = ns === 1 ? slot * 0.6 : slot * 0.36;
+      const larg = ns === 1 ? slot * 0.6 : ns === 2 ? slot * 0.36 : slot * 0.26;
       G.series.forEach((s, j) => s.forEach((vB, i) => {
-        const v = numEsc(vB), x = xc(i) + (ns === 1 ? 0 : (j === 0 ? -1 : 1) * larg * 0.55), yv = V(v);
+        const v = numEsc(vB), x = xc(i) + (ns === 1 ? 0 : ns === 2 ? (j === 0 ? -1 : 1) * larg * 0.55 : (j - 1) * larg * 1.1), yv = V(v);
         const b = barraTg(g, x, yb, yv, larg, TG_COR[j], 'v');
         b.userData.barra = i; b.userData.serie = j; b.userData.valor = v;
         if (comValores) {
-          const l = tgTxt(fmtEsc(vB), { color: '#ffffff', bg: 'rgba(10,28,58,0.82)' }, tx, ns === 1 ? slot * 0.96 : slot * 0.5, 0.45);
+          const l = tgTxt(fmtEsc(vB), { color: '#ffffff', bg: 'rgba(10,28,58,0.82)' }, tx, ns === 1 ? slot * 0.96 : ns === 2 ? slot * 0.5 : slot * 0.34, 0.45);
           if (l) { l.position.set(x, v >= base ? yv + 0.3 * tx : yv - 0.3 * tx, Z_FRENTE + 0.1); l.userData.valorBarra = i; l.userData.serie = j; g.add(l); if (refsTg) (refsTg.rotulos = refsTg.rotulos || []).push(l); rotVal.push(l); }
         }
       }));
@@ -2161,8 +2167,8 @@
         for (let i = 0; i + 1 < pts.length; i++) {
           const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
           if (j === 0) { const m = segmentoTg(g, x1, y1, x2, y2, TG_COR[j], 0.08, Z_FRENTE - 0.05); m.userData.segmento = { serie: j, de: i }; }
-          else { // 2ª série: linha tracejada (lida em preto e branco também)
-            const L = Math.hypot(x2 - x1, y2 - y1), tr = 0.26, vao = 0.13, ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+          else { // 2ª série: linha tracejada (lida em preto e branco também); 3ª: pontilhada
+            const L = Math.hypot(x2 - x1, y2 - y1), tr = j === 1 ? 0.26 : 0.09, vao = j === 1 ? 0.13 : 0.12, ux = (x2 - x1) / L, uy = (y2 - y1) / L;
             for (let t = 0; t < L - 1e-9; t += tr + vao) {
               const t2 = Math.min(L, t + tr);
               const m = segmentoTg(g, x1 + ux * t, y1 + uy * t, x1 + ux * t2, y1 + uy * t2, TG_COR[j], 0.08, Z_FRENTE - 0.05);
@@ -2172,13 +2178,17 @@
         }
         pts.forEach(([x, y], i) => {
           const m = new THREE.Mesh(j === 0 ? geoDisco() : geoCubo(), matBasico(TG_COR[j]));
-          const t = j === 0 ? 0.3 : 0.26; m.scale.set(t, t, j === 0 ? 1 : 0.04);
+          const t = j === 0 ? 0.3 : j === 1 ? 0.26 : 0.22; m.scale.set(t, t, j === 0 ? 1 : 0.04);
           m.position.set(x, y, Z_FRENTE); m.userData.ponto = i; m.userData.serie = j; m.userData.valor = numEsc(s[i]);
+          if (j === 2) m.rotation.z = Math.PI / 4; // 3ª série: losango
           g.add(m);
           if (comValores) {
             const outra = ns === 2 ? numEsc(G.series[1 - j][i]) : -Infinity, emCima = numEsc(s[i]) >= outra || (ns === 2 && numEsc(s[i]) === outra && j === 0);
-            const l = tgTxt(fmtEsc(s[i]), { color: '#ffffff', bg: 'rgba(10,28,58,0.82)' }, tx, slot * 0.96, 0.45);
-            if (l) { l.position.set(x, y + (emCima ? 0.34 : -0.34) * tx, Z_FRENTE + 0.1); l.userData.valorBarra = i; l.userData.serie = j; g.add(l); rotVal.push(l); }
+            // 3 séries: o maior em cima, o menor embaixo, o do meio à direita do ponto
+            const vs3 = ns === 3 ? G.series.map(q => numEsc(q[i])) : null, ord3 = vs3 ? vs3.filter((w, k) => w < vs3[j] || (w === vs3[j] && k > j)).length : 0;
+            const l = tgTxt(fmtEsc(s[i]), { color: '#ffffff', bg: 'rgba(10,28,58,0.82)' }, tx, ns === 3 ? slot * 0.46 : slot * 0.96, 0.45);
+            if (l && ns === 3) { l.position.set(ord3 === 1 ? x + 0.22 + l.scale.x / 2 : x, ord3 === 1 ? y : y + (ord3 === 2 ? 0.34 : -0.34) * tx, Z_FRENTE + 0.1); l.userData.valorBarra = i; l.userData.serie = j; g.add(l); rotVal.push(l); }
+            else if (l) { l.position.set(x, y + (emCima ? 0.34 : -0.34) * tx, Z_FRENTE + 0.1); l.userData.valorBarra = i; l.userData.serie = j; g.add(l); rotVal.push(l); }
           }
         });
       });
@@ -2205,9 +2215,9 @@
       const l = tgTxt(c, { color: '#ffffff', bg: 'rgba(22,58,114,0.9)' }, tx, 3.6, 0.4);
       if (l) { l.position.set(xCat - l.scale.x / 2, yc(i), Z_FRENTE); l.userData.categoria = i; g.add(l); largCat = Math.max(largCat, l.scale.x); rotCat.push(l); }
     });
-    const larg = ns === 1 ? slot * 0.6 : slot * 0.36;
+    const larg = ns === 1 ? slot * 0.6 : ns === 2 ? slot * 0.36 : slot * 0.26;
     G.series.forEach((s, j) => s.forEach((vB, i) => {
-      const v = numEsc(vB), y = yc(i) + (ns === 1 ? 0 : (j === 0 ? 1 : -1) * larg * 0.55), xv = V(v);
+      const v = numEsc(vB), y = yc(i) + (ns === 1 ? 0 : ns === 2 ? (j === 0 ? 1 : -1) * larg * 0.55 : (1 - j) * larg * 1.1), xv = V(v);
       const b = barraTg(g, y, xb, xv, larg, TG_COR[j], 'h');
       b.userData.barra = i; b.userData.serie = j; b.userData.valor = v;
       if (G.valores && !op.semValores) {
@@ -2852,24 +2862,1302 @@
   document.getElementById('tgOutroBtn').addEventListener('click', outroDesafio);
   document.getElementById('tgSairDesafioBtn').addEventListener('click', sairDesafio);
 
+  // ================= Aba 3: Ler gráficos e tabelas (9P3, Fase 6b) =================
+  // A aba 2 ASSOCIA tabela e gráfico; esta RESOLVE problemas com eles: a tabela (simples ou de dupla
+  // entrada, até 3 colunas de valores) é desenhada como tabela ou como gráfico (o mesmo desenho da
+  // aba 2: desenharGrafico, sempre de frente), e as ferramentas de leitura mostram na cena e no painel
+  // a conta de cada leitura: linha-guia, dois valores (diferença, soma, vezes, variação em %), total,
+  // porcentagem do total, maior e menor, subiu ou caiu (com a continuação, quando sobe sempre igual) e
+  // a diferença entre os grupos em cada categoria. "Pergunta de leitura" faz uma pergunta com os dados
+  // da tela (4 alternativas com os erros comuns) e, ao revelar, liga a ferramenta que mostra a conta.
+  // ======== FUNÇÕES PURAS (Ler gráficos e tabelas) — início (testadas em node: revisao/testes-dados/pagina_lg.js) ========
+  const LG_TETO_LINHAS = 10;  // linhas da tabela (como na aba 2: com mais, os nomes não cabem embaixo das colunas)
+  const LG_TETO_SERIES = 3;   // colunas de valores: com 4, as colunas agrupadas de 10 linhas ficariam com menos de 10 px no notebook
+  const LG_TIPOS = ['tabela', 'colunas', 'barras', 'linhas', 'setores', 'pictograma'];
+  const LG_NOME_TIPO = { tabela: 'Tabela', colunas: 'Gráfico de colunas', barras: 'Gráfico de barras', linhas: 'Gráfico de linhas', setores: 'Gráfico de setores', pictograma: 'Pictograma' };
+  const LG_FERR = ['guia', 'dois', 'total', 'pct', 'maior', 'variacao', 'series'];
+  const LG_NOME_FERR = { guia: 'Linha-guia', dois: 'Dois valores', total: 'Total', pct: 'Porcentagem do total', maior: 'Maior e menor', variacao: 'Subiu ou caiu', series: 'Diferença entre os grupos' };
+  const LG_COM_EIXO = ['colunas', 'barras', 'linhas'];
+  // Onde cada ferramenta funciona (setores e pictograma mostram uma coluna de valores só).
+  function ferramentaServe(f, tipo, ns) {
+    if (f === 'guia' || f === 'variacao') return LG_COM_EIXO.includes(tipo) || tipo === 'tabela';
+    if (f === 'series') return ns >= 2 && (LG_COM_EIXO.includes(tipo) || tipo === 'tabela');
+    return LG_FERR.includes(f);
+  }
+  const LG_DICA_FERR = {
+    guia: 'Arraste a linha amarela (ou digite onde ela fica): ela lê o valor no eixo e conta o que fica acima, na linha e abaixo. “Mais de 100” não inclui o 100.',
+    dois: 'Toque em duas colunas, pontos ou células (A e B) ou escolha nas caixas: diferença, soma, quantas vezes e quanto mudou, em %, de A para B.',
+    total: 'Soma cada coluna de valores e, na tabela de dupla entrada, cada linha e o total geral.',
+    pct: 'Parte ÷ total, em porcentagem (e o ângulo no gráfico de setores). Escolha a parte e de qual total.',
+    maior: 'Acende o maior e o menor valor de cada coluna de valores e mostra a diferença entre eles.',
+    variacao: 'De um valor para o seguinte (meses, anos…): quanto subiu ou caiu, o maior aumento e a maior queda. Se sobe sempre igual, mostra como continua.',
+    series: 'Na tabela de dupla entrada: a diferença entre dois grupos em cada categoria, e onde ela é maior.',
+  };
+  // "Digitar a tabela toda" com até 3 colunas de valores: "Jan: 90; Fev: 160", "Manhã: 18 / 9 / 33", "Seu Zé 120".
+  function lerTabelaTextoN(txt) {
+    const itens = String(txt == null ? '' : txt).split(/[;\n]+/).map(s => s.trim()).filter(Boolean);
+    return itens.map(it => {
+      let c, resto;
+      const k = it.lastIndexOf(':');
+      if (k >= 0) { c = it.slice(0, k).trim(); resto = it.slice(k + 1).trim(); }
+      else {
+        const m = /^(.*?\S)\s+([\d.,%\u2212\u2013-]+(?:\s*\/\s*[\d.,%\u2212\u2013-]+)*)$/.exec(it);
+        if (!m) return { c: it, v: [], ruim: true };
+        c = m[1]; resto = m[2];
+      }
+      const v = resto.split('/').map(s => s.trim());
+      return { c, v, ruim: !resto || v.some(x => !x) || v.length > LG_TETO_SERIES };
+    });
+  }
+  function valorCelulaLg(t) { return validarValor(String(t == null ? '' : t).trim().replace(/\s*%$/, '')); }
+  // Tabela com ns colunas de valores: os mesmos avisos da aba 2.
+  function validarTabelaN(linhasTxt, ns) {
+    const erros = linhasTxt.map(() => ({ c: '', v: [] }));
+    const lin = [], vistos = new Map();
+    linhasTxt.forEach((l, i) => {
+      const c = String(l.c == null ? '' : l.c).trim();
+      if (!c) erros[i].c = 'Digite o nome da categoria.';
+      else if (c.length > MAX_ROTULO) erros[i].c = `Use um nome curto (até ${MAX_ROTULO} letras).`;
+      else { const k = c.toLocaleLowerCase('pt-BR'); if (vistos.has(k)) erros[i].c = 'Categoria repetida: junte as duas linhas numa só.'; else vistos.set(k, i); }
+      const s = [];
+      for (let j = 0; j < ns; j++) { const r = valorCelulaLg((l.v || [])[j]); erros[i].v[j] = r.erro || ''; s.push(r.erro ? null : r.s); }
+      lin.push({ c, s });
+    });
+    return { ok: erros.every(e => !e.c && e.v.every(x => !x)), erros, linhas: lin };
+  }
+  // Linha-guia em g: quem fica acima (maior que g), na linha (igual) e abaixo.
+  function contarGuia(vals, g) {
+    const r = { acima: [], igual: [], abaixo: [] };
+    vals.forEach((v, i) => r[v > g ? 'acima' : v === g ? 'igual' : 'abaixo'].push(i));
+    return r;
+  }
+  // De um valor para o seguinte: d = v[i+1] − v[i].
+  function variacoesLg(vals) { const out = []; for (let i = 0; i + 1 < vals.length; i++) out.push({ de: i, para: i + 1, d: vals[i + 1] - vals[i] }); return out; }
+  // Tendência: 'sobe', 'desce', 'igual' ou 'misto'; passo = o aumento (ou a queda) quando é sempre o mesmo (3 valores ou mais).
+  function tendenciaLg(vals) {
+    const v = variacoesLg(vals);
+    const sobe = v.filter(x => x.d > 0n).length, desce = v.filter(x => x.d < 0n).length;
+    const tipo = !v.length ? 'um' : sobe && !desce ? 'sobe' : desce && !sobe ? 'desce' : !sobe && !desce ? 'igual' : 'misto';
+    const passo = v.length >= 2 && v.every(x => x.d === v[0].d) && v[0].d !== 0n ? v[0].d : null;
+    const dmax = v.length ? v.reduce((m, x) => (x.d > m ? x.d : m), v[0].d) : null, dmin = v.length ? v.reduce((m, x) => (x.d < m ? x.d : m), v[0].d) : null;
+    return { tipo, passo, v, sobe, desce, aumento: dmax !== null && dmax > 0n ? v.filter(x => x.d === dmax) : [], queda: dmin !== null && dmin < 0n ? v.filter(x => x.d === dmin) : [] };
+  }
+  // Nomes das próximas categorias (para continuar a sequência): anos (2024 → 2025), meses (Jun → Jul),
+  // ordinais (5ª → 6ª); senão "Próximo" e "Seguinte".
+  const MESES_LG = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  function proximosNomes(cats, k) {
+    const t = cats.map(c => String(c).trim()), n = t.length;
+    if (n >= 2 && t.every(c => /^\d{1,6}$/.test(c))) {
+      const x = t.map(Number), d = x[1] - x[0];
+      if (d > 0 && x.every((v, i) => !i || v - x[i - 1] === d)) return Array.from({ length: k }, (_, q) => String(x[n - 1] + d * (q + 1)));
+    }
+    const mes = c => MESES_LG.indexOf(c.slice(0, 3).toLocaleLowerCase('pt-BR'));
+    if (n >= 2 && t.every(c => mes(c) >= 0 && c.length <= 9) && t.every((c, i) => !i || mes(c) === (mes(t[i - 1]) + 1) % 12)) {
+      const m0 = mes(t[n - 1]), maiusc = t[n - 1][0] === t[n - 1][0].toLocaleUpperCase('pt-BR');
+      return Array.from({ length: k }, (_, q) => { const m = MESES_LG[(m0 + q + 1) % 12]; return maiusc ? m[0].toLocaleUpperCase('pt-BR') + m.slice(1) : m; });
+    }
+    const ord = t.map(c => /^(\d{1,3})([ªº])(.*)$/.exec(c));
+    if (n >= 2 && ord.every(Boolean) && ord.every((m, i) => !i || (+m[1] === +ord[i - 1][1] + 1 && m[2] === ord[0][2] && m[3] === ord[0][3]))) {
+      const u = ord[n - 1];
+      return Array.from({ length: k }, (_, q) => (+u[1] + q + 1) + u[2] + u[3]);
+    }
+    return ['Próximo', 'Seguinte'].slice(0, k);
+  }
+  // Porcentagem de a em b (frações exatas): "25%", "12,5%" ou "≈ 33,3%".
+  function pctLg(a, b) { const p = txtAte2(fracao(100n * a, b)); return (p.exato ? '' : '≈ ') + p.txt + '%'; }
+  function igualPct(p) { return (p.startsWith('≈') ? '' : '= ') + p; } // "= 25%" ou "≈ 33,3%" (nunca "= ≈")
+  // "o dobro", "a metade"… para a razão a ÷ b (fração exata).
+  function vezesPalavras(f) {
+    return { '2/1': 'o dobro de', '3/1': 'o triplo de', '4/1': 'o quádruplo de', '1/2': 'a metade de', '1/3': 'a terça parte de', '1/4': 'a quarta parte de', '1/1': 'igual a' }[f.n + '/' + f.d] || null;
+  }
+  // Decimal exato de uma fração (até 4 casas) ou null.
+  function decimalExato(f) { const d = decimalDe(f); return d.exato && d.txt.replace(/^[^,]*,?/, '').length <= 4 ? d.txt : null; }
+  // Quatro alternativas: a certa e três erradas diferentes (texto), embaralhadas.
+  function alternativasLg(certa, erradas, rnd) {
+    const vistas = new Set([certa]), err = [];
+    erradas.forEach(e => { if (e !== null && e !== undefined && e !== '' && !vistas.has(e) && err.length < 3) { vistas.add(e); err.push(e); } });
+    if (err.length < 3) return null;
+    const alts = embaralhar([certa].concat(err), rnd);
+    return { alternativas: alts, correta: alts.indexOf(certa) };
+  }
+  // Pergunta de leitura feita com os dados atuais (D: { cats, series, nomes, cabC, tipo }). Cada uma diz
+  // também qual ferramenta mostra a conta (ao revelar) e a conta escrita. Devolve null se nenhuma serve.
+  function gerarPerguntaLg(D, rnd) {
+    const n = D.cats.length, ns = D.series.length, f = fmtEsc;
+    const cat = D.cabC.toLocaleLowerCase('pt-BR');
+    const ser = j => (ns > 1 ? ` de “${D.nomes[j]}”` : '');
+    const comEixo = D.tipo !== 'setores' && D.tipo !== 'pictograma';
+    const umaSerie = () => (D.tipo === 'setores' || D.tipo === 'pictograma' ? D.foco || 0 : Math.floor(rnd() * ns));
+    const unico = (vals, alvo) => vals.filter(v => v === alvo).length === 1;
+    const kinds = {
+      maior(sinal) {
+        if (n < 4) return null;
+        const j = umaSerie(), v = D.series[j], alvo = v.reduce((m, x) => ((sinal > 0 ? x > m : x < m) ? x : m), v[0]);
+        if (!unico(v, alvo)) return null;
+        const i = v.indexOf(alvo), ord = v.map((x, k) => k).sort((a, b) => (sinal > 0 ? (v[b] > v[a] ? 1 : v[b] < v[a] ? -1 : 0) : (v[a] > v[b] ? 1 : v[a] < v[b] ? -1 : 0)));
+        const alts = alternativasLg(D.cats[i], [D.cats[ord[1]], D.cats[ord[n - 1]], D.cats[n - 1], D.cats[0], D.cats[ord[2]]], rnd);
+        if (!alts) return null;
+        return Object.assign(alts, { tipo: sinal > 0 ? 'maior' : 'menor', texto: `Qual ${cat} tem o ${sinal > 0 ? 'maior' : 'menor'} valor${ser(j)}?`,
+          conta: `O ${sinal > 0 ? 'maior' : 'menor'} valor${ser(j)} é ${f(alvo)}, de ${D.cats[i]}.`, ferr: { ferramenta: 'maior', serie: j } });
+      },
+      diferenca() {
+        const j = umaSerie(), v = D.series[j], pares = [];
+        for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (v[a] > v[b]) pares.push([a, b]);
+        if (!pares.length) return null;
+        const [a, b] = pares[Math.floor(rnd() * pares.length)], d = v[a] - v[b];
+        const outro = v.find((x, k) => k !== a && k !== b && x !== v[a] && x !== v[b]);
+        const alts = alternativasLg(f(d), [f(v[a] + v[b]), f(v[a]), f(v[b]), outro !== undefined ? f(v[a] > outro ? v[a] - outro : outro - v[a]) : null, f(d + (d > 1n * ESC ? ESC : 2n * ESC))], rnd);
+        if (!alts) return null;
+        return Object.assign(alts, { tipo: 'diferenca', texto: `Quanto ${D.cats[a]} tem a mais que ${D.cats[b]}${ser(j)}?`,
+          conta: `${D.cats[a]} − ${D.cats[b]} = ${f(v[a])} − ${f(v[b])} = ${f(d)}.`, ferr: { ferramenta: 'dois', A: { i: a, j }, B: { i: b, j } } });
+      },
+      total() {
+        if (n < 2) return null;
+        const j = umaSerie(), v = D.series[j], t = somaBig(v);
+        const alts = alternativasLg(f(t), [f(maxBig(v)), f(t - v[n - 1]), f(t - v[0]), String(n), f(t + v[0])], rnd);
+        if (!alts) return null;
+        return Object.assign(alts, { tipo: 'total', texto: `Qual é o total${ser(j)}, somando todas as linhas?`,
+          conta: `${v.map(f).join(' + ')} = ${f(t)}.`, ferr: { ferramenta: 'total', serie: j } });
+      },
+      pct() {
+        const j = umaSerie(), v = D.series[j], t = somaBig(v);
+        if (n < 2 || t <= 0n || v.some(x => x < 0n)) return null;
+        const boas = v.map((x, i) => i).filter(i => v[i] > 0n && txtAte2(fracao(100n * v[i], t)).exato);
+        if (!boas.length) return null;
+        const i = boas[Math.floor(rnd() * boas.length)], p = pctLg(v[i], t);
+        const alts = alternativasLg(p, [f(v[i]) + '%', pctLg(t - v[i], t), pctLg(v[i], maxBig(v)), pctLg(1n, BigInt(n)), pctLg(v[i], v[i] + maxBig(v))], rnd);
+        if (!alts) return null;
+        return Object.assign(alts, { tipo: 'pct', texto: `Que porcentagem do total${ser(j)} é de ${D.cats[i]}?`,
+          conta: `${f(v[i])} de ${f(t)} = ${fracTexto(fracao(v[i], t))} = ${p}.`, ferr: { ferramenta: 'pct', A: { i, j }, base: 'serie' } });
+      },
+      acima() {
+        if (!comEixo || n < 3) return null;
+        const j = umaSerie(), v = D.series[j], mx = maxBig(v);
+        const cand = [...new Set(v.filter(x => x !== mx).map(String))].map(BigInt);
+        if (!cand.length) return null;
+        // de preferência um valor que aparece na tabela (quem está na linha não conta: "mais de")
+        const g = cand[Math.floor(rnd() * cand.length)], c = contarGuia(v, g);
+        const alts = alternativasLg(String(c.acima.length), [String(c.acima.length + c.igual.length), String(c.abaixo.length), String(n), String(c.acima.length + 1), String(Math.max(0, c.acima.length - 1))], rnd);
+        if (!alts) return null;
+        return Object.assign(alts, { tipo: 'acima', texto: `Quantos valores${ser(j)} são maiores que ${f(g)}?`,
+          conta: `Acima da linha de ${f(g)}: ${c.acima.length ? c.acima.map(k => `${D.cats[k]} (${f(v[k])})`).join(', ') : 'nenhum'}. ${c.igual.length ? `Na linha (igual a ${f(g)}, não conta): ${c.igual.map(k => D.cats[k]).join(', ')}.` : ''}`.trim(), ferr: { ferramenta: 'guia', guia: g, serie: j } });
+      },
+      aumento(sinal) {
+        if (!comEixo || n < 5) return null;
+        const j = umaSerie(), t = tendenciaLg(D.series[j]), alvo = sinal > 0 ? t.aumento : t.queda;
+        if (alvo.length !== 1) return null;
+        const nome = x => `De ${D.cats[x.de]} para ${D.cats[x.para]}`;
+        const outras = t.v.filter(x => x !== alvo[0]).sort((a, b) => (sinal > 0 ? (b.d > a.d ? 1 : -1) : (a.d > b.d ? 1 : -1)));
+        const alts = alternativasLg(nome(alvo[0]), outras.map(nome), rnd);
+        if (!alts) return null;
+        return Object.assign(alts, { tipo: sinal > 0 ? 'aumento' : 'queda', texto: `De qual ${cat} para o seguinte houve a maior ${sinal > 0 ? 'subida' : 'queda'}${ser(j)}?`,
+          conta: `${nome(alvo[0])}: ${f(D.series[j][alvo[0].de])} → ${f(D.series[j][alvo[0].para])}, ${sinal > 0 ? 'subiu' : 'caiu'} ${f(alvo[0].d < 0n ? -alvo[0].d : alvo[0].d)}.`, ferr: { ferramenta: 'variacao', serie: j } });
+      },
+      grupos() {
+        if (ns < 2 || n < 4 || !comEixo) return null;
+        const x = 0, y = 1, d = D.cats.map((c, i) => { const q = D.series[y][i] - D.series[x][i]; return q < 0n ? -q : q; });
+        const mx = maxBig(d);
+        if (!unico(d, mx)) return null;
+        const i = d.indexOf(mx), ord = d.map((q, k) => k).sort((a, b) => (d[b] > d[a] ? 1 : d[b] < d[a] ? -1 : 0));
+        const alts = alternativasLg(D.cats[i], [D.cats[ord[1]], D.cats[ord[n - 1]], D.cats[ord[2]]], rnd);
+        if (!alts) return null;
+        return Object.assign(alts, { tipo: 'grupos', texto: `Em qual ${cat} a diferença entre “${D.nomes[x]}” e “${D.nomes[y]}” é a maior?`,
+          conta: `Diferenças: ${D.cats.map((c, k) => `${c} ${f(d[k])}`).join('; ')}. A maior é a de ${D.cats[i]}.`, ferr: { ferramenta: 'series', X: x, Y: y } });
+      },
+      linhaTotal() {
+        if (ns < 2 || n < 2) return null;
+        const i = Math.floor(rnd() * n), lin = D.series.map(s => s[i]), t = somaBig(lin), geral = somaBig(D.series.map(somaBig));
+        const outra = D.series.map(s => s[(i + 1) % n]);
+        const alts = alternativasLg(f(t), [f(lin[0]), f(lin[ns - 1]), f(geral), f(somaBig(outra)), f(t + lin[0])], rnd);
+        if (!alts) return null;
+        return Object.assign(alts, { tipo: 'linhaTotal', texto: `Qual é o total de ${D.cats[i]}, somando ${ns === 2 ? 'as duas colunas' : 'as três colunas'}?`,
+          conta: `${D.cats[i]}: ${lin.map(f).join(' + ')} = ${f(t)}.`, ferr: { ferramenta: 'total' } });
+      },
+    };
+    const fila = embaralhar([() => kinds.maior(1), () => kinds.maior(-1), kinds.diferenca, kinds.total, kinds.pct, kinds.acima, () => kinds.aumento(1), () => kinds.aumento(-1), kinds.grupos, kinds.linhaTotal], rnd);
+    for (const k of fila) { const q = k(); if (q) return q; }
+    return null;
+  }
+  // ======== FUNÇÕES PURAS (Ler gráficos e tabelas) — fim ========
+
+  // ================= Aba 3: estado =================
+  // Exemplos prontos (números diferentes dos da lista 9P3). linhas: [categoria, valor, (valor 2), (valor 3)].
+  const EXEMPLOS_LG = {
+    chuva: { titulo: 'Chuva por mês num sítio de Coreaú', cab: ['Mês', 'Chuva (mm)'], linhas: [['Jan', 90], ['Fev', 160], ['Mar', 230], ['Abr', 210], ['Mai', 120], ['Jun', 40]], tipo: 'colunas', passo: 50, meio: true },
+    turmas: { titulo: 'Alunos do 9º ano por turma', cab: ['Turma', 'Meninos', 'Meninas'], linhas: [['9º A', 14, 16], ['9º B', 17, 13], ['9º C', 12, 18]], tipo: 'tabela' },
+    transporte: { titulo: 'Como os alunos chegam, por turno', cab: ['Turno', 'A pé', 'Bicicleta', 'Ônibus'], linhas: [['Manhã', 18, 9, 33], ['Tarde', 22, 11, 27]], tipo: 'tabela' },
+    cajuina: { titulo: 'Garrafas de cajuína vendidas na feira', cab: ['Semana', 'Barraca 1', 'Barraca 2'], linhas: [['1ª', 30, 24], ['2ª', 42, 30], ['3ª', 36, 39], ['4ª', 48, 45], ['5ª', 40, 51]], tipo: 'linhas', passo: 10 },
+    mudas: { titulo: 'Mudas de caju plantadas pela escola', cab: ['Ano', 'Mudas'], linhas: [['2021', 30], ['2022', 42], ['2023', 54], ['2024', 66]], tipo: 'linhas', passo: 20, meio: true, ferramenta: 'variacao' },
+    lucro: { titulo: 'Receita e despesa da cantina (R$)', cab: ['Mês', 'Receita', 'Despesa'], linhas: [['Ago', 520, 380], ['Set', 610, 400], ['Out', 480, 410], ['Nov', 700, 450]], tipo: 'colunas', passo: 100, meio: true },
+    esporte: { titulo: 'Esporte preferido da turma', cab: ['Esporte', 'Votos'], linhas: [['Futebol', 14], ['Vôlei', 10], ['Queimada', 12], ['Xadrez', 4]], tipo: 'setores' },
+    feijao: { titulo: 'Sacas de feijão colhidas por família', cab: ['Família', 'Sacas'], linhas: [['Silva', 25], ['Sousa', 40], ['Lima', 15], ['Rocha', 30]], tipo: 'pictograma', vale: 10, icone: '●' },
+    cantina: { titulo: 'Preços na cantina (R$)', cab: ['Produto', 'Preço (R$)'], linhas: [['Suco', 3], ['Pastel', 4.5], ['Tapioca', 4], ['Bolo', 2.5]], tipo: 'tabela', virar: true },
+  };
+  state.lg = {
+    linhasTxt: [],      // o que está escrito nas caixas { c, v: [texto…] }
+    linhas: [],         // última tabela válida [{ c, s: [BigInt…] }]
+    ns: 1,              // colunas de valores (1 a 3)
+    cab: { c: '', s: ['', '', ''] },
+    titulo: '', tipo: 'colunas',
+    passo: null, meio: false, valores: true, tabelaNaTela: true, virar: false,
+    icone: '🙂', vale: null,
+    serie: 0,           // coluna de valores em foco (setores, pictograma, subiu ou caiu)
+    ferramenta: null,   // 'guia' | 'dois' | 'total' | 'pct' | 'maior' | 'variacao' | 'series'
+    guia: null,         // BigInt (décimos de milésimo)
+    A: null, B: null,   // células { i, j }
+    kA: ESC, kB: ESC,   // multiplicadores de A e B (× 1)
+    pctBase: 'serie', pctTotal: null, // de qual total; "de um total de"
+    serX: 0, serY: 1,   // diferença entre os grupos
+    pergunta: null,
+    chaveQuadro: '', versao: 0,
+  };
+  function lgSt() { return state.lg; }
+  let refsLg = null;
+  function nomesLg() { const st = lgSt(); return st.cab.s.slice(0, st.ns).map((t, j) => t || (st.ns === 1 ? 'Valor' : 'Grupo ' + (j + 1))); }
+  function cabCLg() { return lgSt().cab.c || 'Categoria'; }
+  function focoLg() { const st = lgSt(); return Math.min(st.serie, st.ns - 1); }
+  function dadosLg() {
+    const st = lgSt();
+    return { cats: st.linhas.map(l => l.c), series: Array.from({ length: st.ns }, (_, j) => st.linhas.map(l => l.s[j])), nomes: nomesLg(), cabC: cabCLg(), tipo: st.tipo, foco: focoLg() };
+  }
+  function valorDe(c) { const st = lgSt(); return c && st.linhas[c.i] ? st.linhas[c.i].s[c.j] : null; }
+  function celulaOk(c) { const st = lgSt(); return !!c && c.i < st.linhas.length && c.j < st.ns; }
+  function nomeCelula(c) { const D = dadosLg(); return D.cats[c.i] + (D.series.length > 1 ? ' · ' + D.nomes[c.j] : ''); }
+  function mudouLg() { const st = lgSt(); st.versao++; st.pergunta = null; if (!celulaOk(st.A)) st.A = null; if (!celulaOk(st.B)) st.B = null; if (st.serX >= st.ns) st.serX = 0; if (st.serY >= st.ns || st.serY === st.serX) st.serY = st.serX === 0 ? Math.min(1, st.ns - 1) : 0; }
+  // Continuação da sequência (subiu ou caiu, 1 coluna de valores, sobe ou desce sempre igual): os 2 próximos.
+  function fantasmasLg() {
+    const st = lgSt();
+    if (st.ferramenta !== 'variacao' || st.ns !== 1 || !['colunas', 'linhas', 'tabela'].includes(st.tipo) || st.linhas.length < 3) return null;
+    const vals = st.linhas.map(l => l.s[0]), t = tendenciaLg(vals);
+    if (t.passo === null) return null;
+    const ult = vals[vals.length - 1];
+    return { nomes: proximosNomes(st.linhas.map(l => l.c), 2), vals: [ult + t.passo, ult + 2n * t.passo], passo: t.passo };
+  }
+  function guiaNaFigura() { const st = lgSt(); return st.ferramenta === 'guia' && st.guia !== null && LG_COM_EIXO.includes(st.tipo); }
+  // O gráfico atual como dados (o desenho é o da aba 2: desenharGrafico).
+  function grafLg() {
+    const st = lgSt(), D = dadosLg(), so1 = st.tipo === 'setores' || st.tipo === 'pictograma', j0 = focoLg();
+    let cats = D.cats.slice(), series = so1 ? [D.series[j0].slice()] : D.series.map(s => s.slice());
+    const nomes = so1 ? [D.nomes[j0]] : D.nomes;
+    const fant = fantasmasLg();
+    if (fant) { cats = cats.concat(fant.nomes); series = [series[0].concat(fant.vals)]; }
+    const faixa = guiaNaFigura() ? [].concat(...series).map(numEsc).concat([numEsc(st.guia)]) : null;
+    return { tipo: st.tipo, cats, series, nomes, unidade: so1 || st.ns === 1 ? st.cab.s[so1 ? j0 : 0] : '', passoEsc: st.passo, meio: st.meio, cortado: false,
+      valores: st.valores, icone: st.icone, vale: st.vale, faixa, nReal: D.cats.length, fant, j0 };
+  }
+
+  // ================= Aba 3: desenho (gráfico da aba 2 + marcas das ferramentas) =================
+  const CORES_LG = { A: '#ffd93d', B: '#ffa94d', maior: '#9be7c0', menor: '#ffc2cc', total: '#cfe3ff', base: '#dbe8ff', sobe: '#c8f2dc', desce: '#ffd5d0', sobeForte: '#3ecf8e', desceForte: '#ff8a80', guiaAcima: '#9be7c0', guiaIgual: '#ffd93d', fantasma: '#e3e8f2' };
+  const SELO_LG = {
+    A: ['#3a2900', 'rgba(255,217,61,0.97)'], B: ['#3a1a00', 'rgba(255,169,77,0.97)'],
+    maior: ['#06281a', 'rgba(62,207,142,0.97)'], menor: ['#3a0a14', 'rgba(255,143,163,0.97)'],
+    info: ['#0a1c3a', 'rgba(253,249,241,0.97)'], guia: ['#3a2900', 'rgba(255,217,61,0.97)'],
+    sobe: ['#06281a', 'rgba(155,231,192,0.95)'], sobeForte: ['#ffffff', 'rgba(28,138,87,0.97)'],
+    desce: ['#3a0a0a', 'rgba(255,180,173,0.95)'], desceForte: ['#ffffff', 'rgba(192,57,43,0.97)'], igual: ['#0a1c3a', 'rgba(207,217,238,0.95)'],
+    resumo: ['#ffffff', 'rgba(22,58,114,0.96)'], resumo1: ['#3a2900', 'rgba(255,217,61,0.97)'],
+  };
+  function seloLg(g, texto, x, y, est, tx) {
+    const [cor, bg] = SELO_LG[est] || SELO_LG.info;
+    const l = makeTextSprite(texto, { color: cor, bg, fontSize: 36, bold: true, scale: escRot() * 0.9 * (tx || 1) });
+    l.position.set(x, y, Z_FRENTE + 0.3); l.userData.selo = est; g.add(l);
+    return l;
+  }
+  function caixaSprite(l) { return { x0: l.position.x - l.scale.x / 2, x1: l.position.x + l.scale.x / 2, y0: l.position.y - l.scale.y / 2, y1: l.position.y + l.scale.y / 2 }; }
+  function caixaObjLg(o) { return { x0: o.position.x - Math.abs(o.scale.x) / 2, x1: o.position.x + Math.abs(o.scale.x) / 2, y0: o.position.y - Math.abs(o.scale.y) / 2, y1: o.position.y + Math.abs(o.scale.y) / 2 }; }
+  function tracejadaV(g, x, y0, y1, cor) { // linha tracejada vertical (o par de tracejada, da aba 1)
+    const tr = 0.3, vao = 0.16, mat = matBasico(cor), a = Math.min(y0, y1), b = Math.max(y0, y1);
+    for (let y = a; y < b - 1e-6; y += tr + vao) {
+      const h = Math.min(tr, b - y), m = new THREE.Mesh(geoCubo(), mat);
+      m.scale.set(0.06, h, 0.02); m.position.set(x, y + h / 2, Z_FRENTE + 0.02); m.userData.linha = true; g.add(m);
+    }
+  }
+  // Onde está cada valor na figura: "i|j" → { corpo (coluna, ponto, ícones), tudo (com o número), ponta (fim do valor), v }.
+  function ancorasLg(g, G) {
+    const A = new Map(), j0 = G.j0 || 0, so1 = G.tipo === 'setores' || G.tipo === 'pictograma';
+    const pega = (i, j) => { const k = i + '|' + j; if (!A.has(k)) A.set(k, { i, j, corpo: null, tudo: null }); return A.get(k); };
+    const junta = (a, b) => (a ? uniao(a, b) : b);
+    g.children.forEach(o => {
+      const u = o.userData;
+      if (o.isMesh && u.barra !== undefined) {
+        const a = pega(u.barra, so1 ? j0 : u.serie), c = caixaObjLg(o);
+        a.corpo = junta(a.corpo, c); a.tudo = junta(a.tudo, c); a.v = u.valor; a.malha = o;
+        a.ponta = G.tipo === 'barras' ? { x: u.valor >= 0 ? c.x1 : c.x0, y: o.position.y } : { x: o.position.x, y: u.valor >= 0 ? c.y1 : c.y0 };
+      } else if (o.isMesh && u.ponto !== undefined) {
+        const a = pega(u.ponto, u.serie), c = caixaObjLg(o);
+        a.corpo = c; a.tudo = junta(a.tudo, c); a.v = u.valor; a.malha = o; a.ponta = { x: o.position.x, y: o.position.y };
+      } else if (o.isMesh && u.icone !== undefined) {
+        const a = pega(u.icone, j0), c = caixaObjLg(o);
+        a.corpo = junta(a.corpo, c); a.tudo = junta(a.tudo, c);
+      } else if (o.isSprite && u.valorBarra !== undefined) {
+        const a = pega(u.valorBarra, so1 ? j0 : (u.serie || 0)); a.tudo = junta(a.tudo, caixaSprite(o)); a.rot = o;
+      } else if (o.isSprite && u.legendaSetor !== undefined) {
+        const a = pega(u.legendaSetor, j0); a.legenda = caixaSprite(o);
+      } else if (o.isGroup) {
+        o.children.forEach(s => { if (s.isMesh && s.userData.setor !== undefined) { const a = pega(s.userData.setor, j0); a.setor = { cx: o.position.x, cy: o.position.y, a0: s.userData.a0, a1: s.userData.a1, malha: s }; } });
+      }
+    });
+    if (G.tipo === 'pictograma') A.forEach(a => { if (!a.corpo && a.tudo) a.corpo = a.tudo; });
+    return A;
+  }
+  // Contorno de um setor (dois raios e o arco), por cima da pizza.
+  function contornoSetor(g, s, cor) {
+    const pos = s.malha.geometry.attributes.position;
+    let R = 0; for (let k = 0; k < pos.count; k++) R = Math.max(R, Math.hypot(pos.getX(k), pos.getY(k)));
+    const z = 0.3, esp = 0.09, pts = [[0, 0]], N = Math.max(2, Math.ceil(Math.abs(s.a0 - s.a1) / (Math.PI / 24)));
+    for (let k = 0; k <= N; k++) { const a = s.a0 + (s.a1 - s.a0) * k / N; pts.push([R * Math.cos(a), R * Math.sin(a)]); }
+    if (Math.abs(s.a0 - s.a1) < 2 * Math.PI - 1e-9) pts.push([0, 0]);
+    for (let k = 0; k + 1 < pts.length; k++) { const m = segmentoTg(g, s.cx + pts[k][0], s.cy + pts[k][1], s.cx + pts[k + 1][0], s.cy + pts[k + 1][1], cor, esp, z); m.userData.contorno = true; }
+    return { x0: s.cx - R, x1: s.cx + R, y0: s.cy - R, y1: s.cy + R };
+  }
+  function folgaCaixa(c, f) { return { x0: c.x0 - f, x1: c.x1 + f, y0: c.y0 - f, y1: c.y1 + f }; }
+  // Marca uma célula na figura (moldura e selo; no setor, o contorno; na pizza, o selo vai ao lado da legenda).
+  function marcarNaFigura(g, G, a, est, texto, extra) {
+    if (!a) return;
+    const cor = parseInt((CORES_LG[est] || CORES_LG.A).slice(1), 16);
+    if (a.setor) {
+      contornoSetor(g, a.setor, est === 'B' ? 0xffa94d : est === 'menor' ? 0xff8fa3 : est === 'maior' ? 0x3ecf8e : 0xffd93d);
+      if (a.legenda) { const l = seloLg(g, texto, 0, 0, est); l.position.set(a.legenda.x1 + 0.15 + l.scale.x / 2, (a.legenda.y0 + a.legenda.y1) / 2, Z_FRENTE + 0.3); extra.push(caixaSprite(l)); }
+      return;
+    }
+    if (!a.corpo) return;
+    moldura(g, folgaCaixa(a.corpo, 0.07), cor, 0.06);
+    const t = a.tudo || a.corpo, l = seloLg(g, texto, 0, 0, est);
+    // valor negativo: o selo fica do lado da linha do zero (do outro lado ficam os nomes das categorias)
+    const neg = a.v !== undefined && a.v < 0;
+    if (G.tipo === 'barras' || G.tipo === 'pictograma') l.position.set(neg ? a.corpo.x1 + 0.12 + l.scale.x / 2 : t.x1 + 0.12 + l.scale.x / 2, (a.corpo.y0 + a.corpo.y1) / 2, Z_FRENTE + 0.3);
+    else l.position.set((a.corpo.x0 + a.corpo.x1) / 2, neg && G.tipo === 'colunas' ? a.corpo.y1 + 0.1 + l.scale.y / 2 : t.y1 + 0.1 + l.scale.y / 2, Z_FRENTE + 0.3);
+    l.userData.marca = { i: a.i, j: a.j };
+    extra.push(caixaSprite(l));
+  }
+  function eixoGeom(R, G) { // a mesma geometria de eixoGrade (aba 2)
+    const ori = G.tipo === 'barras' ? 'h' : 'v';
+    return { ori, V: valorParaMundo(R.ex, ori), xE: -CW / 2 - 0.15, xD: CW / 2 + 0.15, yB: -0.15, yT: CH + 0.15 };
+  }
+  function linhaResumo(g, linhasTxt, caixa, extra, tx) { // o resultado da ferramenta, escrito embaixo da figura
+    const larg = Math.max(caixa.x1 - caixa.x0, 6);
+    let y = caixa.y0 - 0.25;
+    linhasTxt.forEach((t, k) => {
+      const op = { color: SELO_LG[k === 0 ? 'resumo1' : 'resumo'][0], bg: SELO_LG[k === 0 ? 'resumo1' : 'resumo'][1], fontSize: 36, bold: true, scale: escRot() * 0.95 * (tx || 1) };
+      const nominal = 0.012 * op.scale * 28; // altura de um rótulo sem encolher: a faixa não muda de altura quando o texto muda
+      if (String(t).trim()) { // linha em branco: só guarda o lugar (a faixa não muda de altura)
+        const l = rotuloQueCabe(t, op, larg, null);
+        l.position.set((caixa.x0 + caixa.x1) / 2, y - nominal / 2, Z_FRENTE + 0.3); l.userData.resumo = k; g.add(l);
+      }
+      extra.push({ x0: (caixa.x0 + caixa.x1) / 2 - larg / 2, x1: (caixa.x0 + caixa.x1) / 2 + larg / 2, y0: y - nominal, y1: y });
+      y -= nominal + 0.12;
+    });
+  }
+
+  // ---------- a tabela da aba 3 (com os totais, a variação, a diferença entre os grupos e as marcas) ----------
+  // Categorias nas linhas; "deitada" (st.virar), nas colunas, como nas tabelas das provas. Devolve a malha
+  // (tabelaMesh da aba 2) com userData.mapa: "i|j" → [linha, coluna] da célula desenhada.
+  function tabelaLg(G, tx) {
+    const st = lgSt(), D = dadosLg(), ns = st.ns, n = D.cats.length, f = fmtEsc, ferr = st.ferramenta, j0 = focoLg();
+    const totais = ferr === 'total' || ferr === 'pct', fant = G.fant;
+    const M = [[D.cabC].concat(D.nomes)], fundo = new Map(), pinta = (r, c, cor) => fundo.set(r + '|' + c, cor);
+    D.cats.forEach((c, i) => M.push([c].concat(D.series.map(s => f(s[i])))));
+    if (fant) fant.nomes.forEach((nm, k) => { M.push([nm + ' (se continuar)', f(fant.vals[k])]); pinta(n + 1 + k, 0, CORES_LG.fantasma); pinta(n + 1 + k, 1, CORES_LG.fantasma); });
+    const nl = M.length; // linhas sem a do total
+    let col = 1 + ns;
+    const novaColuna = (nome, valores) => { M[0].push(nome); for (let r = 1; r < nl; r++) M[r].push(valores[r - 1] === undefined ? '' : valores[r - 1]); return col++; };
+    let cTot = -1, cVar = -1, cDif = -1;
+    if (totais && ns >= 2) cTot = novaColuna('Total', D.cats.map((c, i) => f(somaBig(D.series.map(s => s[i])))));
+    if (ferr === 'variacao') {
+      const t = tendenciaLg(D.series[j0]);
+      cVar = novaColuna(ns > 1 ? 'Variação (' + D.nomes[j0] + ')' : 'Variação', ['—'].concat(t.v.map(x => (x.d > 0n ? '+' : '') + f(x.d))).concat(fant ? fant.vals.map(() => (fant.passo > 0n ? '+' : '') + f(fant.passo)) : []));
+      t.v.forEach(x => pinta(x.para + 1, cVar, t.aumento.includes(x) ? CORES_LG.sobeForte : t.queda.includes(x) ? CORES_LG.desceForte : x.d > 0n ? CORES_LG.sobe : x.d < 0n ? CORES_LG.desce : null));
+    }
+    if (ferr === 'series' && ns >= 2) {
+      const d = difGrupos();
+      cDif = novaColuna('Diferença', d.dif.map(f));
+      d.dif.forEach((q, i) => { if (q === d.max && d.max > 0n) pinta(i + 1, cDif, CORES_LG.sobeForte); });
+      pinta(0, 1 + st.serX, CORES_LG.base); pinta(0, 1 + st.serY, CORES_LG.base);
+    }
+    if (totais) {
+      const lt = ['Total'].concat(D.series.map(s => f(somaBig(s))));
+      if (cTot >= 0) lt.push(f(somaBig(D.series.map(somaBig))));
+      while (lt.length < col) lt.push('');
+      M.push(lt);
+      for (let c = 1; c < 1 + ns; c++) pinta(nl, c, CORES_LG.total);
+      if (cTot >= 0) { for (let r = 1; r <= nl; r++) pinta(r, cTot, CORES_LG.total); }
+    }
+    // marcas das ferramentas
+    const cel = c => [c.i + 1, c.j + 1];
+    if (ferr === 'dois') { if (celulaOk(st.A)) pinta(...cel(st.A), CORES_LG.A); if (celulaOk(st.B)) pinta(...cel(st.B), CORES_LG.B); }
+    if (ferr === 'pct' && celulaOk(st.A)) {
+      const [r, c] = cel(st.A), base = basePct();
+      if (base === 'serie') { for (let i = 0; i < n; i++) pinta(i + 1, c, CORES_LG.base); if (totais) pinta(nl, c, CORES_LG.total); }
+      else if (base === 'linha') { for (let j = 0; j < ns; j++) pinta(r, j + 1, CORES_LG.base); if (cTot >= 0) pinta(r, cTot, CORES_LG.total); }
+      else { for (let i = 0; i < n; i++) for (let j = 0; j < ns; j++) pinta(i + 1, j + 1, CORES_LG.base); if (cTot >= 0) pinta(nl, cTot, CORES_LG.total); }
+      pinta(r, c, CORES_LG.A);
+    }
+    if (ferr === 'maior') D.series.forEach((s, j) => {
+      const mx = maxBig(s), mn = minBig(s);
+      if (mx === mn) return;
+      s.forEach((v, i) => { if (v === mx) pinta(i + 1, j + 1, CORES_LG.maior); else if (v === mn) pinta(i + 1, j + 1, CORES_LG.menor); });
+    });
+    if (ferr === 'guia' && st.guia !== null) D.series.forEach((s, j) => s.forEach((v, i) => { if (v > st.guia) pinta(i + 1, j + 1, CORES_LG.guiaAcima); else if (v === st.guia) pinta(i + 1, j + 1, CORES_LG.guiaIgual); }));
+    // deitada: troca linhas e colunas
+    const rows = M.length, cols = M[0].length;
+    const T = st.virar ? Array.from({ length: cols }, (_, c) => Array.from({ length: rows }, (_, r) => M[r][c])) : M;
+    const onde = (r, c) => (st.virar ? [c, r] : [r, c]);
+    const mesh = tabelaMesh(T[0], T.slice(1), { tx, fundo: (r, c) => { const [a, b] = onde(r, c); return fundo.get(a + '|' + b) || null; } });
+    const mapa = {};
+    D.cats.forEach((c, i) => D.nomes.forEach((nm, j) => { mapa[i + '|' + j] = onde(i + 1, j + 1); }));
+    mesh.userData.mapa = mapa;
+    mesh.userData.colunas = { total: cTot, variacao: cVar, diferenca: cDif, linhaTotal: totais ? nl : -1, virada: st.virar };
+    return mesh;
+  }
+  // Retângulo (no mundo) da célula [r, c] da tabela desenhada.
+  function celulaNoMundo(T, r, c) {
+    const gr = T.userData.grade, sx = T.userData.larg, sy = T.userData.alt, u = gr.u;
+    const x0 = T.position.x - sx / 2 + gr.xs[c] * u, y1 = T.position.y + sy / 2 - r * gr.rowH * u;
+    return { x0, x1: x0 + gr.larg[c] * u, y0: y1 - gr.rowH * u, y1 };
+  }
+  function caixaTabela(T) { return { x0: T.position.x - T.userData.larg / 2, x1: T.position.x + T.userData.larg / 2, y0: T.position.y - T.userData.alt / 2, y1: T.position.y + T.userData.alt / 2 }; }
+  function ancorasTabela(T) {
+    const A = new Map();
+    Object.keys(T.userData.mapa).forEach(k => { const [i, j] = k.split('|').map(Number), [r, c] = T.userData.mapa[k], b = celulaNoMundo(T, r, c); A.set(k, { i, j, corpo: b, tudo: b, v: numEsc(lgSt().linhas[i].s[j]), celula: [r, c] }); });
+    return A;
+  }
+  function basePct() { const st = lgSt(); return st.ns === 1 && st.pctBase !== 'serie' ? 'serie' : st.pctBase; }
+  // Diferença entre os grupos (X e Y) em cada categoria: o maior menos o menor.
+  function difGrupos() {
+    const st = lgSt(), x = st.serX, y = st.serY;
+    const dif = st.linhas.map(l => { const q = l.s[y] - l.s[x]; return q < 0n ? -q : q; });
+    return { x, y, dif, max: dif.length ? maxBig(dif) : 0n, min: dif.length ? minBig(dif) : 0n };
+  }
+
+  // ---------- marcas das ferramentas no gráfico ----------
+  const AFASTA_3D_LG = 1.16;
+  function passoGuia(ex) { const b = passoBonito(Math.max(ex.grade / 5, 1e-4)); return b; } // a linha-guia anda de passo em passo (ou para num valor)
+  function sobreposicoesLg(g, G, R) {
+    const st = lgSt(), A = refsLg.ancoras, extra = [], ferr = st.ferramenta, f = fmtEsc, D = dadosLg();
+    const comEixo = !!R.ex, E = comEixo ? eixoGeom(R, G) : null, so1 = G.tipo === 'setores' || G.tipo === 'pictograma';
+    const anc = c => (c ? A.get(c.i + '|' + c.j) : null);
+    const altEixo = Math.max(0, ...g.children.filter(o => o.isSprite && o.userData.marcaEixo !== undefined).map(o => o.scale.y));
+    const yAbaixo = E ? E.yB - 0.1 - altEixo - 0.3 : 0; // faixa embaixo dos números do eixo (gráfico de barras)
+    // continuação (fantasmas): mais claros, com o selo "se continuar igual"
+    if (G.fant) {
+      const n0 = G.nReal, cor = TG_COR[0], xs = [], ys = [];
+      g.children.forEach(o => {
+        const u = o.userData;
+        if (o.isMesh && u.barra !== undefined && u.barra >= n0) { o.material = matCor(cor, { transparent: true, opacity: 0.35 }); u.fantasma = true; }
+        if (o.isMesh && u.ponto !== undefined && u.ponto >= n0) { o.material = matBasico(cor, { transparent: true, opacity: 0.45 }); u.fantasma = true; }
+        if (o.isMesh && u.segmento && u.segmento.de >= n0 - 1) { o.material = matBasico(cor, { transparent: true, opacity: 0.45 }); u.fantasma = true; }
+      });
+      for (let i = n0; i < G.cats.length; i++) { const a = A.get(i + '|0'); if (a && a.tudo) { xs.push((a.tudo.x0 + a.tudo.x1) / 2); ys.push(a.tudo.y1); } }
+      if (xs.length) { const l = seloLg(g, 'se continuar igual', 0, 0, 'info', 0.85); l.position.set(xs.reduce((s, x) => s + x, 0) / xs.length, Math.max(...ys) + 0.12 + l.scale.y / 2, Z_FRENTE + 0.3); l.userData.fantasmaSelo = true; extra.push(caixaSprite(l)); }
+    }
+    if (ferr === 'guia' && st.guia !== null && E) {
+      const gv = numEsc(st.guia), p = E.V(gv);
+      const lin = E.ori === 'v' ? segmentoTg(g, E.xE, p, E.xD, p, 0xffd93d, 0.06, Z_FRENTE + 0.12) : segmentoTg(g, p, E.yB, p, E.yT, 0xffd93d, 0.06, Z_FRENTE + 0.12);
+      lin.userData.guia = gv;
+      const l = seloLg(g, f(st.guia), 0, 0, 'guia');
+      const sg = passoGuia(R.ex), casas = Math.max(R.ex.casas, sg.casas);
+      const wRes = Math.max(...[R.ex.ini, R.ex.fim, R.ex.fim + sg.passo].map(v => larguraRotuloMundo(Lab.fmtE(v, casas), 36, escRot() * 0.9)), l.scale.x);
+      if (E.ori === 'v') { l.position.set(E.xD + 0.2 + l.scale.x / 2, p, Z_FRENTE + 0.3); extra.push({ x0: E.xD + 0.2, x1: E.xD + 0.2 + wRes, y0: E.V(R.ex.ini) - l.scale.y / 2, y1: E.V(R.ex.fim) + l.scale.y / 2 }); }
+      else { l.position.set(p, yAbaixo - l.scale.y / 2, Z_FRENTE + 0.3); extra.push({ x0: E.V(R.ex.ini) - wRes / 2, x1: E.V(R.ex.fim) + wRes / 2, y0: yAbaixo - l.scale.y, y1: yAbaixo }); }
+      l.userData.guiaRotulo = f(st.guia);
+      refsLg.guia = { ori: E.ori, ex: R.ex, V: E.V, p, x0: E.xE, x1: E.xD, y0: E.yB, y1: E.yT, passo: sg.passo, casas };
+      if (G.series.length === 1) A.forEach(a => { // 1 coluna de valores: acima da linha, verde; na linha, amarelo
+        if (!a.malha || a.v === undefined || a.i >= G.nReal) return;
+        const cor = a.v > gv + 1e-12 ? 0x3ecf8e : Math.abs(a.v - gv) <= 1e-12 ? 0xffd93d : null;
+        if (cor !== null) a.malha.material = a.malha.userData.ponto !== undefined ? matBasico(cor) : matCor(cor);
+        a.malha.userData.guiaCor = cor === 0x3ecf8e ? 'acima' : cor === 0xffd93d ? 'igual' : 'abaixo';
+      });
+    }
+    if (ferr === 'dois') {
+      const a = anc(celulaOk(st.A) ? st.A : null), b = anc(celulaOk(st.B) ? st.B : null);
+      marcarNaFigura(g, G, a, 'A', 'A', extra);
+      marcarNaFigura(g, G, b, 'B', 'B', extra);
+      if (a && b && E && a.ponta && b.ponta) {
+        const va = valorDe(st.A), vb = valorDe(st.B), d = va >= vb ? va - vb : vb - va, txt = va === vb ? 'iguais' : 'diferença: ' + f(d);
+        if (E.ori === 'v') {
+          const xb = E.xD + 0.4;
+          tracejada(g, a.ponta.x, xb, a.ponta.y, 0xffd93d); tracejada(g, b.ponta.x, xb, b.ponta.y, 0xffa94d);
+          const s = segmentoTg(g, xb, a.ponta.y, xb, b.ponta.y, 0xffd93d, 0.07, Z_FRENTE + 0.15); s.userData.chave = true;
+          const l = seloLg(g, txt, 0, 0, 'A'); l.position.set(xb + 0.18 + l.scale.x / 2, (a.ponta.y + b.ponta.y) / 2, Z_FRENTE + 0.3); l.userData.diferenca = f(d); extra.push(caixaSprite(l));
+        } else {
+          const yb = yAbaixo;
+          tracejadaV(g, a.ponta.x, yb, a.ponta.y, 0xffd93d); tracejadaV(g, b.ponta.x, yb, b.ponta.y, 0xffa94d);
+          const s = segmentoTg(g, a.ponta.x, yb, b.ponta.x, yb, 0xffd93d, 0.07, Z_FRENTE + 0.15); s.userData.chave = true;
+          const l = seloLg(g, txt, 0, 0, 'A'); l.position.set((a.ponta.x + b.ponta.x) / 2, yb - 0.15 - l.scale.y / 2, Z_FRENTE + 0.3); l.userData.diferenca = f(d); extra.push(caixaSprite(l));
+        }
+      }
+    }
+    if (ferr === 'pct' && celulaOk(st.A)) {
+      const r = calcPct();
+      if (r && !r.erro) marcarNaFigura(g, G, anc(so1 ? { i: st.A.i, j: G.j0 } : st.A), 'A', r.pctTxt, extra);
+    }
+    if (ferr === 'maior') {
+      const js = so1 ? [G.j0] : G.series.map((s, j) => j);
+      js.forEach((j, k) => {
+        const s = so1 ? G.series[0] : G.series[j], mx = maxBig(s), mn = minBig(s);
+        if (mx === mn) return;
+        s.forEach((v, i) => { if (v === mx) marcarNaFigura(g, G, A.get(i + '|' + j), 'maior', 'maior', extra); else if (v === mn) marcarNaFigura(g, G, A.get(i + '|' + j), 'menor', 'menor', extra); });
+      });
+    }
+    if (ferr === 'variacao' && E) {
+      const j = G.j0, t = tendenciaLg(D.series[j]);
+      t.v.forEach(x => {
+        const a = A.get(x.de + '|' + j), b = A.get(x.para + '|' + j);
+        if (!a || !b || !a.ponta || !b.ponta) return;
+        const est = t.aumento.includes(x) ? 'sobeForte' : t.queda.includes(x) ? 'desceForte' : x.d > 0n ? 'sobe' : x.d < 0n ? 'desce' : 'igual';
+        const l = seloLg(g, (x.d > 0n ? '+' : '') + f(x.d), 0, 0, est, 0.85);
+        const vizinhos = [...A.values()].filter(q => (q.i === x.de || q.i === x.para) && q.tudo);
+        if (E.ori === 'v') l.position.set((a.ponta.x + b.ponta.x) / 2, Math.max(...vizinhos.map(q => q.tudo.y1)) + 0.12 + l.scale.y / 2, Z_FRENTE + 0.3);
+        else l.position.set(Math.max(...vizinhos.map(q => q.tudo.x1)) + 0.12 + l.scale.x / 2, (a.ponta.y + b.ponta.y) / 2, Z_FRENTE + 0.3);
+        l.userData.variacao = { de: x.de, para: x.para, d: f(x.d) };
+        extra.push(caixaSprite(l));
+      });
+    }
+    if (ferr === 'series' && G.series.length >= 2) {
+      const d = difGrupos();
+      d.dif.forEach((q, i) => {
+        const ax = A.get(i + '|' + d.x), ay = A.get(i + '|' + d.y);
+        if (!ax || !ay || !ax.ponta || !ay.ponta) return;
+        const grupo = [...A.values()].filter(z => z.i === i && z.tudo);
+        if (G.tipo === 'linhas') tracejadaV(g, ax.ponta.x, ax.ponta.y, ay.ponta.y, 0xffd93d);
+        const l = seloLg(g, f(q), 0, 0, q === d.max && d.max > 0n ? 'sobeForte' : 'info', 0.85);
+        if (E.ori === 'v') l.position.set((ax.ponta.x + ay.ponta.x) / 2, Math.max(...grupo.map(z => z.tudo.y1)) + 0.12 + l.scale.y / 2, Z_FRENTE + 0.3);
+        else l.position.set(Math.max(...grupo.map(z => z.tudo.x1)) + 0.12 + l.scale.x / 2, (ax.ponta.y + ay.ponta.y) / 2, Z_FRENTE + 0.3);
+        l.userData.difGrupo = { i, d: f(q) };
+        extra.push(caixaSprite(l));
+      });
+    }
+    // Total: a conta vai na faixa embaixo da figura (resumoLg) e, na tabela, na linha e na coluna do total.
+    return extra;
+  }
+
+  // ---------- as contas de cada ferramenta (o painel e a faixa embaixo da figura usam as mesmas) ----------
+  function soTipo1() { const t = lgSt().tipo; return t === 'setores' || t === 'pictograma'; }
+  function calcPct() {
+    const st = lgSt(), D = dadosLg();
+    if (!celulaOk(st.A)) return null;
+    const c = soTipo1() ? { i: st.A.i, j: focoLg() } : st.A, v = valorDe(c), base = basePct();
+    let tot, baseTxt, parcelas;
+    if (base === 'serie') { parcelas = D.series[c.j]; baseTxt = D.series.length > 1 ? `de “${D.nomes[c.j]}”` : ''; }
+    else if (base === 'linha') { parcelas = D.series.map(s => s[c.i]); baseTxt = `de ${D.cats[c.i]}`; }
+    else { parcelas = D.series.map(somaBig); baseTxt = 'da tabela toda'; }
+    tot = somaBig(parcelas);
+    if (tot <= 0n || v < 0n || [].concat(...D.series).some(x => x < 0n)) return { erro: 'A porcentagem do total só faz sentido com valores de 0 para cima e total maior que 0.', c };
+    const fr = fracao(v, tot), pctTxt = pctLg(v, tot), dec = decimalExato(fr), ang = txtAte2(fracao(360n * v, tot));
+    const r = { c, v, tot, parcelas, base, baseTxt, fr, pctTxt, dec, ang, resto: pctLg(tot - v, tot) };
+    if (lgSt().pctTotal !== null) { const T = lgSt().pctTotal; r.T = T; r.deT = fracao(v * T, tot * ESC); }
+    return r;
+  }
+  function calcDois() {
+    const st = lgSt();
+    if (celulaOk(st.A) && !celulaOk(st.B) && st.kA !== ESC) { const a = valorDe(st.A); return { a, nA: nomeCelula(st.A), kA: st.kA, so: true, mult: true, pA: fracao(a * st.kA, ESC * ESC) }; } // só A, multiplicado (ex.: 410 litros × R$ 2,50)
+    if (!celulaOk(st.A) || !celulaOk(st.B)) return null;
+    const a = valorDe(st.A), b = valorDe(st.B), kA = st.kA, kB = st.kB, mult = kA !== ESC || kB !== ESC;
+    const r = { a, b, nA: nomeCelula(st.A), nB: nomeCelula(st.B), mult, kA, kB };
+    if (mult) { r.pA = fracao(a * kA, ESC * ESC); r.pB = fracao(b * kB, ESC * ESC); r.soma = fracSoma(r.pA, r.pB); return r; } // frações exatas
+    r.dif = a >= b ? a - b : b - a; r.soma = a + b;
+    if (a > 0n && b > 0n) { r.razao = fracao(a, b); r.palavras = vezesPalavras(r.razao); }
+    if (a > 0n) { r.var = b - a; r.varPct = pctLg(r.var < 0n ? -r.var : r.var, a); r.varFr = fracao(r.var < 0n ? -r.var : r.var, a); }
+    return r;
+  }
+  const vezTxt = f => (fracNum(f) < 2 ? 'vez' : 'vezes');
+  // Linhas da faixa embaixo da figura (curtas: lidas de longe, no projetor).
+  function resumoLg(G, R) {
+    const st = lgSt(), D = dadosLg(), f = fmtEsc, ferr = st.ferramenta, j0 = focoLg();
+    if (!ferr || !ferramentaServe(ferr, st.tipo, st.ns)) return [];
+    if (ferr === 'guia') {
+      if (st.guia === null) return ['Linha-guia: toque em Linha em… ou arraste a linha', ' '];
+      const ls = D.series.map((s, j) => { const c = contarGuia(s, st.guia); return { c, nome: D.nomes[j] }; });
+      if (ls.length === 1) { const c = ls[0].c; return [`Linha-guia em ${f(st.guia)}`, `acima dela: ${c.acima.length} · na linha: ${c.igual.length} · abaixo: ${c.abaixo.length}`]; }
+      return [`Linha-guia em ${f(st.guia)}`, 'acima dela: ' + ls.map(x => `${x.nome} ${x.c.acima.length}`).join(' · ')];
+    }
+    if (ferr === 'dois') {
+      const r = calcDois();
+      if (!r) return ['Dois valores: toque em A e em B', ' '];
+      if (r.so) return [`A × ${f(r.kA)} = ${f(r.a)} × ${f(r.kA)} ${igualOuAprox(r.pA)}`, ' '];
+      if (r.mult) return [`${f(r.a)} × ${f(r.kA)} + ${f(r.b)} × ${f(r.kB)}`, `= ${medidaCurta(r.pA)} + ${medidaCurta(r.pB)} ${igualOuAprox(r.soma)}`];
+      const l1 = r.a === r.b ? `A = B = ${f(r.a)}` : r.a > r.b ? `A − B = ${f(r.a)} − ${f(r.b)} = ${f(r.dif)}` : `B − A = ${f(r.b)} − ${f(r.a)} = ${f(r.dif)}`;
+      const l2 = r.var !== undefined ? `de A para B: ${r.var > 0n ? 'subiu' : r.var < 0n ? 'caiu' : 'ficou igual'}${r.var !== 0n ? ` ${f(r.var < 0n ? -r.var : r.var)} (${r.varPct})` : ''}` : `A + B = ${f(r.soma)}`;
+      return [l1, l2];
+    }
+    if (ferr === 'total') {
+      const tot = D.series.map(somaBig);
+      if (soTipo1()) return [`Total: ${D.series[j0].map(f).join(' + ')} = ${f(tot[j0])}`];
+      if (D.series.length === 1) return [`Total: ${D.series[0].map(f).join(' + ')} = ${f(tot[0])}`];
+      return ['Total: ' + D.nomes.map((nm, j) => `${nm} ${f(tot[j])}`).join(' · '), `total geral: ${tot.map(f).join(' + ')} = ${f(somaBig(tot))}`];
+    }
+    if (ferr === 'pct') {
+      const r = calcPct();
+      if (!r) return ['Porcentagem: escolha a parte', ' '];
+      if (r.erro) return [r.erro];
+      const l1 = `${nomeCelula(r.c)}: ${f(r.v)} de ${f(r.tot)} ${r.pctTxt.startsWith('≈') ? '' : '= '}${r.pctTxt}`;
+      return [l1, r.T !== undefined ? `${r.pctTxt} de ${f(r.T)} = ${medidaCurta(r.deT)}` : `os outros: 100% − ${r.pctTxt.replace('≈ ', '')} = ${r.resto.replace('≈ ', '')}`];
+    }
+    if (ferr === 'maior') {
+      const js = soTipo1() ? [j0] : D.series.map((s, j) => j);
+      return js.map(j => {
+        const s = D.series[j], mx = maxBig(s), mn = minBig(s), nomes = v => listaE(D.cats.filter((c, i) => s[i] === v));
+        return (D.series.length > 1 ? D.nomes[j] + ': ' : '') + (mx === mn ? `todos iguais (${f(mx)})` : `maior ${nomes(mx)} (${f(mx)}) · menor ${nomes(mn)} (${f(mn)}) · diferença ${f(mx - mn)}`);
+      });
+    }
+    if (ferr === 'variacao') {
+      const t = tendenciaLg(D.series[j0]), nm = x => `${D.cats[x.de]} → ${D.cats[x.para]}`;
+      const l1 = [t.aumento.length ? `maior subida: ${t.aumento.map(nm).join(', ')} (+${f(t.aumento[0].d)})` : 'nenhuma subida', t.queda.length ? `maior queda: ${t.queda.map(nm).join(', ')} (${f(t.queda[0].d)})` : 'nenhuma queda'].join(' · ');
+      const fant = fantasmasLg();
+      if (t.passo !== null) return [`${t.passo > 0n ? 'sobe' : 'cai'} sempre ${f(t.passo < 0n ? -t.passo : t.passo)}, de um para o seguinte`, fant ? 'se continuar igual: ' + fant.nomes.map((n, k) => `${n}: ${f(fant.vals[k])}`).join(' · ') : `de ${f(D.series[j0][0])} para ${f(D.series[j0][D.series[j0].length - 1])}`];
+      return [l1, fant ? `${t.passo > 0n ? 'sobe' : 'cai'} sempre ${f(t.passo < 0n ? -t.passo : t.passo)}: ${fant.nomes.map((n, k) => `${n}: ${f(fant.vals[k])}`).join(' · ')}` : `subiu ${t.sobe} ${t.sobe === 1 ? 'vez' : 'vezes'} e caiu ${t.desce} ${t.desce === 1 ? 'vez' : 'vezes'}`];
+    }
+    if (ferr === 'series') {
+      const d = difGrupos(), onde = D.cats.filter((c, i) => d.dif[i] === d.max);
+      return [`maior diferença entre ${D.nomes[d.x]} e ${D.nomes[d.y]}: ${listaE(onde)} (${f(d.max)})`];
+    }
+    return [];
+  }
+  // O painel de resultados: as contas, por extenso.
+  function resultadoLg() {
+    const st = lgSt(), D = dadosLg(), f = fmtEsc, ferr = st.ferramenta, j0 = focoLg(), e = escHtml, out = [];
+    if (!ferr) return ['Escolha uma <b>ferramenta de leitura</b> no painel (linha-guia, dois valores, total, porcentagem, maior e menor, subiu ou caiu) ou faça uma <b>pergunta de leitura</b> com estes dados.'];
+    if (!ferramentaServe(ferr, st.tipo, st.ns)) return [motivoNaoServe(ferr)];
+    if (ferr === 'guia') {
+      if (st.guia === null) return ['Digite onde fica a linha (ex.: 100) ou escolha “Levar até”.'];
+      out.push(`<b>Linha-guia em ${f(st.guia)}</b>${LG_COM_EIXO.includes(st.tipo) ? ' (lida no eixo)' : ''}.`);
+      D.series.forEach((s, j) => {
+        const c = contarGuia(s, st.guia), lst = ix => (ix.length ? ix.map(i => `${e(D.cats[i])} (${f(s[i])})`).join(', ') : 'nenhum');
+        out.push(`${D.series.length > 1 ? e(D.nomes[j]) + ': ' : ''}<b>acima</b> (maior que ${f(st.guia)}): ${c.acima.length} — ${lst(c.acima)}; <b>na linha</b> (igual): ${c.igual.length}${c.igual.length ? ' — ' + lst(c.igual) : ''}; <b>abaixo</b>: ${c.abaixo.length}.`);
+      });
+      out.push(`“Mais de ${f(st.guia)}” não inclui o ${f(st.guia)}: o que está na linha não conta.`);
+      return out;
+    }
+    if (ferr === 'dois') {
+      const r = calcDois();
+      if (!r) return ['Escolha A e B: toque em duas colunas, pontos ou células, ou use as caixas.'];
+      if (r.so) return [`<b>A</b> = ${e(r.nA)}: ${f(r.a)}.`, `<b>A × ${f(r.kA)}</b> = ${f(r.a)} × ${f(r.kA)} ${igualOuAprox(r.pA)}.`, 'Escolha B para comparar os dois.'];
+      out.push(`<b>A</b> = ${e(r.nA)}: ${f(r.a)} · <b>B</b> = ${e(r.nB)}: ${f(r.b)}.`);
+      if (r.mult) {
+        out.push(`A × ${f(r.kA)} = ${f(r.a)} × ${f(r.kA)} ${igualOuAprox(r.pA)}; B × ${f(r.kB)} = ${f(r.b)} × ${f(r.kB)} ${igualOuAprox(r.pB)}.`);
+        out.push(`<b>Soma:</b> ${medidaCurta(r.pA)} + ${medidaCurta(r.pB)} ${igualOuAprox(r.soma)}.`);
+        return out;
+      }
+      if (r.a === r.b) out.push(`<b>Diferença:</b> A e B são iguais (${f(r.a)}).`);
+      else if (r.a > r.b) out.push(`<b>Diferença:</b> A − B = ${f(r.a)} − ${f(r.b)} = ${f(r.dif)}: ${e(r.nA)} tem ${f(r.dif)} a mais que ${e(r.nB)}.`);
+      else out.push(`<b>Diferença:</b> B − A = ${f(r.b)} − ${f(r.a)} = ${f(r.dif)}: ${e(r.nB)} tem ${f(r.dif)} a mais que ${e(r.nA)}.`);
+      out.push(`<b>Soma:</b> A + B = ${f(r.a)} + ${f(r.b)} = ${f(r.soma)}.`);
+      if (r.razao) out.push(`<b>Quantas vezes:</b> A ÷ B = ${f(r.a)} ÷ ${f(r.b)} = ${medidaTexto(r.razao)}: ${f(r.a)} é ${r.palavras ? r.palavras + ' ' + f(r.b) : fracNum(r.razao) < 1 ? fracTexto(r.razao) + ' de ' + f(r.b) : medidaCurta(r.razao) + ' ' + vezTxt(r.razao) + ' ' + f(r.b)}.`);
+      if (r.var !== undefined) out.push(r.var === 0n ? `<b>De A para B:</b> ficou igual.` : `<b>De A para B:</b> ${r.var > 0n ? 'subiu' : 'caiu'} ${f(r.var < 0n ? -r.var : r.var)}; ${f(r.var < 0n ? -r.var : r.var)} ÷ ${f(r.a)} = ${fracTexto(r.varFr)} ${igualPct(r.varPct)} ${r.var > 0n ? 'a mais' : 'a menos'}.`);
+      else out.push('De A para B em porcentagem: só quando A é maior que 0.');
+      return out;
+    }
+    if (ferr === 'total') {
+      const tot = D.series.map(somaBig);
+      const js = soTipo1() ? [j0] : D.series.map((s, j) => j);
+      js.forEach(j => out.push(`<b>Total${D.series.length > 1 ? ' de ' + e(D.nomes[j]) : ''}:</b> ${D.series[j].map(f).join(' + ')} = ${f(tot[j])}.`));
+      if (D.series.length > 1 && !soTipo1()) {
+        D.cats.forEach((c, i) => out.push(`${e(c)}: ${D.series.map(s => f(s[i])).join(' + ')} = ${f(somaBig(D.series.map(s => s[i])))}.`));
+        out.push(`<b>Total geral:</b> ${tot.map(f).join(' + ')} = ${f(somaBig(tot))}.`);
+      }
+      return out;
+    }
+    if (ferr === 'pct') {
+      const r = calcPct();
+      if (!r) return ['Escolha a parte (toque numa coluna, ponto ou célula, ou use a caixa).'];
+      if (r.erro) return [r.erro];
+      out.push(`<b>Parte:</b> ${e(nomeCelula(r.c))} = ${f(r.v)}. <b>Total${r.baseTxt ? ' ' + e(r.baseTxt) : ''}:</b> ${r.parcelas.map(f).join(' + ')} = ${f(r.tot)}.`);
+      out.push(`${f(r.v)} de ${f(r.tot)} = ${f(r.v)}/${f(r.tot)}${fracTexto(r.fr) !== f(r.v) + '/' + f(r.tot) ? ' = ' + fracTexto(r.fr) : ''}${r.dec ? ' = ' + r.dec : ''} ${r.pctTxt.startsWith('≈') ? '' : '= '}<b>${r.pctTxt}</b>.`);
+      out.push(`Os outros: 100% − ${r.pctTxt.replace('≈ ', '')} = ${r.resto.replace('≈ ', '')}.`);
+      out.push(`Num gráfico de setores: ${fracTexto(r.fr)} × 360° ${r.ang.exato ? '=' : '≈'} ${r.ang.txt}°.`);
+      if (r.T !== undefined) out.push(`<b>De um total de ${f(r.T)}:</b> ${fracTexto(r.fr)} de ${f(r.T)} = ${f(r.T)} × ${f(r.v)} ÷ ${f(r.tot)} ${decimalDe(r.deT).exato ? '=' : '≈'} ${medidaCurta(r.deT).replace('≈ ', '')}.`);
+      return out;
+    }
+    if (ferr === 'maior') {
+      const js = soTipo1() ? [j0] : D.series.map((s, j) => j);
+      js.forEach(j => {
+        const s = D.series[j], mx = maxBig(s), mn = minBig(s), nomes = v => listaE(D.cats.filter((c, i) => s[i] === v).map(e));
+        if (mx === mn) { out.push(`${D.series.length > 1 ? e(D.nomes[j]) + ': ' : ''}todos os valores são iguais (${f(mx)}).`); return; }
+        out.push(`${D.series.length > 1 ? '<b>' + e(D.nomes[j]) + '</b> — ' : ''}<b>maior:</b> ${nomes(mx)} (${f(mx)}); <b>menor:</b> ${nomes(mn)} (${f(mn)}). Do menor ao maior: ${f(mx)} − ${f(mn)} = ${f(mx - mn)}.`);
+      });
+      if (D.series.length > 1 && !soTipo1()) {
+        const todos = [].concat(...D.series), mx = maxBig(todos), quem = [];
+        D.series.forEach((s, j) => s.forEach((v, i) => { if (v === mx) quem.push(`${e(D.cats[i])} · ${e(D.nomes[j])}`); }));
+        out.push(`Maior valor da tabela: ${f(mx)} (${listaE(quem)}).`);
+      }
+      return out;
+    }
+    if (ferr === 'variacao') {
+      const s = D.series[j0], t = tendenciaLg(s), nm = x => `${e(D.cats[x.de])} → ${e(D.cats[x.para])}`;
+      if (D.series.length > 1) out.push(`Coluna em foco: <b>${e(D.nomes[j0])}</b> (troque em “Coluna em foco”).`);
+      out.push(t.v.map(x => `${nm(x)}: ${x.d > 0n ? 'subiu ' + f(x.d) : x.d < 0n ? 'caiu ' + f(-x.d) : 'ficou igual'} (${f(s[x.de])} → ${f(s[x.para])})`).join('; ') + '.');
+      if (t.aumento.length) out.push(`<b>Maior subida:</b> ${t.aumento.map(nm).join(', ')} (+${f(t.aumento[0].d)}).`);
+      if (t.queda.length) out.push(`<b>Maior queda:</b> ${t.queda.map(nm).join(', ')} (${f(t.queda[0].d)}).`);
+      out.push(`Subiu ${t.sobe} ${t.sobe === 1 ? 'vez' : 'vezes'}, caiu ${t.desce} ${t.desce === 1 ? 'vez' : 'vezes'}${t.v.length - t.sobe - t.desce ? `, ficou igual ${t.v.length - t.sobe - t.desce} ${t.v.length - t.sobe - t.desce === 1 ? 'vez' : 'vezes'}` : ''}: ${{ sobe: 'só subiu', desce: 'só caiu', igual: 'ficou sempre igual', misto: 'subiu e caiu', um: 'há um valor só' }[t.tipo]}.`);
+      const pri = s[0], ult = s[s.length - 1], dd = ult - pri;
+      if (s.length >= 2) out.push(`Do primeiro ao último: de ${f(pri)} para ${f(ult)}, ${dd > 0n ? 'subiu ' + f(dd) : dd < 0n ? 'caiu ' + f(-dd) : 'ficou igual'}${dd !== 0n && pri > 0n ? ` (${f(dd < 0n ? -dd : dd)} ÷ ${f(pri)} ${igualPct(pctLg(dd < 0n ? -dd : dd, pri))} ${dd > 0n ? 'a mais' : 'a menos'})` : ''}.`);
+      const fant = fantasmasLg();
+      if (fant) out.push(`<b>${t.passo > 0n ? 'Sobe' : 'Cai'} sempre ${f(t.passo < 0n ? -t.passo : t.passo)}:</b> se continuar igual, ${fant.nomes.map((n, k) => `${e(n)}: ${f(k ? fant.vals[0] : ult)} ${t.passo > 0n ? '+' : '−'} ${f(t.passo < 0n ? -t.passo : t.passo)} = ${f(fant.vals[k])}`).join('; ')} (mais claros no gráfico).`);
+      else if (t.passo !== null) out.push(`${t.passo > 0n ? 'Sobe' : 'Cai'} sempre ${f(t.passo < 0n ? -t.passo : t.passo)}.`);
+      return out;
+    }
+    if (ferr === 'series') {
+      const d = difGrupos(), x = D.nomes[d.x], y = D.nomes[d.y];
+      D.cats.forEach((c, i) => { const a = st.linhas[i].s[d.x], b = st.linhas[i].s[d.y]; out.push(`${e(c)}: ${a >= b ? `${e(x)} − ${e(y)} = ${f(a)} − ${f(b)}` : `${e(y)} − ${e(x)} = ${f(b)} − ${f(a)}`} = ${f(d.dif[i])}.`); });
+      out.push(`<b>Maior diferença:</b> ${listaE(D.cats.filter((c, i) => d.dif[i] === d.max).map(e))} (${f(d.max)}). <b>Menor:</b> ${listaE(D.cats.filter((c, i) => d.dif[i] === d.min).map(e))} (${f(d.min)}).`);
+      return out;
+    }
+    return out;
+  }
+  function motivoNaoServe(ferr) {
+    const st = lgSt();
+    if (ferr === 'series' && st.ns < 2) return 'A diferença entre os grupos precisa de 2 ou 3 colunas de valores (toque em “+ coluna de valores”).';
+    if (ferr === 'series') return 'Setores e pictograma mostram uma coluna de valores só: veja a diferença entre os grupos na tabela, em colunas, barras ou linhas.';
+    if (ferr === 'guia') return 'A linha-guia lê valores num eixo: use a tabela, colunas, barras ou linhas.';
+    return 'Subiu ou caiu compara valores em ordem (meses, anos…): use a tabela, colunas, barras ou linhas.';
+  }
+
+  // ---------- cena ----------
+  function buildLg() {
+    const st = lgSt(), g = new THREE.Group();
+    refsLg = { ancoras: new Map(), ancorasTabela: null, guia: null, R: null, G: null, tabela: null, caixa: null };
+    if (!st.linhas.length) { atualizarTextosLg(null); return g; }
+    const G = grafLg(), salvo = refsTg;
+    refsTg = null; // barraTg e grafSetores guardam peças para a animação da aba 2: aqui, não
+    let R, caixa;
+    try {
+      if (st.tipo === 'tabela') {
+        R = { tipo: 'tabela', caixa: null };
+        const T = tabelaLg(G, 1.5); T.position.set(0, 0, 0.05); T.userData.tabelaPrincipal = true; g.add(T);
+        refsLg.tabela = T; refsLg.ancorasTabela = ancorasTabela(T); refsLg.ancoras = refsLg.ancorasTabela;
+        caixa = caixaTabela(T);
+      } else {
+        R = desenharGrafico(g, G, {});
+        caixa = R.caixa;
+        if (!R.aviso) { refsLg.ancoras = ancorasLg(g, G); sobreposicoesLg(g, G, R).forEach(c => { caixa = uniao(caixa, c); }); }
+        if (st.tabelaNaTela) {
+          const T = tabelaLg(G, 1); T.userData.tabelaLado = true;
+          caixa = porTabelaAoLado(g, T, caixa, 0.8);
+          refsLg.tabela = T; refsLg.ancorasTabela = ancorasTabela(T);
+        }
+      }
+      const res = R.aviso ? [] : resumoLg(G, R);
+      if (res.length) { const ex2 = []; linhaResumo(g, res, caixa, ex2, st.tipo === 'tabela' ? 1.35 : 1); ex2.forEach(c => { caixa = uniao(caixa, c); }); }
+    } finally { refsTg = salvo; }
+    refsLg.R = R; refsLg.G = G; refsLg.caixa = caixa;
+    enquadrar(caixa, 'lg|' + chaveCaixa(caixa), AFASTA_3D_LG);
+    atualizarTextosLg(R);
+    return g;
+  }
+
+  // ---------- painel ----------
+  function atualizarTextosLg(R) {
+    const st = lgSt(), d = document, D = dadosLg(), f = fmtEsc, P = st.pergunta;
+    d.getElementById('lgStatTipo').textContent = LG_NOME_TIPO[st.tipo] + (st.ferramenta ? ' · ' + LG_NOME_FERR[st.ferramenta] : '');
+    const tot = D.series.map(somaBig);
+    d.getElementById('lgStatTotal').textContent = !st.linhas.length ? '—' : D.series.length > 1 ? D.nomes.map((nm, j) => `${nm} ${f(tot[j])}`).join(' · ') : f(tot[0]);
+    let escala = '—';
+    if (R && R.ex) escala = linhaPasso(R.ex);
+    else if (R && R.vale) escala = `cada ícone vale ${f(R.vale)}`;
+    else if (R && R.partes) escala = 'círculo = total = 100% = 360°';
+    d.getElementById('lgStatEscala').textContent = escala;
+    d.getElementById('lgLinhaEscala').classList.toggle('hidden', st.tipo === 'tabela');
+    d.getElementById('lgResultado').innerHTML = (P && !P.revelado ? ['A pergunta está aberta: a turma responde e o professor toca em <b>Revelar</b>.'] : resultadoLg()).map(t => `<div class="linha">${t}</div>`).join('');
+    const avTipo = d.getElementById('lgTipoAviso');
+    avTipo.textContent = R && R.aviso && !R.teto ? '⚠ ' + R.aviso.join(' ') : '';
+    avTipo.classList.toggle('aviso-erro', !!avTipo.textContent);
+    const avEsc = d.getElementById('lgEscalaAviso');
+    let info = '';
+    if (R && R.ex) {
+      if (R.ex.info.excesso) { const e = R.ex.info.excesso; info = `Com passo ${f(st.passo)}, o eixo de ${fmtNumTg(e.ini, e.casas)} a ${fmtNumTg(e.fim, e.casas)} teria ${fmtBig(BigInt(e.marcas))} marcas: o gráfico mostra até ${TG_TETO_MARCAS}. Usei o passo automático (${fmtNumTg(R.ex.passo, R.ex.casas)}).`; }
+      if (st.meio && !R.ex.meio) info += (info ? ' ' : '') + 'Com mais de 25 marcas no eixo, a linha do meio fica de fora (a grade ficaria cheia demais).';
+    }
+    avEsc.textContent = info;
+    const avVale = d.getElementById('lgValeAviso');
+    if (!d.getElementById('lgValeInput').classList.contains('campo-invalido')) {
+      avVale.classList.remove('aviso-erro');
+      avVale.textContent = R && R.teto ? `Com cada ícone valendo ${f(R.vale)}, ${D.cats[R.teto.i] || ''} precisaria de ${fmtBig(R.teto.total)} ícones numa linha: o pictograma desenha até ${TG_TETO_ICONES}. Use um valor maior para o ícone (ex.: ${f(R.teto.sug)}).` : '';
+    }
+    const avF = d.getElementById('lgFerrAviso');
+    avF.textContent = st.ferramenta && !ferramentaServe(st.ferramenta, st.tipo, st.ns) ? '⚠ ' + motivoNaoServe(st.ferramenta) : '';
+    avF.classList.toggle('aviso-erro', !!avF.textContent);
+    atualizarBotoesLg();
+    atualizarPerguntaUI();
+    const titulo = st.titulo || 'Sua tabela';
+    updateShapeNameBanner(P ? P.texto : titulo + ' — ' + LG_NOME_TIPO[st.tipo] + (st.ferramenta ? ' · ' + LG_NOME_FERR[st.ferramenta] : ''));
+  }
+  function opcoesCelulas(sel, valor, comVazio) {
+    const st = lgSt(), D = dadosLg();
+    let h = comVazio ? '<option value="">—</option>' : '';
+    D.cats.forEach((c, i) => D.nomes.forEach((nm, j) => { h += `<option value="${i}|${j}">${escHtml(c + (D.series.length > 1 ? ' · ' + nm : '') + ' (' + fmtEsc(st.linhas[i].s[j]) + ')')}</option>`; }));
+    if (sel._opcoes !== h) { sel.innerHTML = h; sel._opcoes = h; }
+    sel.value = valor ? valor.i + '|' + valor.j : '';
+  }
+  function atualizarBotoesLg() {
+    const st = lgSt(), d = document, comEixo = LG_COM_EIXO.includes(st.tipo);
+    d.querySelectorAll('.lg-tipo-btn').forEach(b => { const a = b.dataset.tipo === st.tipo; b.classList.toggle('active', a); b.setAttribute('aria-pressed', a ? 'true' : 'false'); });
+    d.querySelectorAll('.lg-ferr-btn').forEach(b => {
+      const a = b.dataset.ferr === st.ferramenta; b.classList.toggle('active', a); b.setAttribute('aria-pressed', a ? 'true' : 'false');
+      b.disabled = !ferramentaServe(b.dataset.ferr, st.tipo, st.ns);
+    });
+    const liga = (id, on, txtOn, txtOff) => { const b = d.getElementById(id); b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); if (txtOn) b.textContent = on ? txtOn : txtOff; };
+    liga('lgMeioBtn', st.meio);
+    liga('lgValoresBtn', st.valores);
+    liga('lgTabelaTelaBtn', st.tabelaNaTela);
+    liga('lgVirarBtn', st.virar, '⤾ Tabela de pé (categorias nas linhas)', '⤾ Deitar a tabela (categorias nas colunas)');
+    d.getElementById('lgValoresBtn').disabled = st.tipo === 'tabela';
+    d.getElementById('lgTabelaTelaBtn').disabled = st.tipo === 'tabela';
+    d.getElementById('lgEscalaGrupo').classList.toggle('hidden', !comEixo);
+    d.getElementById('lgPictoGrupo').classList.toggle('hidden', st.tipo !== 'pictograma');
+    ['lgCabS2', 'lgCabS3'].forEach((id, k) => d.getElementById(id).classList.toggle('hidden', st.ns < k + 2));
+    d.getElementById('lgLinhaBtn').disabled = st.linhasTxt.length >= LG_TETO_LINHAS;
+    d.getElementById('lgColMaisBtn').disabled = st.ns >= LG_TETO_SERIES;
+    d.getElementById('lgColMenosBtn').disabled = st.ns <= 1;
+    const serieG = d.getElementById('lgSerieGrupo'), usaFoco = st.ns > 1 && (st.tipo === 'setores' || st.tipo === 'pictograma' || st.ferramenta === 'variacao');
+    serieG.classList.toggle('hidden', !usaFoco);
+    const nomes = nomesLg(), opS = nomes.map((nm, j) => `<option value="${j}">${escHtml(nm)}</option>`).join('');
+    ['lgSerie', 'lgSerX', 'lgSerY'].forEach(id => { const s = d.getElementById(id); if (s._opcoes !== opS) { s.innerHTML = opS; s._opcoes = opS; } });
+    d.getElementById('lgSerie').value = String(focoLg()); d.getElementById('lgSerX').value = String(st.serX); d.getElementById('lgSerY').value = String(st.serY);
+    d.getElementById('lgFerrDica').textContent = st.ferramenta ? LG_DICA_FERR[st.ferramenta] : 'Escolha uma ferramenta: ela mostra a leitura na figura e a conta no painel de resultados.';
+    const vis = { lgGuiaGrupo: 'guia', lgDoisGrupo: 'dois', lgPctGrupo: 'pct', lgSeriesGrupo: 'series' };
+    Object.keys(vis).forEach(id => d.getElementById(id).classList.toggle('hidden', st.ferramenta !== vis[id] || !ferramentaServe(vis[id], st.tipo, st.ns)));
+    if (st.ferramenta === 'guia') {
+      const gi = d.getElementById('lgGuiaInput');
+      if (!gi.classList.contains('campo-invalido') && d.activeElement !== gi) gi.value = st.guia === null ? '' : fmtEsc(st.guia);
+      opcoesCelulas(d.getElementById('lgGuiaAte'), null, true);
+    }
+    if (st.ferramenta === 'dois') { opcoesCelulas(d.getElementById('lgA'), st.A, true); opcoesCelulas(d.getElementById('lgB'), st.B, true); }
+    if (st.ferramenta === 'pct') {
+      opcoesCelulas(d.getElementById('lgPctCel'), st.A, true);
+      const pb = d.getElementById('lgPctBase'), D = dadosLg(), c = celulaOk(st.A) ? st.A : null;
+      const op = [['serie', st.ns > 1 && c ? `de “${D.nomes[c.j]}” (a coluna)` : 'da coluna (todos os valores)']];
+      if (st.ns > 1 && !soTipo1()) op.push(['linha', c ? `de ${D.cats[c.i]} (a linha)` : 'da linha'], ['tudo', 'da tabela toda']);
+      const h = op.map(([v, t]) => `<option value="${v}">${escHtml(t)}</option>`).join('');
+      if (pb._opcoes !== h) { pb.innerHTML = h; pb._opcoes = h; }
+      pb.value = soTipo1() ? 'serie' : basePct();
+    }
+  }
+  function atualizarPerguntaUI() {
+    const st = lgSt(), P = st.pergunta, d = document;
+    d.getElementById('lgPerguntaJogo').classList.toggle('hidden', !P);
+    const box = d.getElementById('lgPerguntaBox');
+    if (!P) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    d.querySelectorAll('.lg-escolha').forEach(b => {
+      const i = +b.dataset.i, a = P.escolha === i;
+      b.classList.toggle('active', a); b.setAttribute('aria-pressed', a ? 'true' : 'false');
+      b.classList.toggle('btn-verde', P.revelado && i === P.correta);
+    });
+    d.getElementById('lgRevelarBtn').disabled = P.revelado;
+    box.classList.remove('hidden');
+    let h = `<b>${escHtml(P.texto)}</b>` + P.alternativas.map((a, i) => `<div class="linha">${P.revelado && i === P.correta ? '✓ ' : ''}<b>${LETRAS[i]})</b> ${escHtml(a)}</div>`).join('');
+    if (!P.revelado) h += '<div class="linha">A turma escolhe A, B, C ou D (toque na letra, no painel). Depois toque em <b>Revelar</b>.</div>';
+    else {
+      h += `<div class="resposta">Resposta: <b>${LETRAS[P.correta]}) ${escHtml(P.alternativas[P.correta])}</b>. ${escHtml(P.conta)}</div>`;
+      if (P.escolha !== null) h += `<div class="linha">${P.escolha === P.correta ? `A turma escolheu ${LETRAS[P.escolha]}: acertou!` : `A turma escolheu ${LETRAS[P.escolha]}; a certa é ${LETRAS[P.correta]}.`}</div>`;
+    }
+    box.innerHTML = h;
+  }
+
+  // ---------- caixas da tabela ----------
+  function renderTabelaLg() {
+    const st = lgSt(), box = document.getElementById('lgTabela'), so1 = st.linhasTxt.length <= 1;
+    box.innerHTML = st.linhasTxt.map((l, i) => `<div class="mmm-linha tg-linha"><input type="text" class="campo lg-c" autocomplete="off" data-i="${i}" value="${escHtml(l.c)}" aria-label="Categoria da linha ${i + 1}">` +
+      Array.from({ length: st.ns }, (_, j) => `<input type="text" class="campo lg-v" inputmode="decimal" autocomplete="off" data-i="${i}" data-j="${j}" value="${escHtml(l.v[j] == null ? '' : l.v[j])}" aria-label="Valor ${j + 1} da linha ${i + 1}">`).join('') +
+      `<button class="mmm-tirar lg-tirar" data-i="${i}" aria-label="Tirar a linha ${i + 1}" title="Tirar esta linha"${so1 ? ' disabled' : ''}>×</button></div>`).join('');
+    const campos = () => [Array.from(box.querySelectorAll('.lg-c')), Array.from(box.querySelectorAll('.lg-v'))];
+    const aplicar = (final) => {
+      const s2 = lgSt(), [cs, vs] = campos();
+      cs.forEach(inp => { s2.linhasTxt[+inp.dataset.i].c = inp.value; });
+      vs.forEach(inp => { s2.linhasTxt[+inp.dataset.i].v[+inp.dataset.j] = inp.value; });
+      const r = validarTabelaN(s2.linhasTxt, s2.ns);
+      cs.forEach(inp => { const e = r.erros[+inp.dataset.i].c; if (!e) marcar(inp, ''); else if (final) marcar(inp, e); });
+      vs.forEach(inp => { const e = r.erros[+inp.dataset.i].v[+inp.dataset.j]; if (!e) marcar(inp, ''); else if (final) marcar(inp, e); });
+      mostrarAvisos(document.getElementById('lgTabelaAviso'), cs.concat(vs), '');
+      if (!r.ok) return;
+      if (final) {
+        vs.forEach(inp => { inp.value = fmtEsc(r.linhas[+inp.dataset.i].s[+inp.dataset.j]); s2.linhasTxt[+inp.dataset.i].v[+inp.dataset.j] = inp.value; });
+        cs.forEach(inp => { inp.value = r.linhas[+inp.dataset.i].c; s2.linhasTxt[+inp.dataset.i].c = inp.value; });
+      }
+      const chave = x => JSON.stringify(x.map(l => [l.c].concat(l.s.map(String))));
+      if (chave(r.linhas) !== chave(s2.linhas)) { s2.linhas = r.linhas; mudouLg(); limparExemploLg(); rebuildNoQuadro(); }
+    };
+    campos().forEach(lista => lista.forEach(inp => { inp.addEventListener('input', () => aplicar(false)); inp.addEventListener('change', () => aplicar(true)); }));
+    box.querySelectorAll('.lg-tirar').forEach(b => b.addEventListener('click', () => {
+      const s2 = lgSt();
+      if (s2.linhasTxt.length <= 1) return;
+      s2.linhasTxt.splice(parseInt(b.dataset.i, 10), 1);
+      renderTabelaLg(); aplicarTabelaLgDoTexto();
+    }));
+  }
+  function aplicarTabelaLgDoTexto() {
+    const st = lgSt(), r = validarTabelaN(st.linhasTxt, st.ns), box = document.getElementById('lgTabela'), todos = [];
+    box.querySelectorAll('.lg-c').forEach(inp => { marcar(inp, r.erros[+inp.dataset.i].c); todos.push(inp); });
+    box.querySelectorAll('.lg-v').forEach(inp => { marcar(inp, r.erros[+inp.dataset.i].v[+inp.dataset.j]); todos.push(inp); });
+    mostrarAvisos(document.getElementById('lgTabelaAviso'), todos, '');
+    if (r.ok) { st.linhas = r.linhas; mudouLg(); limparExemploLg(); }
+    rebuild();
+  }
+  function novaLinhaLg() {
+    const st = lgSt(), aviso = document.getElementById('lgTabelaAviso');
+    if (st.linhasTxt.length >= LG_TETO_LINHAS) { aviso.textContent = `⚠ A tabela tem no máximo ${LG_TETO_LINHAS} linhas (com mais, os nomes não cabem embaixo das colunas).`; aviso.classList.add('aviso-erro'); return; }
+    let k = st.linhasTxt.length + 1, nome = 'Item ' + k;
+    const usados = new Set(st.linhasTxt.map(l => String(l.c).trim().toLocaleLowerCase('pt-BR')));
+    while (usados.has(nome.toLocaleLowerCase('pt-BR'))) nome = 'Item ' + (++k);
+    st.linhasTxt.push({ c: nome, v: Array.from({ length: st.ns }, () => '1') });
+    renderTabelaLg(); aplicarTabelaLgDoTexto();
+  }
+  function mudarColunasLg(delta) {
+    const st = lgSt(), aviso = document.getElementById('lgTabelaAviso'), ns = st.ns + delta;
+    if (ns > LG_TETO_SERIES) { aviso.textContent = `⚠ No máximo ${LG_TETO_SERIES} colunas de valores (com mais, as colunas agrupadas ficam finas demais para ler).`; aviso.classList.add('aviso-erro'); return; }
+    if (ns < 1) return;
+    st.linhasTxt.forEach(l => { if (delta > 0) l.v[ns - 1] = l.v[ns - 2]; else l.v.length = ns; });
+    if (delta > 0 && !st.cab.s[ns - 1]) { st.cab.s[ns - 1] = 'Grupo ' + ns; document.getElementById('lgCabS' + ns).value = st.cab.s[ns - 1]; }
+    if (delta > 0 && ns === 2 && !st.cab.s[0]) { st.cab.s[0] = 'Grupo 1'; document.getElementById('lgCabS1').value = 'Grupo 1'; }
+    st.ns = ns; st.serie = Math.min(st.serie, ns - 1);
+    renderTabelaLg(); aplicarTabelaLgDoTexto();
+  }
+  function usarTabelaTextoLg() {
+    const inp = document.getElementById('lgListaInput'), aviso = document.getElementById('lgListaAviso');
+    const itens = lerTabelaTextoN(inp.value);
+    let erro = '';
+    if (!itens.length) erro = 'Digite pelo menos uma linha (ex.: Jan: 90; Fev: 160).';
+    else if (itens.some(x => x.ruim && x.v.length > LG_TETO_SERIES)) erro = `Use no máximo ${LG_TETO_SERIES} colunas de valores (ex.: Manhã: 18 / 9 / 33).`;
+    else if (itens.some(x => x.ruim)) erro = 'Escreva cada linha com o nome e o valor, separados por dois-pontos, e as linhas separadas por ponto e vírgula (ex.: Jan: 90; Fev: 160). Para mais colunas: Manhã: 18 / 9 / 33.';
+    else if (itens.length > LG_TETO_LINHAS) erro = `Use até ${LG_TETO_LINHAS} linhas.`;
+    else if (itens.some(x => x.v.length !== itens[0].v.length)) erro = 'Escreva o mesmo número de valores em todas as linhas (ex.: Manhã: 18 / 9; Tarde: 22 / 11).';
+    if (!erro) {
+      const r = validarTabelaN(itens, itens[0].v.length);
+      if (!r.ok) { erro = r.erros.map((x, i) => { const e = x.c || x.v.find(Boolean); return e ? `${itens[i].c || 'linha ' + (i + 1)}: ${e}` : ''; }).filter(Boolean).slice(0, 2).join(' '); }
+      else carregarTabelaLg(itens.map(x => [x.c].concat(x.v)), null, null);
+    }
+    if (erro) { marcarCampo(inp, aviso, erro); return; }
+    marcarCampo(inp, aviso, '', `Tabela com ${fmtBig(BigInt(itens.length))} ${itens.length === 1 ? 'linha' : 'linhas'} e ${itens[0].v.length} ${itens[0].v.length === 1 ? 'coluna' : 'colunas'} de valores.`);
+  }
+  function sortearTabelaLg() {
+    const st = lgSt(), meses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago'];
+    const n = 4 + Math.floor(rnd() * 3), ini = Math.floor(rnd() * 3);
+    carregarTabelaLg(meses.slice(ini, ini + n).map(c => [c].concat(Array.from({ length: st.ns }, () => 2 + Math.floor(rnd() * 19)))), 'Valores sorteados', null);
+  }
+  function limparExemploLg() { document.getElementById('lgExemplo').value = ''; }
+  // Carrega uma tabela: linhas [[categoria, valor, (valor 2), (valor 3)], …]; cab: [categoria, série 1, …].
+  function carregarTabelaLg(linhasIn, titulo, cab) {
+    const st = lgSt(), d = document;
+    st.ns = Math.max(1, Math.min(LG_TETO_SERIES, (linhasIn[0] || [0, 0]).length - 1));
+    const txt = v => (typeof v === 'number' ? fmtEsc(escalaDeNumero(v)) : String(v));
+    st.linhasTxt = linhasIn.map(l => ({ c: String(l[0]), v: l.slice(1, 1 + st.ns).map(txt) }));
+    if (cab) { st.cab = { c: cab[0] || '', s: [cab[1] || '', cab[2] || '', cab[3] || ''] }; ['lgCabC', 'lgCabS1', 'lgCabS2', 'lgCabS3'].forEach((id, k) => { d.getElementById(id).value = k ? st.cab.s[k - 1] : st.cab.c; }); }
+    if (titulo !== null) { st.titulo = titulo || ''; d.getElementById('lgTitulo').value = st.titulo; }
+    const r = validarTabelaN(st.linhasTxt, st.ns);
+    st.linhas = r.linhas;
+    st.linhasTxt.forEach((l, i) => l.v.forEach((t, j) => { if (r.linhas[i].s[j] !== null) l.v[j] = fmtEsc(r.linhas[i].s[j]); }));
+    st.serie = Math.min(st.serie, st.ns - 1);
+    mudouLg();
+    ['lgTabelaAviso', 'lgListaAviso'].forEach(id => { const a = d.getElementById(id); a.textContent = ''; a.classList.remove('aviso-erro'); });
+    marcar(d.getElementById('lgListaInput'), '');
+    renderTabelaLg(); rebuild();
+  }
+  // Ferramentas e opções voltam ao padrão (exemplos e modo aula).
+  function zerarOpcoesLg(op) {
+    op = op || {};
+    const st = lgSt(), d = document;
+    st.tipo = op.tipo || 'colunas'; st.passo = op.passo ? escalaDeNumero(op.passo) : null; st.meio = !!op.meio;
+    st.valores = op.valores !== false; st.tabelaNaTela = op.tabelaNaTela !== false; st.virar = !!op.virar;
+    st.icone = op.icone || '🙂'; st.vale = op.vale ? escalaDeNumero(op.vale) : null; st.serie = op.serie || 0;
+    st.ferramenta = op.ferramenta || null; st.guia = op.guia !== undefined && op.guia !== null ? escalaDeNumero(op.guia) : null;
+    st.A = op.A || null; st.B = op.B || null; st.kA = ESC; st.kB = ESC; st.pctBase = op.pctBase || 'serie'; st.pctTotal = op.pctTotal ? escalaDeNumero(op.pctTotal) : null;
+    st.serX = 0; st.serY = 1; st.pergunta = null;
+    d.getElementById('lgPassoInput').value = st.passo ? fmtEsc(st.passo) : '';
+    d.getElementById('lgValeInput').value = st.vale ? fmtEsc(st.vale) : '';
+    d.getElementById('lgIcone').value = st.icone;
+    d.getElementById('lgPctTotal').value = st.pctTotal ? fmtEsc(st.pctTotal) : '';
+    ['lgKA', 'lgKB'].forEach(id => { d.getElementById(id).value = ''; });
+    ['lgPassoInput', 'lgValeInput', 'lgGuiaInput', 'lgKA', 'lgKB', 'lgPctTotal'].forEach(id => marcar(d.getElementById(id), ''));
+    ['lgValeAviso', 'lgPassoAviso', 'lgGuiaAviso', 'lgDoisAviso', 'lgPctAviso', 'lgPerguntaAviso', 'lgFerrAviso'].forEach(id => { const a = d.getElementById(id); a.textContent = ''; a.classList.remove('aviso-erro'); });
+  }
+  function carregarExemploLg(chave) {
+    const ex = EXEMPLOS_LG[chave];
+    if (!ex) return;
+    zerarOpcoesLg(ex);
+    carregarTabelaLg(ex.linhas, ex.titulo, ex.cab);
+    document.getElementById('lgExemplo').value = chave;
+  }
+  function escolherTipoLg(tipo) {
+    const st = lgSt();
+    if (!LG_TIPOS.includes(tipo)) return;
+    st.tipo = tipo; st.pergunta = null;
+    rebuild();
+  }
+  function escolherFerramenta(ferr) {
+    const st = lgSt();
+    if (ferr !== null && !LG_FERR.includes(ferr)) return;
+    st.ferramenta = st.ferramenta === ferr ? null : ferr;
+    st.pergunta = null;
+    const D = dadosLg();
+    if (st.ferramenta === 'guia' && st.guia === null && st.linhas.length) { // começa no meio do caminho, num valor "redondo"
+      const s = D.series[focoLg()], mx = numEsc(maxBig(s));
+      const ex = escalaEixo(0, mx), b = passoBonito(Math.max(ex.passo / 2, 1e-4));
+      st.guia = escalaDeNumero(Number((Math.round(mx / 2 / b.passo) * b.passo).toFixed(4)));
+    }
+    if (st.ferramenta === 'dois' && !celulaOk(st.A) && st.linhas.length >= 2) { st.A = { i: 0, j: 0 }; st.B = { i: 1, j: 0 }; }
+    if (st.ferramenta === 'pct' && !celulaOk(st.A) && st.linhas.length) st.A = { i: 0, j: 0 };
+    rebuild();
+  }
+  function definirGuia(txt) {
+    const st = lgSt(), inp = document.getElementById('lgGuiaInput'), aviso = document.getElementById('lgGuiaAviso');
+    const r = validarValor(txt);
+    if (r.erro) { marcarCampo(inp, aviso, r.erro); return false; }
+    marcarCampo(inp, aviso, '');
+    inp.value = fmtEsc(r.s); st.guia = r.s; st.pergunta = null; rebuild();
+    return true;
+  }
+  function moverGuia(sinal) {
+    const st = lgSt(), gr = refsLg && refsLg.guia;
+    if (st.guia === null) return;
+    const passo = gr ? BigInt(Math.max(1, Math.round(gr.passo * ESC_N))) : ESC;
+    const r = st.guia % passo, piso = st.guia / passo - (r < 0n ? 1n : 0n); // múltiplo do passo logo abaixo
+    st.guia = (r === 0n ? piso + BigInt(sinal) : sinal > 0 ? piso + 1n : piso) * passo;
+    st.pergunta = null; rebuild();
+  }
+  function celulaDe(v) { if (!v) return null; const [i, j] = String(v).split('|').map(Number); return Number.isInteger(i) && Number.isInteger(j) ? { i, j } : null; }
+  function definirMult(qual, txt) {
+    const st = lgSt(), inp = document.getElementById(qual === 'A' ? 'lgKA' : 'lgKB'), aviso = document.getElementById('lgDoisAviso');
+    if (String(txt == null ? '' : txt).trim() === '') { st['k' + qual] = ESC; marcar(inp, ''); mostrarAvisos(aviso, [document.getElementById('lgKA'), document.getElementById('lgKB')], ''); rebuild(); return; }
+    const r = validarValor(String(txt).replace(/^\s*[×x*]\s*/i, ''));
+    if (r.erro || r.s <= 0n) { marcar(inp, r.erro || 'O multiplicador tem de ser maior que 0 (ex.: 2).'); mostrarAvisos(aviso, [document.getElementById('lgKA'), document.getElementById('lgKB')], ''); return; }
+    marcar(inp, ''); mostrarAvisos(aviso, [document.getElementById('lgKA'), document.getElementById('lgKB')], '');
+    inp.value = fmtEsc(r.s); st['k' + qual] = r.s; rebuild();
+  }
+  function definirPctTotal(txt) {
+    const st = lgSt(), inp = document.getElementById('lgPctTotal'), aviso = document.getElementById('lgPctAviso');
+    if (String(txt == null ? '' : txt).trim() === '') { st.pctTotal = null; marcarCampo(inp, aviso, ''); rebuild(); return; }
+    const r = validarValor(txt);
+    if (r.erro) { marcarCampo(inp, aviso, r.erro); return; }
+    if (r.s <= 0n) { marcarCampo(inp, aviso, 'O total tem de ser maior que 0 (ex.: 200).'); return; }
+    marcarCampo(inp, aviso, ''); inp.value = fmtEsc(r.s); st.pctTotal = r.s; rebuild();
+  }
+  function definirPassoLg(txt) {
+    const st = lgSt(), inp = document.getElementById('lgPassoInput'), aviso = document.getElementById('lgPassoAviso');
+    if (String(txt == null ? '' : txt).trim() === '') { st.passo = null; marcarCampo(inp, aviso, ''); inp.value = ''; rebuild(); return; }
+    const r = validarValor(txt);
+    if (r.erro) { marcarCampo(inp, aviso, r.erro); return; }
+    if (r.s <= 0n) { marcarCampo(inp, aviso, 'O passo tem de ser maior que 0 (ex.: 5).'); return; }
+    marcarCampo(inp, aviso, ''); inp.value = fmtEsc(r.s); st.passo = r.s; rebuild();
+  }
+  function definirValeLg(txt) {
+    const st = lgSt(), inp = document.getElementById('lgValeInput'), aviso = document.getElementById('lgValeAviso');
+    if (String(txt == null ? '' : txt).trim() === '') { st.vale = null; marcarCampo(inp, aviso, ''); inp.value = ''; rebuild(); return; }
+    const r = validarValor(txt);
+    if (r.erro) { marcarCampo(inp, aviso, r.erro); return; }
+    if (r.s <= 0n) { marcarCampo(inp, aviso, 'Cada ícone tem de valer mais que 0 (ex.: 5).'); return; }
+    marcarCampo(inp, aviso, ''); inp.value = fmtEsc(r.s); st.vale = r.s; rebuild();
+  }
+  function alternarLg(chave) { const st = lgSt(); st[chave] = !st[chave]; rebuild(); }
+  // Toque na figura: marca a célula (A, B, a parte da porcentagem) ou leva a linha-guia até o valor.
+  function tocarCelula(c) {
+    const st = lgSt();
+    if (!celulaOk(c)) return false;
+    if (st.ferramenta === 'guia') { st.guia = valorDe(c); st.pergunta = null; rebuild(); return true; }
+    if (st.ferramenta === 'dois') {
+      if (!celulaOk(st.A) || (celulaOk(st.A) && celulaOk(st.B))) { st.A = c; st.B = null; }
+      else if (st.A.i === c.i && st.A.j === c.j) return false;
+      else st.B = c;
+      rebuild(); return true;
+    }
+    if (st.ferramenta === 'pct') { st.A = c; rebuild(); return true; }
+    if ((st.ferramenta === 'variacao' || st.ferramenta === 'maior') && st.ns > 1) { st.serie = c.j; rebuild(); return true; }
+    return false;
+  }
+
+  // ---------- pergunta de leitura ----------
+  function novaPerguntaLg() {
+    const st = lgSt(), aviso = document.getElementById('lgPerguntaAviso');
+    aviso.textContent = ''; aviso.classList.remove('aviso-erro');
+    const avisa = t => { aviso.textContent = '⚠ ' + t; aviso.classList.add('aviso-erro'); st.pergunta = null; rebuild(); return false; };
+    if (st.linhas.length < 2) return avisa('Para fazer uma pergunta, a tabela precisa de pelo menos 2 linhas.');
+    let q = null;
+    for (let k = 0; k < 4 && !q; k++) q = gerarPerguntaLg(dadosLg(), rnd);
+    if (!q) return avisa('Com estes dados não consegui montar 4 alternativas diferentes: ponha mais linhas ou mude algum valor.');
+    st.ferramenta = null;
+    st.pergunta = Object.assign(q, { escolha: null, revelado: false });
+    rebuild();
+    return true;
+  }
+  function escolherPerguntaLg(i) { const P = lgSt().pergunta; if (!P || P.revelado) return; P.escolha = P.escolha === i ? null : i; atualizarPerguntaUI(); }
+  function revelarPerguntaLg() {
+    const st = lgSt(), P = st.pergunta;
+    if (!P || P.revelado) return;
+    P.revelado = true;
+    const fz = P.ferr || {};
+    st.ferramenta = fz.ferramenta && ferramentaServe(fz.ferramenta, st.tipo, st.ns) ? fz.ferramenta : null;
+    if (fz.serie !== undefined) st.serie = fz.serie;
+    if (fz.A) st.A = fz.A;
+    if (fz.B) st.B = fz.B;
+    if (fz.ferramenta === 'dois') { st.kA = ESC; st.kB = ESC; }
+    if (fz.base) st.pctBase = fz.base;
+    if (fz.guia !== undefined) st.guia = fz.guia;
+    if (fz.X !== undefined) { st.serX = fz.X; st.serY = fz.Y; }
+    rebuild();
+  }
+  function fecharPerguntaLg() { const st = lgSt(); st.pergunta = null; document.getElementById('lgPerguntaAviso').textContent = ''; rebuild(); }
+
+  // ---------- toque e arraste na cena (linha-guia e marcar células) ----------
+  const toqueLg = { id: null, x: 0, y: 0, t: 0, arrasta: false, moveu: false };
+  function noCanvas(e) { const r = renderer.domElement.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, W: r.width || 1, H: r.height || 1 }; }
+  function naTela(x, y, z, p) { const v = new THREE.Vector3(x, y, z).project(camAtiva); return { x: (v.x + 1) / 2 * p.W, y: (1 - v.y) / 2 * p.H }; }
+  function noMundo(p) { // ponto da tela → ponto do plano do gráfico (z = 0)
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(p.x / p.W * 2 - 1, 1 - p.y / p.H * 2), camAtiva);
+    const q = new THREE.Vector3();
+    return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), q) ? q : null;
+  }
+  function pertoDaGuia(p) {
+    const gr = refsLg && refsLg.guia;
+    if (!gr || state.tab !== 'lg' || lgSt().ferramenta !== 'guia') return false;
+    const raio = Lab.toque ? 24 : 14;
+    if (gr.ori === 'v') { const a = naTela(gr.x0, gr.p, 0, p), b = naTela(gr.x1, gr.p, 0, p); return Math.abs(p.y - (a.y + b.y) / 2) <= raio && p.x >= Math.min(a.x, b.x) - raio && p.x <= Math.max(a.x, b.x) + raio; }
+    const a = naTela(gr.p, gr.y0, 0, p), b = naTela(gr.p, gr.y1, 0, p);
+    return Math.abs(p.x - (a.x + b.x) / 2) <= raio && p.y >= Math.min(a.y, b.y) - raio && p.y <= Math.max(a.y, b.y) + raio;
+  }
+  // Valor da linha-guia no ponto p da tela: para num valor da tabela a até 6 px; senão, de passo em passo.
+  function valorDaGuia(p) {
+    const gr = refsLg.guia, w = noMundo(p);
+    if (!w) return null;
+    const ex = gr.ex, mundo = gr.ori === 'v' ? w.y : w.x, k = (gr.ori === 'v' ? CH : CW) / (ex.fim - ex.ini), off = gr.ori === 'v' ? 0 : -CW / 2;
+    let v = ex.ini + (mundo - off) / k;
+    v = Math.max(ex.ini, Math.min(ex.fim, v));
+    const pxPorUnidade = Math.abs((gr.ori === 'v' ? naTela(0, gr.V(ex.fim), 0, p).y - naTela(0, gr.V(ex.ini), 0, p).y : naTela(gr.V(ex.fim), 0, 0, p).x - naTela(gr.V(ex.ini), 0, 0, p).x) / (ex.fim - ex.ini));
+    let melhor = null;
+    [].concat(...dadosLg().series).forEach(x => { const d = Math.abs(numEsc(x) - v) * pxPorUnidade; if (d <= 6 && (!melhor || d < melhor.d)) melhor = { d, x }; });
+    if (melhor) return melhor.x;
+    return escalaDeNumero(Number((Math.round(v / gr.passo) * gr.passo).toFixed(Math.min(4, gr.casas))));
+  }
+  // Célula tocada: coluna, ponto, ícones, setor ou célula da tabela (com folga de 8 px; ponto: 18 px).
+  function celulaTocada(p) {
+    const listas = [refsLg && refsLg.ancoras, refsLg && refsLg.ancorasTabela].filter(Boolean);
+    let melhor = null;
+    listas.forEach(A => A.forEach(a => {
+      if (a.i >= lgSt().linhas.length) return;
+      if (a.setor) {
+        const w = noMundo(p);
+        if (!w) return;
+        let ang = Math.atan2(w.y - a.setor.cy, w.x - a.setor.cx);
+        const r = Math.hypot(w.x - a.setor.cx, w.y - a.setor.cy), [lo, hi] = [a.setor.a1, a.setor.a0];
+        while (ang < lo) ang += 2 * Math.PI; while (ang > hi) ang -= 2 * Math.PI;
+        if (r <= 3.0 && ang >= lo && ang <= hi) melhor = { c: { i: a.i, j: a.j }, d: 0 };
+        return;
+      }
+      if (!a.corpo) return;
+      const q0 = naTela(a.corpo.x0, a.corpo.y0, 0, p), q1 = naTela(a.corpo.x1, a.corpo.y1, 0, p);
+      const folga = a.malha && a.malha.userData.ponto !== undefined ? 18 : 8;
+      const x0 = Math.min(q0.x, q1.x) - folga, x1 = Math.max(q0.x, q1.x) + folga, y0 = Math.min(q0.y, q1.y) - folga, y1 = Math.max(q0.y, q1.y) + folga;
+      if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) return;
+      const d = Math.hypot(p.x - (x0 + x1) / 2, p.y - (y0 + y1) / 2);
+      if (!melhor || d < melhor.d) melhor = { c: { i: a.i, j: a.j }, d };
+    }));
+    return melhor ? melhor.c : null;
+  }
+  container.addEventListener('pointerdown', (e) => {
+    if (state.tab !== 'lg' || annotateMode || e.button > 0) return;
+    const p = noCanvas(e);
+    Object.assign(toqueLg, { id: e.pointerId, x: p.x, y: p.y, t: performance.now(), arrasta: false, moveu: false });
+    if (pertoDaGuia(p)) {
+      toqueLg.arrasta = true;
+      e.stopPropagation(); // a câmera não desliza: quem anda é a linha
+      try { container.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+  }, true);
+  container.addEventListener('pointermove', (e) => {
+    if (state.tab !== 'lg' || toqueLg.id !== e.pointerId) return;
+    const p = noCanvas(e);
+    if (Math.hypot(p.x - toqueLg.x, p.y - toqueLg.y) > 6) toqueLg.moveu = true;
+    if (!toqueLg.arrasta) return;
+    e.stopPropagation();
+    const v = valorDaGuia(p);
+    if (v !== null && v !== lgSt().guia) { lgSt().guia = v; lgSt().pergunta = null; rebuildNoQuadro(); }
+  }, true);
+  function fimToqueLg(e, soltou) {
+    if (state.tab !== 'lg' || toqueLg.id !== e.pointerId) return;
+    const p = noCanvas(e), era = toqueLg.arrasta;
+    toqueLg.id = null; toqueLg.arrasta = false;
+    if (era) { e.stopPropagation(); try { container.releasePointerCapture(e.pointerId); } catch (err) {} return; }
+    if (soltou && !toqueLg.moveu && performance.now() - toqueLg.t < 700) { const c = celulaTocada(p); if (c) tocarCelula(c); }
+  }
+  container.addEventListener('pointerup', (e) => fimToqueLg(e, true), true);
+  container.addEventListener('pointercancel', (e) => fimToqueLg(e, false), true);
+
+  // ---------- ligações dos controles da aba 3 ----------
+  document.getElementById('lgExemplo').addEventListener('change', () => carregarExemploLg(document.getElementById('lgExemplo').value));
+  document.getElementById('lgTitulo').addEventListener('input', () => { lgSt().titulo = document.getElementById('lgTitulo').value.trim(); atualizarTextosLg(refsLg && refsLg.R); });
+  ['lgCabC', 'lgCabS1', 'lgCabS2', 'lgCabS3'].forEach((id, k) => {
+    const inp = document.getElementById(id);
+    inp.addEventListener('input', () => { const t = inp.value.trim().slice(0, MAX_ROTULO); if (k) lgSt().cab.s[k - 1] = t; else lgSt().cab.c = t; rebuildNoQuadro(); });
+  });
+  document.getElementById('lgLinhaBtn').addEventListener('click', novaLinhaLg);
+  document.getElementById('lgSortearBtn').addEventListener('click', sortearTabelaLg);
+  document.getElementById('lgColMaisBtn').addEventListener('click', () => mudarColunasLg(1));
+  document.getElementById('lgColMenosBtn').addEventListener('click', () => mudarColunasLg(-1));
+  document.getElementById('lgListaBtn').addEventListener('click', usarTabelaTextoLg);
+  document.querySelectorAll('.lg-tipo-btn').forEach(b => b.addEventListener('click', () => escolherTipoLg(b.dataset.tipo)));
+  document.querySelectorAll('.lg-ferr-btn').forEach(b => b.addEventListener('click', () => escolherFerramenta(b.dataset.ferr)));
+  document.getElementById('lgValoresBtn').addEventListener('click', () => alternarLg('valores'));
+  document.getElementById('lgTabelaTelaBtn').addEventListener('click', () => alternarLg('tabelaNaTela'));
+  document.getElementById('lgVirarBtn').addEventListener('click', () => alternarLg('virar'));
+  document.getElementById('lgMeioBtn').addEventListener('click', () => alternarLg('meio'));
+  document.getElementById('lgSerie').addEventListener('change', () => { lgSt().serie = +document.getElementById('lgSerie').value || 0; rebuild(); });
+  document.getElementById('lgSerX').addEventListener('change', () => { const st = lgSt(), x = +document.getElementById('lgSerX').value || 0; if (x === st.serY) st.serY = st.serX; st.serX = x; rebuild(); });
+  document.getElementById('lgSerY').addEventListener('change', () => { const st = lgSt(), y = +document.getElementById('lgSerY').value || 0; if (y === st.serX) st.serX = st.serY; st.serY = y; rebuild(); });
+  document.getElementById('lgPassoInput').addEventListener('change', () => definirPassoLg(document.getElementById('lgPassoInput').value));
+  document.getElementById('lgPassoAutoBtn').addEventListener('click', () => definirPassoLg(''));
+  document.getElementById('lgIcone').addEventListener('change', () => { lgSt().icone = document.getElementById('lgIcone').value; rebuild(); });
+  document.getElementById('lgValeInput').addEventListener('change', () => definirValeLg(document.getElementById('lgValeInput').value));
+  document.getElementById('lgGuiaInput').addEventListener('change', () => definirGuia(document.getElementById('lgGuiaInput').value));
+  document.getElementById('lgGuiaInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); definirGuia(document.getElementById('lgGuiaInput').value); } });
+  document.getElementById('lgGuiaMenosBtn').addEventListener('click', () => moverGuia(-1));
+  document.getElementById('lgGuiaMaisBtn').addEventListener('click', () => moverGuia(1));
+  document.getElementById('lgGuiaAte').addEventListener('change', () => { const c = celulaDe(document.getElementById('lgGuiaAte').value); if (c) tocarCelula(c); });
+  document.getElementById('lgA').addEventListener('change', () => { lgSt().A = celulaDe(document.getElementById('lgA').value); rebuild(); });
+  document.getElementById('lgB').addEventListener('change', () => { lgSt().B = celulaDe(document.getElementById('lgB').value); rebuild(); });
+  document.getElementById('lgKA').addEventListener('change', () => definirMult('A', document.getElementById('lgKA').value));
+  document.getElementById('lgKB').addEventListener('change', () => definirMult('B', document.getElementById('lgKB').value));
+  document.getElementById('lgTrocarBtn').addEventListener('click', () => { const st = lgSt(); [st.A, st.B] = [st.B, st.A]; [st.kA, st.kB] = [st.kB, st.kA]; const a = document.getElementById('lgKA'), b = document.getElementById('lgKB'); [a.value, b.value] = [b.value, a.value]; rebuild(); });
+  document.getElementById('lgPctCel').addEventListener('change', () => { lgSt().A = celulaDe(document.getElementById('lgPctCel').value); rebuild(); });
+  document.getElementById('lgPctBase').addEventListener('change', () => { lgSt().pctBase = document.getElementById('lgPctBase').value || 'serie'; rebuild(); });
+  document.getElementById('lgPctTotal').addEventListener('change', () => definirPctTotal(document.getElementById('lgPctTotal').value));
+  document.getElementById('lgPerguntaBtn').addEventListener('click', novaPerguntaLg);
+  document.getElementById('lgOutraBtn').addEventListener('click', novaPerguntaLg);
+  document.querySelectorAll('.lg-escolha').forEach(b => b.addEventListener('click', () => escolherPerguntaLg(+b.dataset.i)));
+  document.getElementById('lgRevelarBtn').addEventListener('click', revelarPerguntaLg);
+  document.getElementById('lgFecharBtn').addEventListener('click', fecharPerguntaLg);
+
+  // ---------- modo aula (as perguntas estão em PERGUNTAS_AULA) ----------
+  function aulaLg(linhasIn, titulo, cab, op) { zerarOpcoesLg(op); carregarTabelaLg(linhasIn, titulo, cab); limparExemploLg(); }
+  function aulaFerramenta(ferr, op) {
+    op = op || {};
+    const st = lgSt();
+    st.pergunta = null; st.ferramenta = ferr;
+    if (op.guia !== undefined) st.guia = escalaDeNumero(op.guia);
+    if (op.A) st.A = op.A;
+    if (op.B) st.B = op.B;
+    if (op.base) st.pctBase = op.base;
+    if (op.serie !== undefined) st.serie = op.serie;
+    rebuild();
+  }
+
   function rebuild() {
     rebuildPendente = false;
     scene.remove(planeGroup);
     liberar(planeGroup);
     limparCacheRotulosSeGrande();
     planeGroup = new THREE.Group();
-    planeGroup.add(state.tab === 'tg' ? buildTg() : buildMmm());
+    planeGroup.add(state.tab === 'tg' ? buildTg() : state.tab === 'lg' ? buildLg() : buildMmm());
     scene.add(planeGroup);
     pedirRender();
   }
 
   // ================= Abas, endereço #aba= e Praticar =================
   const SUBTITULOS = { mmm: 'Média, moda e mediana — nivele as barras, ponha em ordem e ache o que mais se repete',
-    tg: 'Tabela ↔ Gráfico — a mesma tabela em colunas, barras, linhas, setores e pictograma' };
+    tg: 'Tabela ↔ Gráfico — a mesma tabela em colunas, barras, linhas, setores e pictograma',
+    lg: 'Ler gráficos e tabelas — linha-guia, diferença, total, porcentagem, maior e menor, subiu ou caiu' };
   const DICAS = { mmm: 'Mude os valores no painel · toque em Nivelar (média), Ordenar (mediana) ou Moda',
-    tg: 'Mude a tabela no painel · escolha o tipo de gráfico · 🧩 Qual gráfico é este?' };
+    tg: 'Mude a tabela no painel · escolha o tipo de gráfico · 🧩 Qual gráfico é este?',
+    lg: 'Escolha uma ferramenta de leitura · toque nas colunas, pontos ou células · 🎲 Pergunta de leitura' };
   const ROTULO_CENA = { mmm: 'Gráfico de colunas dos dados. As medidas aparecem no painel de resultados.',
-    tg: 'Gráfico feito com a tabela do painel. A tabela, as porcentagens e as contas aparecem no painel de resultados.' };
+    tg: 'Gráfico feito com a tabela do painel. A tabela, as porcentagens e as contas aparecem no painel de resultados.',
+    lg: 'Tabela ou gráfico feito com a tabela do painel. A leitura de cada ferramenta aparece embaixo da figura; as contas, no painel de resultados.' };
   const DICA_VISTA = {
     '2d': ' · arraste o vazio para deslizar · pinça ou roda do mouse para zoom' + (Lab.toque ? '' : ' · V: ver em 3D'),
     '3d': ' · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom' + (Lab.toque ? '' : ' · V: ver em 2D'),
@@ -2879,7 +4167,7 @@
     document.getElementById('hintText').innerHTML = '<span class="dot"></span> ' + dica;
     document.getElementById('hintGaveta').textContent = dica;
   }
-  const NOMES_ABA = { mmm: 'Média, moda e mediana', tg: 'Tabela ↔ Gráfico' };
+  const NOMES_ABA = { mmm: 'Média, moda e mediana', tg: 'Tabela ↔ Gráfico', lg: 'Ler gráficos e tabelas' };
   function abaDoSlug(slug) {
     if (!slug) return null;
     if (NOMES_ABA[slug]) return slug;
@@ -2897,8 +4185,8 @@
     if (btn) btn.click();
   }
   window.addEventListener('hashchange', abrirAbaDoEndereco);
-  const PRATICAR = { mmm: ['9P1'], tg: ['9P2'] };
-  const TITULOS_LISTA = { '9P1': 'Média, moda e mediana', '9P2': 'Tabelas e gráficos' };
+  const PRATICAR = { mmm: ['9P1'], tg: ['9P2'], lg: ['9P3'] };
+  const TITULOS_LISTA = { '9P1': 'Média, moda e mediana', '9P2': 'Tabelas e gráficos', '9P3': 'Problemas com tabelas e gráficos' };
   const QUESTOES_POR_LISTA = 25;
   document.querySelectorAll('.praticar').forEach(bloco => {
     const lista = PRATICAR[bloco.dataset.praticar] || [];
@@ -3212,6 +4500,48 @@
         resposta: 'Quinta: 22 alunos.',
         porque: 'De 4 em 4 com uma linha no meio, cada linha da grade vale 2. A linha do meio entre 20 e 24 é a do 22.' },
     ],
+    'ler-graficos-e-tabelas': [
+      { id: 'lg-guia-chuva',
+        pergunta: 'Chuva num sítio de Coreaú, de janeiro a junho, em milímetros: <b>90, 150, 240, 210, 150 e 60</b>. Em quantos meses choveu <b>mais de 150 mm</b>?',
+        alternativas: ['2', '3', '4', '6'],
+        correta: 0,
+        preparar() { aulaLg([['Jan', 90], ['Fev', 150], ['Mar', 240], ['Abr', 210], ['Mai', 150], ['Jun', 60]], 'Chuva por mês num sítio de Coreaú', ['Mês', 'Chuva (mm)'], { tipo: 'colunas', passo: 50, meio: true, valores: false }); },
+        fazer() { aulaFerramenta('guia', { guia: 150 }); return 'Pus a linha-guia em 150 mm: acima dela, verde; na linha, amarelo.'; },
+        resposta: '2 meses: março (240 mm) e abril (210 mm).',
+        porque: 'Fevereiro e maio ficam na linha, com 150 mm: “mais de 150” não inclui o 150.' },
+      { id: 'lg-grupos-livros',
+        pergunta: 'Livros lidos por duas turmas em cada bimestre: <b>8º A: 12, 18, 10 e 14</b>; <b>8º B: 9, 17, 16 e 11</b>. Em qual bimestre a diferença entre as turmas foi maior?',
+        alternativas: ['1º bimestre', '2º bimestre', '3º bimestre', '4º bimestre'],
+        correta: 2,
+        preparar() { aulaLg([['1º bimestre', 12, 9], ['2º bimestre', 18, 17], ['3º bimestre', 10, 16], ['4º bimestre', 14, 11]], 'Livros lidos por turma', ['Bimestre', '8º A', '8º B'], { tipo: 'colunas', passo: 4, meio: true }); },
+        fazer() { aulaFerramenta('series'); return 'Liguei “Diferença entre os grupos”: em cima de cada bimestre, a diferença entre as duas colunas.'; },
+        resposta: 'No 3º bimestre: 16 − 10 = 6 livros.',
+        porque: 'As diferenças são 3, 1, 6 e 3. A coluna mais alta (18, no 2º) não decide: conta a distância entre as duas colunas.' },
+      { id: 'lg-pct-dupla',
+        pergunta: 'Na tabela, o 9º A tem <b>27 meninos e 9 meninas</b>, e o 9º B, <b>18 meninos e 12 meninas</b>. Que porcentagem dos alunos do <b>9º A</b> são meninas?',
+        alternativas: ['9%', '75%', '36%', '25%'],
+        correta: 3,
+        preparar() { aulaLg([['9º A', 27, 9], ['9º B', 18, 12]], 'Alunos do 9º ano', ['Turma', 'Meninos', 'Meninas'], { tipo: 'tabela' }); },
+        fazer() { aulaFerramenta('pct', { A: { i: 0, j: 1 }, base: 'linha' }); return 'Marquei as meninas do 9º A (amarelo) e a linha do 9º A, com o total dela.'; },
+        resposta: '25%: 9 de 36 = 1/4.',
+        porque: 'O total é o do 9º A (27 + 9 = 36), e não o da tabela toda. E 9 ÷ 36 = 0,25 = 25%.' },
+      { id: 'lg-queda-cajuina',
+        pergunta: 'Garrafas de cajuína que uma barraca da feira vendeu, semana a semana: <b>40, 55, 35, 50 e 45</b>. De qual semana para a seguinte as vendas mais caíram?',
+        alternativas: ['Da 1ª para a 2ª', 'Da 2ª para a 3ª', 'Da 3ª para a 4ª', 'Da 4ª para a 5ª'],
+        correta: 1,
+        preparar() { aulaLg([['1ª', 40], ['2ª', 55], ['3ª', 35], ['4ª', 50], ['5ª', 45]], 'Cajuína vendida na feira', ['Semana', 'Garrafas'], { tipo: 'linhas', passo: 10, valores: false }); },
+        fazer() { aulaFerramenta('variacao'); return 'Liguei “Subiu ou caiu”: em cada trecho, quanto subiu (+) ou caiu (−).'; },
+        resposta: 'Da 2ª para a 3ª semana: caiu 20 (de 55 para 35).',
+        porque: 'Da 4ª para a 5ª caiu só 5. A maior queda é o trecho em que a linha desce mais.' },
+      { id: 'lg-pct-farinha',
+        pergunta: 'O quilo da farinha de mandioca na bodega custava <b>R$ 5,00</b> em janeiro e <b>R$ 6,00</b> em maio. De janeiro a maio, o preço subiu quantos por cento?',
+        alternativas: ['1%', '≈ 16,7%', '20%', '120%'],
+        correta: 2,
+        preparar() { aulaLg([['Jan', 5], ['Fev', 5], ['Mar', 5.5], ['Abr', 6], ['Mai', 6]], 'Quilo da farinha na bodega (R$)', ['Mês', 'Preço (R$)'], { tipo: 'linhas', passo: 1, meio: true }); },
+        fazer() { aulaFerramenta('dois', { A: { i: 0, j: 0 }, B: { i: 4, j: 0 } }); return 'Marquei A = janeiro e B = maio, com a conta de A para B.'; },
+        resposta: 'Subiu 20%: de R$ 5,00 para R$ 6,00 subiu R$ 1,00, e 1 ÷ 5 = 0,2.',
+        porque: 'A porcentagem compara o aumento com o preço do começo (R$ 5,00). Dividir 1 por 6 daria ≈ 16,7%, que está errado.' },
+    ],
   };
 
   // Painéis: no modo aula, recolhidos (o professor ainda abre pelo botão); ao sair, como estavam.
@@ -3242,7 +4572,11 @@
     nivelar, ordenar, mostrarModa, mostrarTudo, esconderMedidas, carregarLista, carregarTabela, carregarExemplo, escalaDeNumero,
     tg: { state: state.tg, grafTg, refs: () => refsTg, EXEMPLOS_TG, carregarTabelaTg, carregarExemploTg, escolherTipo, definirPasso, definirVale, alternarTg,
       iniciarDesafio, escolherDesafio, revelarDesafio, sairDesafio, aulaTg, eixoTg, TG_TETO_LINHAS, TG_TETO_ICONES, TG_TETO_MARCAS,
-      puras: { valeAuto, iconesDe, textoIcones, partesSetores, txtAte2, somaPctEscrita, escalaCortada, escalaComPasso, combinaTg, distratoresTg, diferencasTg, lerTabelaTexto, mesmaProporcao } } };
+      puras: { valeAuto, iconesDe, textoIcones, partesSetores, txtAte2, somaPctEscrita, escalaCortada, escalaComPasso, combinaTg, distratoresTg, diferencasTg, lerTabelaTexto, mesmaProporcao } },
+    lg: { state: state.lg, grafLg, dadosLg, refs: () => refsLg, EXEMPLOS_LG, carregarTabelaLg, carregarExemploLg, escolherTipoLg, escolherFerramenta, definirGuia, moverGuia, tocarCelula, definirMult, definirPctTotal,
+      definirPassoLg, definirValeLg, alternarLg, mudarColunasLg, novaPerguntaLg, escolherPerguntaLg, revelarPerguntaLg, fecharPerguntaLg, aulaLg, aulaFerramenta, celulaTocada, valorDaGuia, celulaNoMundo,
+      calcPct, calcDois, difGrupos, resumoLg, LG_TETO_LINHAS, LG_TETO_SERIES, LG_TIPOS, LG_FERR,
+      puras: { lerTabelaTextoN, validarTabelaN, contarGuia, variacoesLg, tendenciaLg, proximosNomes, pctLg, vezesPalavras, alternativasLg, gerarPerguntaLg, ferramentaServe } } };
 
   // ---------------- Início ----------------
   if (telaEstreita.matches) setStatsCollapsed(true);          // no celular os resultados começam fechados
@@ -3282,6 +4616,7 @@
   vistaDaAba();
   carregarExemplo('cajus');
   carregarExemploTg('frutas');
+  carregarExemploLg('chuva');
   atualizarBarraVista();
   abrirAbaDoEndereco(); // dados.html#aba=media-moda-e-mediana abre direto na aba pedida
   animate();

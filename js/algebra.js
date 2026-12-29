@@ -250,7 +250,8 @@
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = 0;
       const { w, h } = containerSize();
-      if (w !== lastSize.w || h !== lastSize.h) { onResize(); manterLetreiroNaTela(false); } // gaveta/modo aula: o letreiro arrastado fica na cena
+      manterLetreiroNaTela(false); // gaveta/modo aula: o letreiro arrastado fica na cena (antes do enquadramento, que o mede)
+      if (w !== lastSize.w || h !== lastSize.h) onResize();
     });
   }
   if (window.ResizeObserver) new ResizeObserver(queueResize).observe(container);
@@ -3014,23 +3015,68 @@
   function soltarLetreiro(el) { ['left', 'top', 'right', 'margin', 'transform', 'width'].forEach(k => { el.style[k] = ''; }); }
   // Faixa vertical onde o letreiro arrastado pode ficar (28/12): a área da cena, abaixo do cabeçalho
   // (e do cartão do modo aula) e acima da gaveta, da barra da gaveta e da barra do modo aula.
-  function faixaDoLetreiro() {
-    const H = window.innerHeight, c = container.getBoundingClientRect();
+  // 28/12 (b): as barras de baixo (#aulaBarra, #drawerBar) contam pelo lugar delas na tela, medido
+  // agora, e não só pela cena: ao abrir a gaveta no modo aula a barra da aula sobe e o letreiro tem
+  // de subir junto. No celular, os botões da vista (#viewBar) e a caneta (#annotateToolbar) ficam no
+  // pé da cena: com x0–x1 (a faixa horizontal do letreiro), `bBotoes` é o limite acima deles.
+  function retVisivel(el) {
+    if (!el || !el.getBoundingClientRect || el.hidden) return null;
+    const r = el.getBoundingClientRect();
+    return r && r.width > 0 && r.height > 0 ? r : null;
+  }
+  function faixaDoLetreiro(x0, x1) {
+    const W = window.innerWidth, H = window.innerHeight, c = container.getBoundingClientRect();
     const topo = document.querySelector('.topbar');
     const t = Math.max(0, c.top || 0, topo ? Math.ceil(topo.offsetHeight || 0) : 0);
-    const b = Math.min(H, c.bottom > t ? c.bottom : H);
-    return { t, b };
+    let b = Math.min(H, c.bottom > t ? c.bottom : H);
+    ['aulaBarra', 'drawerBar'].forEach(id => { // barras da largura da tela, embaixo
+      const r = retVisivel(document.getElementById(id));
+      if (r && r.width >= W * 0.5 && r.top > t && r.top < b) b = r.top;
+    });
+    let bBotoes = b;
+    if (W <= 900 && x1 !== undefined) ['viewBar', 'annotateToolbar'].forEach(id => {
+      const r = retVisivel(document.getElementById(id));
+      // só os da metade de baixo da faixa (escondido ou medida sem sentido: não conta)
+      if (!r || r.top <= t || r.top >= bBotoes || r.height > (b - t) * 0.6 || (r.top + r.bottom) / 2 < (t + b) / 2) return;
+      if (r.left < x1 + 4 && r.right > x0 - 4) bBotoes = Math.max(t, r.top);
+    });
+    return { t, b, bBotoes };
   }
+  // Limite de baixo para um letreiro de altura h: acima dos botões, se ele cabe ali; senão (celular
+  // pequeno no modo aula com a gaveta aberta), ao menos acima das barras (dentro da cena).
+  function baseDoLetreiro(F, h) { return F.bBotoes - F.t - 8 >= h ? F.bBotoes : F.b; }
   function manterLetreiroNaTela(voltarAoLugar) {
     const el = document.getElementById('shapeNameBanner');
     if (!letreiroArrastado(el)) return;
     if (voltarAoLugar) { soltarLetreiro(el); return; }
-    const W = window.innerWidth, F = faixaDoLetreiro(), r = el.getBoundingClientRect();
-    if (r.width > W - 8 || r.height > F.b - F.t - 8) { soltarLetreiro(el); return; }
-    const x = Math.max(4, Math.min(r.left, W - r.width - 4)), y = Math.max(F.t + 4, Math.min(r.top, F.b - r.height - 4));
+    const W = window.innerWidth, r = el.getBoundingClientRect();
+    if (r.width > W - 8) { soltarLetreiro(el); return; }
+    const x = Math.max(4, Math.min(r.left, W - r.width - 4)), F = faixaDoLetreiro(x, x + r.width);
+    if (r.height > F.b - F.t - 8) { soltarLetreiro(el); return; }
+    const y = Math.max(F.t + 4, Math.min(r.top, baseDoLetreiro(F, r.height) - r.height - 4));
     if (Math.abs(x - r.left) > 0.5) el.style.left = x + 'px';
     if (Math.abs(y - r.top) > 0.5) el.style.top = y + 'px';
   }
+  // Escuta (28/12 b): além da cena mudar de tamanho, o letreiro arrastado volta para dentro quando a
+  // gaveta abre/fecha, o modo aula liga/desliga, a barra da aula, a da gaveta, os botões da vista ou a
+  // caneta mudam. A classe do <body> muda junto com a gaveta e o modo aula: ela é ouvida na hora
+  // (MutationObserver), sem esperar o ResizeObserver nem o próximo quadro; e setDrawer chama direto.
+  let letreiroRaf = 0;
+  function queueLetreiro() {
+    if (letreiroRaf) return;
+    letreiroRaf = requestAnimationFrame(() => { letreiroRaf = 0; manterLetreiroNaTela(false); });
+  }
+  const roLetreiro = window.ResizeObserver ? new ResizeObserver(queueLetreiro) : null;
+  const observados = new Set();
+  function observarParaLetreiro() {
+    if (!roLetreiro) return;
+    ['aulaBarra', 'drawerBar', 'viewBar', 'annotateToolbar'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && !observados.has(el)) { observados.add(el); roLetreiro.observe(el); }
+    });
+  }
+  observarParaLetreiro();
+  if (window.MutationObserver) new MutationObserver(() => manterLetreiroNaTela(false)).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
   // The equation banner can be dragged anywhere on screen, so it never has to sit on top of the
   // parabola/vertex it's describing.
@@ -3063,9 +3109,12 @@
         banner.style.width = rect.width + 'px'; // durante o arraste a caixa não muda de largura
       }
       const maxLeft = window.innerWidth - banner.offsetWidth - 4;
-      const F = faixaDoLetreiro(); // para cima e para baixo, só dentro da área da cena
-      const maxTop = F.b - banner.offsetHeight - 4;
-      banner.style.left = Math.max(4, Math.min(e.clientX - offset.x, maxLeft)) + 'px';
+      const x = Math.max(4, Math.min(e.clientX - offset.x, maxLeft)), h = banner.offsetHeight;
+      // para cima e para baixo, só dentro da área da cena (acima das barras e, no celular, dos
+      // botões da vista e da caneta que ficam embaixo dele)
+      const F = faixaDoLetreiro(x, x + banner.offsetWidth);
+      const maxTop = baseDoLetreiro(F, h) - h - 4;
+      banner.style.left = x + 'px';
       banner.style.top = Math.max(F.t + 4, Math.min(e.clientY - offset.y, maxTop)) + 'px';
     });
     function endDrag(e) {
@@ -3909,6 +3958,7 @@
     drawerCollapseBtn.textContent = collapsed ? '▴' : '▾';
     drawerCollapseBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     drawerCollapseBtn.setAttribute('aria-label', collapsed ? 'Abrir a gaveta' : 'Recolher a gaveta');
+    manterLetreiroNaTela(false); // a gaveta (e a barra da aula, no celular) mudou de lugar agora (28/12 b)
   }
   let drawerView = 'controls';
   drawerControlsBtn.addEventListener('click', () => { drawerView = 'controls'; setDrawer(drawerView, false); });
@@ -4803,6 +4853,7 @@
       },
       pedirRender: requestRender,
     });
+    observarParaLetreiro(); // a barra do modo aula (#aulaBarra) só existe depois do iniciar
   }
   // Para os testes em node (revisao/testes-algebra).
   window.__algebra = { state, PERGUNTAS_AULA };

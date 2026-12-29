@@ -395,6 +395,19 @@
   table.tg-tab th { color: var(--yellow); font-weight: 800; }
   table.tg-tab tfoot td { font-weight: 800; border-bottom: none; }
   #tgStatTipo, #tgStatTotal, #tgStatEscala { text-align: right; max-width: 64%; font-size: 12px; }
+
+  /* ---------- Dados e Chance · Ler gráficos e tabelas (Fase 6b) ---------- */
+  .lg-tipos .ctrl-btn { flex: 1 1 30%; padding: 9px 8px; }
+  .lg-ferr .ctrl-btn { flex: 1 1 45%; padding: 9px 8px; }
+  .lg-sub { margin-top: 10px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; }
+  .lg-sub label { font-size: 12px; font-weight: 700; }
+  .lg-par { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .lg-par > label { flex: 1; }
+  .lg-par > .campo { flex: 1.4; padding: 7px 8px; }
+  .lg-par > .ctrl-btn { flex: 0 0 auto; padding: 8px 12px; }
+  #lgStatTipo, #lgStatTotal, #lgStatEscala { text-align: right; max-width: 64%; font-size: 12px; }
+  #lgResultado .linha b { color: var(--yellow); }
+  #lgResultado .certo { color: #b9f3d6; }
 </style>
 <link rel="stylesheet" href="css/aula.css?v=2026-12-fase5a">
 </head><body>
@@ -433,6 +446,7 @@
   <div class="tabbar">
     <button class="tab-btn active" data-tab="mmm" aria-pressed="true">Média, moda e mediana</button>
     <button class="tab-btn" data-tab="tg" aria-pressed="false">Tabela ↔ Gráfico</button>
+    <button class="tab-btn" data-tab="lg" aria-pressed="false">Ler gráficos e tabelas</button>
   </div>
   <div class="hint" id="hintText"><span class="dot"></span> Edite os valores no painel e toque em Nivelar, Ordenar ou Moda</div>
 </div>
@@ -654,6 +668,197 @@
 
     <div class="group praticar" data-praticar="tg"></div>
   </div>
+
+  <div class="tabpanel hidden" data-tab="lg">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Dados</div>
+      <div class="row">
+        <label class="row-label" for="lgExemplo">Exemplo pronto</label>
+        <select id="lgExemplo" class="campo">
+          <option value="">— escolha um exemplo —</option>
+          <option value="chuva">Chuva por mês num sítio de Coreaú (colunas)</option>
+          <option value="turmas">Meninos e meninas por turma (tabela de dupla entrada)</option>
+          <option value="transporte">Como os alunos chegam, por turno (3 colunas)</option>
+          <option value="cajuina">Cajuína vendida por duas barracas (duas linhas)</option>
+          <option value="mudas">Mudas de caju plantadas (sobe sempre igual)</option>
+          <option value="lucro">Receita e despesa da cantina (colunas agrupadas)</option>
+          <option value="esporte">Esporte preferido da turma (setores)</option>
+          <option value="feijao">Sacas de feijão por família (pictograma)</option>
+          <option value="cantina">Preços na cantina (tabela deitada)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="row-label" for="lgTitulo">Título</label>
+        <input type="text" id="lgTitulo" class="campo" autocomplete="off" maxlength="60" placeholder="ex.: Chuva por mês">
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">2</span> Tabela (toque para mudar)</div>
+      <div class="mmm-linha tg-cab">
+        <input type="text" id="lgCabC" class="campo" autocomplete="off" maxlength="20" aria-label="Nome da coluna das categorias" placeholder="Categoria">
+        <input type="text" id="lgCabS1" class="campo" autocomplete="off" maxlength="20" aria-label="Nome da 1ª coluna de valores" placeholder="Valor">
+        <input type="text" id="lgCabS2" class="campo hidden" autocomplete="off" maxlength="20" aria-label="Nome da 2ª coluna de valores" placeholder="2ª coluna">
+        <input type="text" id="lgCabS3" class="campo hidden" autocomplete="off" maxlength="20" aria-label="Nome da 3ª coluna de valores" placeholder="3ª coluna">
+        <span class="tg-cab-vazio" aria-hidden="true"></span>
+      </div>
+      <div id="lgTabela"></div>
+      <div class="aviso" id="lgTabelaAviso" aria-live="polite"></div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="lgLinhaBtn" style="flex:1;">+ linha</button>
+        <button class="ctrl-btn" id="lgSortearBtn" style="flex:1;">🎲 Sortear</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="lgColMaisBtn" style="flex:1;">+ coluna de valores</button>
+        <button class="ctrl-btn" id="lgColMenosBtn" style="flex:1;">− coluna de valores</button>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <label class="row-label" for="lgListaInput">Digitar a tabela toda (nome: valor; …)</label>
+        <textarea id="lgListaInput" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: Jan: 90; Fev: 160  ou  Manhã: 18 / 9 / 33"></textarea>
+      </div>
+      <button class="ctrl-btn" id="lgListaBtn" style="width:100%; margin-top:8px;">Usar esta tabela</button>
+      <div class="aviso" id="lgListaAviso" aria-live="polite"></div>
+      <div class="mmm-dica">Até 3 colunas de valores: é a tabela de dupla entrada (ex.: turmas × meninos e meninas). Valores com vírgula (2,5), negativos (−3), “R$” e “%” valem.</div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">3</span> Mostrar como</div>
+      <div class="mmm-acoes lg-tipos" role="group" aria-label="Mostrar como">
+        <button class="ctrl-btn lg-tipo-btn" data-tipo="tabela" aria-pressed="false">▦ Tabela</button>
+        <button class="ctrl-btn lg-tipo-btn active" data-tipo="colunas" aria-pressed="true">▮ Colunas</button>
+        <button class="ctrl-btn lg-tipo-btn" data-tipo="barras" aria-pressed="false">▬ Barras</button>
+        <button class="ctrl-btn lg-tipo-btn" data-tipo="linhas" aria-pressed="false">📈 Linhas</button>
+        <button class="ctrl-btn lg-tipo-btn" data-tipo="setores" aria-pressed="false">◔ Setores</button>
+        <button class="ctrl-btn lg-tipo-btn" data-tipo="pictograma" aria-pressed="false">🙂 Pictograma</button>
+      </div>
+      <div class="aviso" id="lgTipoAviso" aria-live="polite"></div>
+      <div class="mmm-acoes" style="margin-top:8px;">
+        <button class="ctrl-btn" id="lgValoresBtn" aria-pressed="true">🔢 Números no gráfico</button>
+        <button class="ctrl-btn" id="lgTabelaTelaBtn" aria-pressed="true">▦ Tabela ao lado</button>
+      </div>
+      <button class="ctrl-btn" id="lgVirarBtn" style="width:100%; margin-top:8px;" aria-pressed="false">⤾ Deitar a tabela (categorias nas colunas)</button>
+      <div class="lg-par hidden" id="lgSerieGrupo">
+        <label for="lgSerie">Coluna em foco:</label>
+        <select id="lgSerie" class="campo"></select>
+      </div>
+      <div id="lgEscalaGrupo">
+        <div class="lg-par">
+          <label for="lgPassoInput">Passo do eixo:</label>
+          <input type="text" id="lgPassoInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="automático">
+          <button class="ctrl-btn" id="lgPassoAutoBtn" aria-label="Passo automático">Auto</button>
+        </div>
+        <div class="aviso" id="lgPassoAviso" aria-live="polite"></div>
+        <button class="ctrl-btn" id="lgMeioBtn" style="width:100%; margin-top:8px;" aria-pressed="false">┄ Linha sem número no meio</button>
+        <div class="aviso" id="lgEscalaAviso" aria-live="polite"></div>
+      </div>
+      <div id="lgPictoGrupo" class="hidden">
+        <div class="lg-par">
+          <label for="lgIcone">Ícone:</label>
+          <select id="lgIcone" class="campo">
+            <option value="🙂">🙂 pessoa</option>
+            <option value="🥭">🥭 fruta</option>
+            <option value="🥛">🥛 leite</option>
+            <option value="💧">💧 gota</option>
+            <option value="⚽">⚽ bola</option>
+            <option value="📚">📚 livro</option>
+            <option value="☀️">☀️ sol</option>
+            <option value="●">● bolinha</option>
+          </select>
+        </div>
+        <div class="lg-par">
+          <label for="lgValeInput">Cada ícone vale:</label>
+          <input type="text" id="lgValeInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="automático">
+        </div>
+        <div class="aviso" id="lgValeAviso" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">4</span> Ferramentas de leitura</div>
+      <div class="mmm-acoes lg-ferr" role="group" aria-label="Ferramentas de leitura">
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="guia" aria-pressed="false">📏 Linha-guia</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="dois" aria-pressed="false">A·B Dois valores</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="total" aria-pressed="false">Σ Total</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="pct" aria-pressed="false">% Do total</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="maior" aria-pressed="false">↕ Maior e menor</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="variacao" aria-pressed="false">↗ Subiu ou caiu</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="series" aria-pressed="false">⇅ Diferença entre os grupos</button>
+      </div>
+      <div class="mmm-dica" id="lgFerrDica"></div>
+      <div class="aviso" id="lgFerrAviso" aria-live="polite"></div>
+      <div class="lg-sub hidden" id="lgGuiaGrupo">
+        <div class="lg-par">
+          <label for="lgGuiaInput">Linha em:</label>
+          <input type="text" id="lgGuiaInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="ex.: 100">
+          <button class="ctrl-btn" id="lgGuiaMenosBtn" aria-label="Descer a linha-guia">▼</button>
+          <button class="ctrl-btn" id="lgGuiaMaisBtn" aria-label="Subir a linha-guia">▲</button>
+        </div>
+        <div class="lg-par">
+          <label for="lgGuiaAte">Levar até:</label>
+          <select id="lgGuiaAte" class="campo"></select>
+        </div>
+        <div class="aviso" id="lgGuiaAviso" aria-live="polite"></div>
+      </div>
+      <div class="lg-sub hidden" id="lgDoisGrupo">
+        <div class="lg-par">
+          <label for="lgA">A:</label>
+          <select id="lgA" class="campo"></select>
+          <input type="text" id="lgKA" class="campo" inputmode="decimal" autocomplete="off" aria-label="Multiplicar A por" placeholder="× 1" style="flex:0.6;">
+        </div>
+        <div class="lg-par">
+          <label for="lgB">B:</label>
+          <select id="lgB" class="campo"></select>
+          <input type="text" id="lgKB" class="campo" inputmode="decimal" autocomplete="off" aria-label="Multiplicar B por" placeholder="× 1" style="flex:0.6;">
+        </div>
+        <button class="ctrl-btn" id="lgTrocarBtn" style="width:100%; margin-top:8px;">⇄ Trocar A e B</button>
+        <div class="aviso" id="lgDoisAviso" aria-live="polite"></div>
+        <div class="mmm-dica">A caixa “× 1” multiplica o valor (ex.: 2 sucos de R$ 3,00: × 2).</div>
+      </div>
+      <div class="lg-sub hidden" id="lgPctGrupo">
+        <div class="lg-par">
+          <label for="lgPctCel">Parte:</label>
+          <select id="lgPctCel" class="campo"></select>
+        </div>
+        <div class="lg-par">
+          <label for="lgPctBase">Do total:</label>
+          <select id="lgPctBase" class="campo"></select>
+        </div>
+        <div class="lg-par">
+          <label for="lgPctTotal">De um total de:</label>
+          <input type="text" id="lgPctTotal" class="campo" inputmode="decimal" autocomplete="off" placeholder="opcional (ex.: 200)">
+        </div>
+        <div class="aviso" id="lgPctAviso" aria-live="polite"></div>
+      </div>
+      <div class="lg-sub hidden" id="lgSeriesGrupo">
+        <div class="lg-par">
+          <label for="lgSerX">Grupos:</label>
+          <select id="lgSerX" class="campo" aria-label="1º grupo"></select>
+          <select id="lgSerY" class="campo" aria-label="2º grupo"></select>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">5</span> Pergunta de leitura</div>
+      <button class="ctrl-btn btn-verde" id="lgPerguntaBtn" style="width:100%;">🎲 Pergunta com estes dados</button>
+      <div class="aviso" id="lgPerguntaAviso" aria-live="polite"></div>
+      <div id="lgPerguntaJogo" class="hidden" style="margin-top:10px;">
+        <div class="tg-escolhas" role="group" aria-label="Escolha da turma">
+          <button class="ctrl-btn lg-escolha" data-i="0" aria-pressed="false" aria-label="A turma escolhe A">A</button>
+          <button class="ctrl-btn lg-escolha" data-i="1" aria-pressed="false" aria-label="A turma escolhe B">B</button>
+          <button class="ctrl-btn lg-escolha" data-i="2" aria-pressed="false" aria-label="A turma escolhe C">C</button>
+          <button class="ctrl-btn lg-escolha" data-i="3" aria-pressed="false" aria-label="A turma escolhe D">D</button>
+        </div>
+        <div class="mmm-acoes" style="margin-top:8px;">
+          <button class="ctrl-btn btn-verde" id="lgRevelarBtn">✔ Revelar</button>
+          <button class="ctrl-btn" id="lgOutraBtn">🎲 Outra pergunta</button>
+        </div>
+        <button class="ctrl-btn" id="lgFecharBtn" style="width:100%; margin-top:8px;">✕ Fechar a pergunta</button>
+      </div>
+    </div>
+
+    <div class="group praticar" data-praticar="lg"></div>
+  </div>
 </div>
 
 <div id="stats">
@@ -675,6 +880,14 @@
     <div class="formula-box" id="tgComoLer"></div>
     <div class="discrepante hidden" id="tgDesafioBox" aria-live="polite"></div>
   </div>
+  <div class="statspanel hidden" data-tab="lg">
+    <h2><span class="ico">◆</span> Ler gráficos e tabelas</h2>
+    <div class="stat-line"><span class="lab">Mostrando</span><span class="num" id="lgStatTipo">—</span></div>
+    <div class="stat-line"><span class="lab">Total</span><span class="num yellow" id="lgStatTotal">—</span></div>
+    <div class="stat-line" id="lgLinhaEscala"><span class="lab">Escala</span><span class="num green" id="lgStatEscala">—</span></div>
+    <div class="formula-box" id="lgResultado"></div>
+    <div class="discrepante hidden" id="lgPerguntaBox" aria-live="polite"></div>
+  </div>
 </div>
 
 <div id="shapeNameBanner"></div>
@@ -683,5 +896,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase5a"></script>
 <script src="js/comum.js?v=2026-12-fase5a"></script>
 <script src="js/aula.js?v=2026-12-fase5a"></script>
-<script src="js/dados.js?v=2026-12-fase6a"></script>
+<script src="js/dados.js?v=2026-12-fase6b"></script>
 </body></html>

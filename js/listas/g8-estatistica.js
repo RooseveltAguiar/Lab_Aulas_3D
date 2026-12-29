@@ -1578,7 +1578,7 @@
   anos: [6, 7, 8, 9],
   eixo: 'Probabilidade e estatística',
   descritores: ['9P3'],
-  lab: null,
+  lab: { pagina: 'dados.html', aba: 'Ler gráficos e tabelas' },
   objetivo: 'Resolver problemas com dados apresentados em tabelas (simples e de dupla entrada) e gráficos: ler valores, comparar, calcular diferenças, totais e porcentagens e identificar tendências.',
   questoes: [
     {

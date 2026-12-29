@@ -422,6 +422,33 @@
     body.modo-aula #vistaBar, body.modo-aula.controles-recolhidos #vistaBar { top: auto; bottom: calc(var(--gaveta) + var(--aula-barra-h) + 12px); }
     body.modo-aula #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + var(--aula-barra-h) + 70px); }
   }
+  /* ---------- Números naturais (Fase 7a) ---------- */
+  .nat-barra-linha { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
+  .nat-barra-linha label { flex: 1.25; font-size:12px; font-weight:700; line-height:1.3; }
+  .nat-barra-linha input.campo { flex: 1; padding:7px 8px; font-size:15px; min-width:0; }
+  .nat-barra-linha input.campo:disabled { opacity: 0.75; border-style: dashed; color: var(--yellow); }
+  .nat-barra-linha .nat-pede { flex: 0 0 auto; width: 40px; padding: 7px 0; font-size: 15px; }
+  .nat-barra-linha .nat-pede.active { color:#fff; }
+  .nat-passos { margin: 0; padding-left: 20px; line-height: 1.55; }
+  .nat-passos li { margin-bottom: 6px; }
+  .nat-passos li.atual { color: var(--cream); font-weight: 800; }
+  .nat-passos .porque { display:block; font-size: 11.5px; color: var(--ink-soft); font-weight: 600; }
+  .nat-erro-comum { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px dashed #ff7a70; color: #ffb4ad; font-size: 12.5px; line-height: 1.5; }
+  .nat-leituras { margin: 6px 0 0; padding-left: 18px; line-height: 1.55; }
+
+  /* ---------- Barra de abas no celular (Fase 7a): as 6 abas cabem numa linha em 360 px, cada uma com um
+     nome curto (o nome inteiro continua sendo o nome do botão para o leitor de tela, os endereços e a matriz) ---------- */
+  .tab-curto { display: none; }
+  @media (max-width: 900px) {
+    .topbar { padding-left: 8px; padding-right: 8px; }
+    .tabbar { gap: 4px; }
+    .tab-btn, html body.modo-aula .topbar .tab-btn { font-size: 0; padding: 7px 5px; line-height: 1.15; text-align: center; }
+    .tab-curto { display: block; font-size: 11.5px; }
+  }
+  /* No modo aula do notebook, as 6 abas cabem numa linha (a letra da aula é 1,5 ×; aqui, 1,28 ×). */
+  @media (min-width: 901px) and (max-width: 1500px) {
+    html body.modo-aula .topbar .tab-btn { font-size: 16px; padding: 10px 12px; }
+  }
 </style>
 <link rel="stylesheet" href="css/aula.css?v=2026-12-fase4c">
 </head><body>
@@ -458,11 +485,12 @@
     </div>
   </div>
   <div class="tabbar">
-    <button class="tab-btn active" data-tab="reta">Reta Numérica</button>
-    <button class="tab-btn" data-tab="mmcmdc">MMC e MDC</button>
-    <button class="tab-btn" data-tab="fracoes">Frações Equivalentes</button>
-    <button class="tab-btn" data-tab="dinheiro">Descontos e Juros</button>
-    <button class="tab-btn" data-tab="balanca">Balança de Operações</button>
+    <button class="tab-btn active" data-tab="reta">Reta Numérica<span class="tab-curto" aria-hidden="true">Reta</span></button>
+    <button class="tab-btn" data-tab="mmcmdc">MMC e MDC<span class="tab-curto" aria-hidden="true">MMC</span></button>
+    <button class="tab-btn" data-tab="fracoes">Frações Equivalentes<span class="tab-curto" aria-hidden="true">Frações</span></button>
+    <button class="tab-btn" data-tab="dinheiro">Descontos e Juros<span class="tab-curto" aria-hidden="true">Juros</span></button>
+    <button class="tab-btn" data-tab="balanca">Balança de Operações<span class="tab-curto" aria-hidden="true">Balança</span></button>
+    <button class="tab-btn" data-tab="naturais">Números naturais<span class="tab-curto" aria-hidden="true">Naturais</span></button>
   </div>
   <div class="hint" id="hintText"><span class="dot"></span> Zoom: botões + e −, pinça ou roda do mouse · arraste o vazio para deslizar a régua · arraste a bolinha (ou use as setas ← →)</div>
 </div>
@@ -748,6 +776,119 @@
     <div class="group praticar" data-praticar="balanca"></div>
   </div>
 
+  <div class="tabpanel hidden" data-tab="naturais">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Ferramenta</div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px;">
+        <button class="ctrl-btn nat-mode-btn active" data-mode="caixas" aria-pressed="true" style="flex:1 1 45%;">📦 Caixas</button>
+        <button class="ctrl-btn nat-mode-btn" data-mode="barras" aria-pressed="false" style="flex:1 1 45%;">▬ Barras</button>
+        <button class="ctrl-btn nat-mode-btn" data-mode="expressao" aria-pressed="false" style="flex:1 1 45%;">( ) Expressão</button>
+        <button class="ctrl-btn nat-mode-btn" data-mode="potencia" aria-pressed="false" style="flex:1 1 45%;">■ Potência e raiz</button>
+      </div>
+    </div>
+
+    <div class="group" id="natCaixasParams">
+      <div class="group-title"><span class="num">2</span> Caixas da cooperativa</div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn nat-caixas-btn active" data-sub="arranjo" aria-pressed="true" style="flex:1;">Empilhar (×)</button>
+        <button class="ctrl-btn nat-caixas-btn" data-sub="repartir" aria-pressed="false" style="flex:1;">Repartir (÷)</button>
+      </div>
+      <div id="natArranjoBox" style="margin-top:12px;">
+        <div style="display:flex; gap:8px;">
+          <div class="row" style="flex:1;"><label class="row-label" for="natFilas">Filas</label><input type="text" id="natFilas" class="campo" inputmode="numeric" autocomplete="off" value="3" style="padding:8px 10px;"></div>
+          <div class="row" style="flex:1;"><label class="row-label" for="natColunas">Colunas</label><input type="text" id="natColunas" class="campo" inputmode="numeric" autocomplete="off" value="4" style="padding:8px 10px;"></div>
+          <div class="row" style="flex:1;"><label class="row-label" for="natCamadas">Camadas</label><input type="text" id="natCamadas" class="campo" inputmode="numeric" autocomplete="off" value="2" style="padding:8px 10px;"></div>
+        </div>
+        <div class="aviso" id="natArranjoAviso" aria-live="polite"></div>
+      </div>
+      <div id="natRepartirBox" class="hidden" style="margin-top:12px;">
+        <div class="row">
+          <label class="row-label" for="natItens">Quantos itens (pode ser uma conta, ex.: 7 × 15)</label>
+          <input type="text" id="natItens" class="campo" inputmode="text" autocomplete="off" value="53" style="padding:8px 10px;">
+        </div>
+        <div style="display:flex; gap:8px; margin-top:4px;">
+          <button class="ctrl-btn nat-como-btn active" data-como="caixas" aria-pressed="true" style="flex:1;">Em caixas de…</button>
+          <button class="ctrl-btn nat-como-btn" data-como="grupos" aria-pressed="false" style="flex:1;">Entre … grupos</button>
+        </div>
+        <div class="row" style="margin-top:10px;">
+          <label class="row-label" for="natPorCaixa" id="natPorCaixaRotulo">Cabem em cada caixa</label>
+          <input type="text" id="natPorCaixa" class="campo" inputmode="numeric" autocomplete="off" value="6" style="padding:8px 10px;">
+        </div>
+        <div class="aviso" id="natRepartirAviso" aria-live="polite"></div>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <button class="ctrl-btn" id="natEmbalarBtn" style="flex:1; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">📦 Repartir</button>
+          <button class="ctrl-btn" id="natDesembalarBtn" style="flex:1;">🔁 Recomeçar</button>
+        </div>
+        <button class="ctrl-btn" id="natDivisoresBtn" style="width:100%; margin-top:8px;">↗ Divisores do número de itens (aba MMC e MDC)</button>
+      </div>
+    </div>
+
+    <div class="group hidden" id="natBarrasParams">
+      <div class="group-title"><span class="num">2</span> Modelo de barras</div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">
+        <button class="ctrl-btn nat-barras-btn active" data-tipo="partes" aria-pressed="true" style="flex:1 1 30%;">Parte e todo</button>
+        <button class="ctrl-btn nat-barras-btn" data-tipo="comparar" aria-pressed="false" style="flex:1 1 30%;">A mais / a menos</button>
+        <button class="ctrl-btn nat-barras-btn" data-tipo="vezes" aria-pressed="false" style="flex:1 1 30%;">Vezes</button>
+      </div>
+      <div id="natBarrasPartesN" style="display:flex; gap:6px; align-items:center; margin-top:10px;">
+        <span style="font-size:12px; font-weight:700; flex:1;">Quantas partes:</span>
+        <button class="ctrl-btn nat-npartes-btn" data-n="2" aria-pressed="false">2</button>
+        <button class="ctrl-btn nat-npartes-btn active" data-n="3" aria-pressed="true">3</button>
+        <button class="ctrl-btn nat-npartes-btn" data-n="4" aria-pressed="false">4</button>
+        <button class="ctrl-btn nat-npartes-btn" data-n="5" aria-pressed="false">5</button>
+      </div>
+      <div style="font-size:11.5px; color:var(--ink-soft); margin:10px 0 6px; line-height:1.45;">Toque em <b>?</b> para escolher o que o problema pede. Cada caixa aceita um número ou uma conta (ex.: 3 × 7).</div>
+      <div id="natBarrasInputs"></div>
+      <div class="aviso" id="natBarrasAviso" aria-live="polite"></div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button class="ctrl-btn" id="natBarrasRevelarBtn" style="flex:1; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">💡 Mostrar a conta</button>
+        <button class="ctrl-btn" id="natBarrasEsconderBtn" style="flex:1;">🔁 Esconder</button>
+      </div>
+    </div>
+
+    <div class="group hidden" id="natExprParams">
+      <div class="group-title"><span class="num">2</span> Expressão numérica</div>
+      <label class="row-label" for="natExprInput" style="display:block;">Digite a expressão (× ou x, ÷ ou :, ^ para potência, √, ( ) [ ] { })</label>
+      <input type="text" id="natExprInput" class="campo" inputmode="text" autocomplete="off" spellcheck="false" value="4 + 2 × (9 − 3)" style="padding:8px 10px;">
+      <div class="aviso" id="natExprAviso" aria-live="polite"></div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;" id="natExprTeclas">
+        <button class="ctrl-btn nat-tecla-btn" data-tecla="×" aria-label="Escrever o sinal de vezes" style="flex:1;">×</button>
+        <button class="ctrl-btn nat-tecla-btn" data-tecla="÷" aria-label="Escrever o sinal de dividido" style="flex:1;">÷</button>
+        <button class="ctrl-btn nat-tecla-btn" data-tecla="−" aria-label="Escrever o sinal de menos" style="flex:1;">−</button>
+        <button class="ctrl-btn nat-tecla-btn" data-tecla="²" aria-label="Escrever ao quadrado" style="flex:1;">x²</button>
+        <button class="ctrl-btn nat-tecla-btn" data-tecla="√" aria-label="Escrever raiz quadrada" style="flex:1;">√</button>
+      </div>
+      <button class="ctrl-btn" id="natExprProximoBtn" style="width:100%; margin-top:10px; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">▶ Próxima etapa</button>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="natExprTudoBtn" style="flex:1;">⏭ Resolver tudo</button>
+        <button class="ctrl-btn" id="natExprRecomecarBtn" style="flex:1;">🔁 Recomeçar</button>
+      </div>
+      <button class="ctrl-btn" id="natExprErroBtn" aria-pressed="false" style="width:100%; margin-top:8px;">⚠ Erro comum: da esquerda para a direita</button>
+      <div style="font-size:11.5px; color:var(--ink-soft); margin-top:12px;">Exemplos:</div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;" id="natExprExemplos"></div>
+    </div>
+
+    <div class="group hidden" id="natPotParams">
+      <div class="group-title"><span class="num">2</span> Potência e raiz com blocos</div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn nat-pot-btn active" data-sub="quadrado" aria-pressed="true" style="flex:1;">n² (quadrado)</button>
+        <button class="ctrl-btn nat-pot-btn" data-sub="cubo" aria-pressed="false" style="flex:1;">n³ (cubo)</button>
+        <button class="ctrl-btn nat-pot-btn" data-sub="raiz" aria-pressed="false" style="flex:1;">√ (raiz)</button>
+      </div>
+      <div class="row" style="margin-top:12px;" id="natBaseRow">
+        <label class="row-label" for="natBase">Lado n</label>
+        <input type="text" id="natBase" class="campo" inputmode="numeric" autocomplete="off" value="6" style="padding:8px 10px;">
+      </div>
+      <div class="row hidden" style="margin-top:12px;" id="natRadRow">
+        <label class="row-label" for="natRadicando">Quantos blocos (o número dentro da raiz)</label>
+        <input type="text" id="natRadicando" class="campo" inputmode="numeric" autocomplete="off" value="50" style="padding:8px 10px;">
+      </div>
+      <div class="aviso" id="natPotAviso" aria-live="polite"></div>
+    </div>
+
+    <div class="group praticar" data-praticar="naturais"></div>
+  </div>
+
 </div>
 
 <div id="stats">
@@ -809,6 +950,13 @@
       Tudo que você faz de um lado da balança precisa ser feito do outro lado também — assim ela nunca desequilibra. É exatamente essa regra que resolve a equação: soma, subtração, multiplicação ou divisão, sempre nos dois lados ao mesmo tempo.
     </div>
   </div>
+  <div class="statspanel hidden" data-tab="naturais">
+    <h2><span class="ico">◆</span> <span id="natStatTitulo">Números naturais</span></h2>
+    <div id="natStatLinhas"></div>
+    <div id="natInfo" style="margin:10px 0; font-weight:700; font-size:14px; color:var(--yellow);" aria-live="polite"></div>
+    <div class="formula-box" id="natFormulaBox"></div>
+  </div>
+
 </div>
 
 <div id="shapeNameBanner"></div>
@@ -817,5 +965,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/numeros.js?v=2026-12-fase4c"></script>
+<script src="js/numeros.js?v=2026-12-fase7a"></script>
 </body></html>

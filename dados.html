@@ -341,7 +341,20 @@
     body.modo-aula #stats { top: calc(var(--header-h) + var(--aula-cartao-h) + 60px); max-height: max(120px, calc(100% - var(--header-h) - var(--aula-cartao-h) - 60px - var(--gaveta) - var(--aula-barra-h) - 80px)); }
     body.modo-aula #vistaBar, body.modo-aula.controles-recolhidos #vistaBar { top: auto; bottom: calc(var(--gaveta) + var(--aula-barra-h) + 12px); }
     body.modo-aula #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + var(--aula-barra-h) + 70px); }
+    /* Fase 7a: celular baixo no modo aula: com os Resultados abertos, eles ficam na faixa da pergunta e a
+       pergunta some (com o aviso fixo no alto do cartão); fechar os Resultados, tocar no aviso ou mudar de
+       passo traz a pergunta de volta. Em celular alto os Resultados abrem dentro da cena e a pergunta fica. */
+    body.modo-aula.resultados-no-lugar-da-pergunta #aulaCartao { visibility: hidden; }
+    body.modo-aula.resultados-no-lugar-da-pergunta #stats { padding: 0 12px 10px; }
+    body.modo-aula.resultados-no-lugar-da-pergunta .aviso-troca-aula {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      position: sticky; top: 0; z-index: 1; margin: 0 -12px 10px; padding: 8px 12px;
+      background: rgba(10,28,58,0.98); border-bottom: 2px solid #ffc72c; border-radius: 16px 16px 0 0;
+      font-size: 13px; font-weight: 800; line-height: 1.3; color: var(--cream);
+    }
+    .aviso-troca-aula .ctrl-btn { min-height: 44px; padding: 8px 12px; font-size: 13px; }
   }
+  .aviso-troca-aula { display: none; }
 
   /* ---------- Dados e Chance · Média, moda e mediana (Fase 5a) ---------- */
   .modo-dados { display:flex; flex-wrap:wrap; gap:8px; }
@@ -1080,6 +1093,7 @@
 </div>
 
 <div id="stats">
+  <div class="aviso-troca-aula" id="avisoTrocaAula" role="status"><span>🎓 Pergunta escondida</span><button type="button" class="ctrl-btn" id="verPerguntaBtn" aria-label="Fechar os resultados e ver a pergunta da turma">↩ Ver a pergunta</button></div>
   <div class="statspanel" data-tab="mmm">
     <h2><span class="ico">◆</span> Média, moda e mediana</h2>
     <div class="stat-line"><span class="lab">Quantidade de valores</span><span class="num" id="mmmStatN">—</span></div>
@@ -1124,5 +1138,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase5a"></script>
 <script src="js/comum.js?v=2026-12-fase5a"></script>
 <script src="js/aula.js?v=2026-12-fase5a"></script>
-<script src="js/dados.js?v=2026-12-fase6c"></script>
+<script src="js/dados.js?v=2026-12-fase7a"></script>
 </body></html>

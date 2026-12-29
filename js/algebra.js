@@ -2763,9 +2763,18 @@
     const c = defaultFramingCenter(), r = defaultFramingRadius();
     const padrao = c.clone().addScaledVector(DEFAULT_DIR, fitDistance(r));
     if (cabeSemOcupar(grupos, padrao, f, ocupados)) { frameOn(c, r, false); return true; } // a vista de sempre
-    const areas = areasLivres(f, ocupados);
-    let melhor = null;
-    areas.forEach(a => { const k = camaraQueCabe(pts, a, padrao); if (k && (!melhor || k.dist < melhor.dist - 1e-9)) melhor = k; });
+    // 29/12 (b): quando nenhuma borda empurrada deixa 30% da cena, areasLivres() devolve a área sem
+    // empurrar, por trás do letreiro (ou dos botões). Em 412×915, no modo aula com a gaveta aberta (cena
+    // de ~170 px), era essa a escolhida e o topo do relógio ficava atrás do letreiro. Agora as áreas
+    // que passam por trás de algo ocupado só contam se nenhuma das outras dá uma câmera.
+    const todas = areasLivres(f, ocupados);
+    const cruza = a => ocupados.some(o => o && o.r > a.l && o.l < a.w - a.r && o.b > a.t && o.t < a.h - a.b);
+    const melhorEm = areas => {
+      let m = null;
+      areas.forEach(a => { const k = camaraQueCabe(pts, a, padrao); if (k && (!m || k.dist < m.dist - 1e-9)) m = k; });
+      return m;
+    };
+    const melhor = melhorEm(todas.filter(a => !cruza(a))) || melhorEm(todas);
     if (!melhor) { frameOn(c, r, false); return true; }
     const vfov = THREE.MathUtils.degToRad(FOV3D), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
     frameOn(melhor.target, melhor.dist * Math.sin(Math.min(vfov, hfov) / 2), false);
@@ -3022,6 +3031,7 @@
   // pé da cena: com x0–x1 (a faixa horizontal do letreiro), `bBotoes` é o limite acima deles.
   function retVisivel(el) {
     if (!el || !el.getBoundingClientRect || el.hidden) return null;
+    if (el.classList && el.classList.contains('caneta-recolhida')) return null; // 29/12 (b): no "✏️" da gaveta
     const r = el.getBoundingClientRect();
     return r && r.width > 0 && r.height > 0 ? r : null;
   }
@@ -3048,6 +3058,7 @@
   function baseDoLetreiro(F, h) { return F.bBotoes - F.t - 8 >= h ? F.bBotoes : F.b; }
   function manterLetreiroNaTela(voltarAoLugar) {
     const el = document.getElementById('shapeNameBanner');
+    conferirApertoCaneta(); // 29/12 (b): sem lugar abaixo do cartão do modo aula, ela se recolhe no "✏️"
     if (letreiroArrastado(el)) posicionarArrastado(el, voltarAoLugar);
     conferirApertoLetreiro(); // 29/12: sem lugar livre dos botões, ele se recolhe no "ⓘ"
   }
@@ -3101,6 +3112,51 @@
     setDrawer(drawerView, true); // a cena cresce e o letreiro volta inteiro
     const bt = document.getElementById('drawerCollapseBtn');
     if (bt && bt.focus) bt.focus(); // o "ⓘ" sumiu: o foco vai para o ▴ (abrir a gaveta), ao lado
+  });
+  // ---- Caneta recolhida no "✏️" da barra da gaveta (29/12 b) ----
+  // No celular e no modo aula a caneta (#annotateToolbar) fica no pé da cena, acima da barra da aula.
+  // Com a gaveta aberta a cena tem 50–80 px de altura (375×667, 360×740) e a caneta (76 px; ~210 px
+  // ligada, com borracha e cores) subia por cima do cartão "Pergunte à turma" (teste de 29/12: 36 px
+  // em 375×667, 7 px em 360×740). Agora, quando ela chegaria a menos de 4 px do cartão, ela se
+  // recolhe (invisível, com o mesmo tamanho, para saber quando volta a caber) e aparece o botão "✏️"
+  // (#canetaMini) na barra da gaveta, que liga e desliga a caneta como o ✏️ da barra dela. Ligada sem
+  // lugar para a barra aberta, a gaveta recolhe (a cena cresce para desenhar e a caneta volta inteira,
+  // ligada). Fechar a gaveta, desligar o modo aula ou girar a tela também a trazem de volta sozinha.
+  // Arrastada pelo professor, ela fica onde ele pôs. Fora do celular nada muda.
+  function canetaMiniEl() { return document.getElementById('canetaMini'); }
+  function canetaRecolhida() { const b = document.getElementById('annotateToolbar'); return !!(b && b.classList.contains('caneta-recolhida')); }
+  // y da tela acima do qual a caneta não pode chegar: 4 px abaixo do cartão do modo aula (o cartão
+  // nunca passa de 4 px acima do topo da cena, css/aula.css); null sem modo aula ou sem cartão.
+  function limiteDoCartao() {
+    if (!document.body.classList.contains('modo-aula')) return null;
+    const cartao = document.getElementById('aulaCartao');
+    if (!cartao || cartao.hidden || !cartao.getBoundingClientRect) return null;
+    const rc = cartao.getBoundingClientRect(), c = container.getBoundingClientRect();
+    let y = c && c.height > 0 ? c.top : null;
+    // a medida do cartão só conta se faz sentido (escondido: tamanho 0)
+    if (rc && rc.width > 0 && rc.height > 0 && rc.height < window.innerHeight * 0.5) y = Math.max(y === null ? -Infinity : y, rc.bottom + 4);
+    return y;
+  }
+  function conferirApertoCaneta() {
+    const bar = document.getElementById('annotateToolbar'), mini = canetaMiniEl();
+    if (!bar || !mini) return;
+    let recolher = false;
+    if (window.innerWidth <= 900 && !(bar.style && bar.style.top)) {
+      const y = limiteDoCartao(), r = bar.getBoundingClientRect();
+      recolher = y !== null && !!r && r.height > 0 && r.top < y - 0.5;
+    }
+    bar.classList.toggle('caneta-recolhida', recolher);
+    mini.classList.toggle('hidden', !recolher);
+    const ligada = bar.classList.contains('open');
+    mini.classList.toggle('active', ligada);
+    mini.setAttribute('aria-pressed', ligada ? 'true' : 'false');
+  }
+  if (canetaMiniEl()) canetaMiniEl().addEventListener('click', () => {
+    const borracha = document.getElementById('annotateEraserBtn');
+    const bt = document.getElementById(borracha && borracha.classList.contains('active') ? 'annotateEraserBtn' : 'annotatePenBtn');
+    if (bt) bt.click(); // liga/desliga, como o ✏️ (ou a 🧹 ligada) da barra da caneta
+    const pen = document.getElementById('annotatePenBtn');
+    if (!canetaRecolhida() && pen && pen.focus) pen.focus(); // o "✏️" sumiu: o foco vai para a caneta
   });
   // Escuta (28/12 b): além da cena mudar de tamanho, o letreiro arrastado volta para dentro quando a
   // gaveta abre/fecha, o modo aula liga/desliga, a barra da aula, a da gaveta, os botões da vista ou a
@@ -4532,6 +4588,8 @@
     annotateToolbar.classList.toggle('open', !!annotateMode);
     annotateCanvas.classList.toggle('drawing-active', !!annotateMode);
     annotateCanvas.style.cursor = annotateMode === 'pen' ? 'crosshair' : (annotateMode === 'eraser' ? 'cell' : 'default');
+    conferirApertoCaneta(); // 29/12 (b): aberta, a barra cresce
+    if (annotateMode && canetaRecolhida() && !document.body.classList.contains('drawer-collapsed')) setDrawer(drawerView, true);
   }
   document.getElementById('annotatePenBtn').addEventListener('click', () => setAnnotateMode('pen'));
   document.getElementById('annotateEraserBtn').addEventListener('click', () => setAnnotateMode('eraser'));
@@ -4577,6 +4635,7 @@
     if (hh === lastHeaderH) return;
     lastHeaderH = hh;
     document.documentElement.style.setProperty('--header-h', hh + 'px');
+    conferirApertoCaneta(); // 29/12 (b): o cartão e a cena do modo aula descem/sobem junto com o cabeçalho
     // o letreiro desce junto com o cabeçalho: a piscina reenquadra fora dele (27/12)
     if (ehInversa() && !toque3D && !camAnim) enquadrarInversa3D();
   }

@@ -70,6 +70,9 @@
   // encostava na tabela desenhada). Os 8 e 12 px vêm do CSS (#statsToggle, #vistaBar,
   // #annotateToolbar no @media do celular e no modo aula); a altura de cada botão é medida.
   const FOLGA_BOTOES = 6; // px entre a figura e os botões
+  // Fase 7a: entre o cartão dos Resultados e a figura, 10 px (com 6, no teste de 29/12 em 375×667 o topo da
+  // legenda amarela do gráfico ficou a 1–2 px da borda de baixo do cartão).
+  const FOLGA_CARTAO = 10;
   function faixasOcupadas(H) {
     if (!telaEstreita.matches) return { y0: 0, y1: H };
     const alto = (id, padrao) => { const el = document.getElementById(id); return el ? (el.offsetHeight || padrao) : 0; };
@@ -83,7 +86,7 @@
     // altura máxima que deixa uma faixa para a figura; a figura é enquadrada embaixo dele (antes o cartão
     // cobria a cena e encostava na pílula).
     const cartao = cartaoResultadosCel(H, cima, baixo);
-    if (cartao) return { y0: cartao.base + FOLGA_BOTOES, y1: H - baixo };
+    if (cartao) return { y0: cartao.base + FOLGA_CARTAO, y1: H - baixo };
     if (H - cima - baixo >= MIN_LIVRE) return { y0: cima, y1: H - baixo };
     // Pílula muito alta (título longo no modo aula de um celular pequeno): ela pode cobrir um canto;
     // os botões, não.
@@ -95,29 +98,59 @@
   // Cartão dos Resultados no celular: posição e altura máxima (estilo na própria caixa: vale também no modo
   // aula), e onde ele termina na cena. Sem cartão aberto (ou em tela larga), devolve null.
   const FIG_MIN_CEL = 100, CARTAO_MIN = 90;
+  // Fase 7a: no modo aula do celular, o cartão da pergunta não fica mais por baixo dos Resultados (teste de
+  // 29/12: o cartão dos Resultados cobria a pergunta inteira). Se a cena tem altura para o cartão (≥ 90 px)
+  // e para a figura (≥ 100 px), os Resultados abrem DENTRO da cena, abaixo do botão e da pílula, e a figura
+  // vai para baixo deles: a pergunta continua à vista. Se não tem (celular baixo, como 360×740 e 375×667),
+  // a pergunta e os Resultados se ALTERNAM: os Resultados ocupam a faixa da pergunta, a pergunta some com um
+  // aviso fixo no alto do cartão ("🎓 Pergunta escondida" + botão "↩ Ver a pergunta"), e ela volta ao fechar
+  // os Resultados, ao tocar no aviso ou quando o modo aula muda de passo, de pergunta ou de aba.
+  const CLASSE_TROCA = 'resultados-no-lugar-da-pergunta';
+  const trocaAula = { chave: null };
+  function chaveAula() {
+    const e = window.Lab && Lab.aula && typeof Lab.aula.estado === 'function' ? Lab.aula.estado() : null;
+    return e ? [e.ativo, e.aba, e.indice, e.passo].join('|') : '';
+  }
+  function marcarTroca(liga) {
+    const b = document.body.classList;
+    if (liga && !b.contains(CLASSE_TROCA)) { b.add(CLASSE_TROCA); trocaAula.chave = chaveAula(); }
+    else if (!liga && b.contains(CLASSE_TROCA)) { b.remove(CLASSE_TROCA); trocaAula.chave = null; }
+  }
+  // O modo aula mudou de passo, de pergunta ou de aba com os Resultados no lugar da pergunta: fecha os
+  // Resultados para a pergunta nova (ou a resposta) aparecer.
+  function vigiarTrocaAula() {
+    if (!document.body.classList.contains(CLASSE_TROCA) || trocaAula.chave === null) return;
+    if (chaveAula() !== trocaAula.chave) setStatsCollapsed(true);
+  }
+  function soltarCartaoCel(st) {
+    const s = st.style;
+    if (s.top) { s.top = ''; s.maxHeight = ''; s.bottom = ''; }
+    marcarTroca(false);
+  }
   function cartaoResultadosCel(H, cima, baixo) {
     const st = document.getElementById('stats');
     if (!st) return null;
     const s = st.style;
-    if (!telaEstreita.matches || st.classList.contains('panel-collapsed')) {
-      if (s.top) { s.top = ''; s.maxHeight = ''; s.bottom = ''; }
-      return null;
-    }
+    if (!telaEstreita.matches || st.classList.contains('panel-collapsed')) { soltarCartaoCel(st); return null; }
     const r = container.getBoundingClientRect(), topoCena = r.top || 0;
-    // Modo aula: o cartão dos Resultados fica na faixa do cartão da pergunta (por cima dele, como os outros
-    // painéis no modo aula: css/aula.css), sem entrar na cena — a figura e a pílula ficam livres.
     const hdr = document.querySelector('.topbar').getBoundingClientRect().height || 0, faixaAula = topoCena - hdr;
-    if (document.body.classList.contains('modo-aula') && faixaAula >= 80) {
+    const aula = document.body.classList.contains('modo-aula');
+    const topo = cima + 2, livre = H - baixo - topo; // cima já tem 6 px de folga: o cartão começa 8 px abaixo
+    const cabe = livre >= CARTAO_MIN + FOLGA_BOTOES + 60;                 // cartão e uma faixa para a figura
+    const cabeBem = livre >= CARTAO_MIN + FOLGA_CARTAO + FIG_MIN_CEL;      // cartão ≥ 90 e figura ≥ 100
+    if (aula && !cabeBem && faixaAula >= 80) {
+      // a pergunta e os Resultados se alternam (os Resultados na faixa da pergunta, a pergunta escondida)
       const t = Math.round(hdr + 4) + 'px', m = Math.floor(faixaAula - 8) + 'px';
       if (s.top !== t) s.top = t;
       if (s.maxHeight !== m) s.maxHeight = m;
       if (s.bottom !== 'auto') s.bottom = 'auto';
+      marcarTroca(true);
       return null;
     }
-    const topo = cima + 2, livre = H - baixo - topo; // cima já tem 6 px de folga: o cartão começa 8 px abaixo
-    if (livre < CARTAO_MIN + FOLGA_BOTOES + 60) return null; // cena baixa demais: fica como antes
+    marcarTroca(false);
+    if (!cabe) return null; // cena baixa demais: fica como antes
     const fig = Math.max(FIG_MIN_CEL, Math.min(220, livre * 0.45));
-    const max = Math.max(CARTAO_MIN, Math.floor(livre - fig - FOLGA_BOTOES));
+    const max = Math.max(CARTAO_MIN, Math.floor(livre - fig - FOLGA_CARTAO));
     const topoTela = Math.round(topoCena + topo);
     if (s.top !== topoTela + 'px') s.top = topoTela + 'px';
     if (s.maxHeight !== max + 'px') s.maxHeight = max + 'px';
@@ -125,16 +158,43 @@
     const alto = Math.min(max, st.offsetHeight || max);
     return { topo, base: topo + alto, max };
   }
+  // Fase 7a (teste de 29/12 em 1366×768): em tela larga, a figura fica também abaixo do cabeçalho (título,
+  // abas, "Modo aula" e a faixa de instrução) e da pílula do topo, e fora da coluna da esquerda da área livre
+  // ("Ver em 3D"/"Vista padrão" em cima e a caneta embaixo, 12 px depois do painel de controles). Antes a
+  // área livre ia do topo ao pé da janela: na aba Probabilidade o dado ficava atrás da pílula e do cabeçalho
+  // e a caneta cobria o eixo do gráfico. Com medidas que não servem (faixa livre menor que 40% da cena), fica
+  // como antes.
+  const FOLGA_DESK = 8;
+  function colunaEsquerda() {
+    const vb = document.getElementById('vistaBar'), cn = document.getElementById('annotateToolbar');
+    const wVista = vb && !vb.classList.contains('hidden') ? (vb.offsetWidth || 132) : 0;
+    return Math.max(wVista, cn ? (cn.offsetWidth || 64) : 0);
+  }
+  function faixaVerticalDesk(H) {
+    const topoCena = container.getBoundingClientRect().top || 0;
+    const hdr = document.querySelector('.topbar').getBoundingClientRect().height || 0;
+    const banner = document.getElementById('shapeNameBanner');
+    const comBanner = banner && banner.textContent && !banner.classList.contains('hidden-banner');
+    const aula = document.body.classList.contains('modo-aula');
+    let cima = Math.max(0, hdr - topoCena); // no modo aula a cena já começa abaixo do cartão da pergunta
+    if (comBanner) cima = Math.max(cima, (aula ? 8 : hdr + 6 - topoCena) + (banner.offsetHeight || 40));
+    const y0 = Math.ceil(cima + FOLGA_DESK), y1 = H - FOLGA_DESK;
+    return y1 - y0 >= H * 0.4 ? { y0, y1 } : { y0: 0, y1: H };
+  }
   function regiaoLivre() {
     const W = container.clientWidth || window.innerWidth;
     const H = container.clientHeight || window.innerHeight;
     if (telaEstreita.matches) return Object.assign({ W, H, x0: 0, x1: W }, faixasOcupadas(H));
+    const st = document.getElementById('stats');
+    if (st) soltarCartaoCel(st);
     const ctrlAberto = !document.getElementById('controls').classList.contains('panel-collapsed');
-    const statsAberto = !document.getElementById('stats').classList.contains('panel-collapsed');
-    let x0 = ctrlAberto ? 362 : 26;
+    const statsAberto = !st.classList.contains('panel-collapsed');
+    const xp = ctrlAberto ? 362 : 26;
+    let x0 = xp + 12 + colunaEsquerda() + FOLGA_DESK;
     let x1 = W - (statsAberto ? 348 : 26);
+    if (x1 - x0 < W * 0.3) x0 = xp;            // tela estreita demais para deixar a coluna de fora
     if (x1 - x0 < W * 0.3) { x0 = 0; x1 = W; }
-    return { W, H, x0, x1, y0: 0, y1: H };
+    return Object.assign({ W, H, x0, x1 }, faixaVerticalDesk(H));
   }
   // Quanto a câmera se afasta para a figura caber na área livre (largura x1 − x0, altura y1 − y0).
   function fatorDistancia(r) {
@@ -520,9 +580,9 @@
     conferirFaixas();
   }
   // Celular: se a altura da pílula ou dos botões mudou, a faixa livre muda e a figura é reenquadrada.
+  // Fase 7a: em tela larga também (a pílula do topo muda de altura com o título; a figura fica abaixo dela).
   function conferirFaixas() {
-    if (!telaEstreita.matches) return;
-    const H = container.clientHeight || window.innerHeight, f = faixasOcupadas(H);
+    const H = container.clientHeight || window.innerHeight, f = telaEstreita.matches ? faixasOcupadas(H) : faixaVerticalDesk(H);
     if (Math.abs(f.y0 - ultimaRegiao.y0) >= 1 || Math.abs(f.y1 - ultimaRegiao.y1) >= 1) aplicarProjecao();
   }
   (function makeBannerDraggable() {
@@ -6168,12 +6228,16 @@
           paineisAntesDaAula = null;
         } else { medirTopo(); aplicarProjecao(); }
       },
-      pedirRender,
+      // Fase 7a: a cada desenho do cartão (passo, pergunta ou aba nova), a pergunta volta se estava escondida
+      // pelos Resultados (celular baixo).
+      pedirRender() { pedirRender(); vigiarTrocaAula(); },
     });
   }
+  // "↩ Ver a pergunta" no aviso do alto dos Resultados (modo aula do celular): fecha os Resultados.
+  document.getElementById('verPerguntaBtn').addEventListener('click', () => setStatsCollapsed(true));
 
   // Para os testes em node (revisao/testes-dados).
-  window.__dados = { state, PERGUNTAS_AULA, dados, refs: () => mmmRefs, EXEMPLOS,
+  window.__dados = { state, PERGUNTAS_AULA, dados, refs: () => mmmRefs, EXEMPLOS, regiaoLivre: () => Object.assign({}, ultimaRegiao),
     TETO_VALORES, TETO_BARRAS, TETO_CAIXAS, TETO_LINHAS, TETO_UNIDADES, CW, CH, PROF,
     nivelar, ordenar, mostrarModa, mostrarTudo, esconderMedidas, carregarLista, carregarTabela, carregarExemplo, escalaDeNumero,
     tg: { state: state.tg, grafTg, refs: () => refsTg, EXEMPLOS_TG, carregarTabelaTg, carregarExemploTg, escolherTipo, definirPasso, definirVale, alternarTg,

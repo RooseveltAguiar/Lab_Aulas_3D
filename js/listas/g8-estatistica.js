@@ -8,7 +8,7 @@
   anos: [6, 7],
   eixo: 'Números',
   descritores: ['9N13'],
-  lab: null,
+  lab: { pagina: 'numeros.html', aba: 'Números naturais' },
   objetivo: 'Resolver problemas com números naturais envolvendo as quatro operações, potências e raízes quadradas exatas, expressões numéricas (ordem das operações), problemas de várias etapas, divisão com resto interpretado no contexto, múltiplos e divisores.',
   questoes: [
     {

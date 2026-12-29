@@ -61,20 +61,52 @@
 
   // Em tela larga a cena ocupa a janela toda e os painéis flutuam por cima; a figura é
   // enquadrada na faixa livre entre eles. Em tela estreita a cena já fica só na área livre.
+  // Fase 7a (só na aba Números naturais, no celular): botões ficam POR CIMA da cena — em cima, "Resultados"
+  // e a pílula (8 px abaixo do topo da cena); embaixo, "Ver em 3D"/"Vista padrão" e a caneta (12 px acima da
+  // base). A figura é enquadrada entre essas duas faixas (como no Dados e Chance, Fase 6c). Nas outras
+  // abas a faixa é a cena inteira (y0 = 0, y1 = H): o enquadramento delas não muda.
+  const FOLGA_BOTOES = 6, MIN_LIVRE = 80;
+  function faixasNaturais(H) {
+    const alto = (id, padrao) => { const el = document.getElementById(id); return el ? (el.offsetHeight || padrao) : 0; };
+    const banner = document.getElementById('shapeNameBanner');
+    const comBanner = banner && banner.textContent && !banner.classList.contains('hidden-banner');
+    const soBotao = 8 + alto('statsToggle', 44) + FOLGA_BOTOES;
+    const cima = Math.max(soBotao, comBanner ? 8 + (banner.offsetHeight || 30) + FOLGA_BOTOES : 0);
+    const baixo = 12 + Math.max(alto('vistaBar', 44), alto('annotateToolbar', 58)) + FOLGA_BOTOES;
+    if (H - cima - baixo >= MIN_LIVRE) return { y0: cima, y1: H - baixo };
+    if (H - soBotao - baixo >= MIN_LIVRE) return { y0: soBotao, y1: H - baixo };
+    return { y0: 0, y1: H }; // cena mais baixa que os próprios botões: enquadra na cena toda
+  }
   function regiaoLivre() {
     const W = container.clientWidth || window.innerWidth;
     const H = container.clientHeight || window.innerHeight;
-    if (telaEstreita.matches) return { W, H, x0: 0, x1: W };
+    if (telaEstreita.matches) return Object.assign({ W, H, x0: 0, x1: W }, state.tab === 'naturais' ? faixasNaturais(H) : { y0: 0, y1: H });
     const ctrlAberto = !document.getElementById('controls').classList.contains('panel-collapsed');
     const statsAberto = !document.getElementById('stats').classList.contains('panel-collapsed');
     let x0 = ctrlAberto ? 362 : 26;
     let x1 = W - (statsAberto ? 348 : 26);
     if (x1 - x0 < W * 0.3) { x0 = 0; x1 = W; }
-    return { W, H, x0, x1 };
+    // Fase 7a (só na aba Números naturais): "Ver em 3D"/"Vista padrão" (em cima) e a caneta (embaixo) ficam
+    // na coluna da esquerda da faixa livre; a figura é enquadrada à direita deles, para não ficar por baixo.
+    // Fora do modo aula, o cabeçalho fica por cima do alto da cena: a figura começa abaixo dele.
+    let y0 = 0;
+    if (state.tab === 'naturais') {
+      const vb = document.getElementById('vistaBar');
+      x0 += 12 + Math.max(132, vb && !vb.classList.contains('hidden') ? (vb.offsetWidth || 0) : 0) + FOLGA_BOTOES;
+      if (!document.body.classList.contains('modo-aula')) y0 = Math.min(H * 0.3, Math.ceil(document.querySelector('.topbar').getBoundingClientRect().height || 0));
+    }
+    return { W, H, x0, x1, y0, y1: H };
   }
   function fatorDistancia(r) {
-    const asp = (r.x1 - r.x0) / Math.max(1, r.H);
-    return Math.max(1, REF_ASPECTO / asp);
+    const hl = Math.max(1, r.y1 - r.y0);
+    const asp = (r.x1 - r.x0) / hl;
+    return Math.max(1, REF_ASPECTO / asp) * (r.H / hl);
+  }
+  // Centro da área livre na tela: a câmera aponta para ele (deslocamento da vista).
+  function deslocarVista(cam, r) {
+    const dx = r.W / 2 - (r.x0 + r.x1) / 2, dy = r.H / 2 - (r.y0 + r.y1) / 2;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) cam.setViewOffset(r.W, r.H, dx, dy, r.W, r.H);
+    else cam.clearViewOffset();
   }
 
   // Coloca a câmera olhando para o alvo; o afastamento dado vale para a proporção de referência e
@@ -90,14 +122,17 @@
 
   // ---------------- Vista 2D / 3D ----------------
   const pose = { alvo: new THREE.Vector3(0, 0, 0), off: new THREE.Vector3(0, 6.5, 10.5) };
-  const vista = { modo: 'fixa', plano: 'frente', meiaAltura: 5, caixaCima: null, anim: null };
+  const vista = { modo: 'fixa', plano: 'frente', meiaAltura: 5, caixaCima: null, caixaFrente: null, anim: null };
   const ORBITA_MAX = THREE.MathUtils.degToRad(85); // na vista 3D, nunca por baixo da figura
   const EPS_CIMA = 0.002; // vista de cima em perspectiva: um fio fora da vertical (lookAt estável)
-  const ultimaRegiao = { W: 1, H: 1, x0: 0, x1: 1 };
+  const ultimaRegiao = { W: 1, H: 1, x0: 0, x1: 1, y0: 0, y1: 1 };
   const VISTA_PADRAO = { reta: 'fixa', mmcmdc: '2d', fracoes: '2d', dinheiro: '2d', balanca: '3d' };
-  function vistaPadraoDaAba() { return VISTA_PADRAO[state.tab] || '3d'; }
-  // O piso (MDC) está no chão: a vista 2D dele é de cima. O resto está num plano vertical: de frente.
-  function planoDaAba() { return state.tab === 'mmcmdc' && state.mmcmdc.mode === 'mdc' ? 'cima' : 'frente'; }
+  // Números naturais (Fase 7a): a vista padrão depende da ferramenta (caixas e cubo em 3D; barras,
+  // expressão, quadrado e raiz em 2D de frente).
+  function vistaPadraoDaAba() { return state.tab === 'naturais' ? vistaNaturais() : (VISTA_PADRAO[state.tab] || '3d'); }
+  // O piso (MDC) está no chão: a vista 2D dele é de cima; a pilha de caixas (Números naturais) também.
+  // O resto está num plano vertical: de frente.
+  function planoDaAba() { return state.tab === 'naturais' ? planoNaturais() : state.tab === 'mmcmdc' && state.mmcmdc.mode === 'mdc' ? 'cima' : 'frente'; }
   function tanMeioFov() { return Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); }
   function movimentoReduzido() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -108,12 +143,20 @@
     const tan = tanMeioFov();
     if (vista.plano === 'cima') {
       const c = vista.caixaCima;
-      const asp = Math.max(0.2, (ultimaRegiao.x1 - ultimaRegiao.x0) / Math.max(1, ultimaRegiao.H));
+      const hl = Math.max(1, ultimaRegiao.y1 - ultimaRegiao.y0); // altura da faixa livre (a cena inteira, fora da aba Números naturais no celular)
+      const asp = Math.max(0.2, (ultimaRegiao.x1 - ultimaRegiao.x0) / hl);
       const alvo = c ? new THREE.Vector3(c.cx, pose.alvo.y, c.cz) : pose.alvo.clone();
-      const meia = c ? Math.max(c.meiaZ, c.meiaX / asp) * 1.12 : pose.off.length() * tan;
+      const meia = c ? Math.max(c.meiaZ, c.meiaX / asp) * 1.12 * (ultimaRegiao.H / hl) : pose.off.length() * tan;
       return { alvo, dir: new THREE.Vector3(0, 1, 0), meiaAltura: meia, dist: meia / tan };
     }
     const dist = pose.off.length();
+    // Fase 7a (só na aba Números naturais): a vista 2D de frente enquadra a caixa da figura na área livre,
+    // sem depender da distância da vista 3D (que tem folga para a perspectiva).
+    const f = state.tab === 'naturais' ? vista.caixaFrente : null;
+    if (f) {
+      const hl = Math.max(1, ultimaRegiao.y1 - ultimaRegiao.y0), asp = Math.max(0.2, (ultimaRegiao.x1 - ultimaRegiao.x0) / hl);
+      return { alvo: new THREE.Vector3(f.cx, f.cy, 0), dir: new THREE.Vector3(0, 0, 1), meiaAltura: Math.max(f.meiaY, f.meiaX / asp) * (ultimaRegiao.H / hl), dist };
+    }
     return { alvo: pose.alvo.clone(), dir: new THREE.Vector3(0, 0, 1), meiaAltura: dist * tan, dist };
   }
 
@@ -122,9 +165,7 @@
     const asp = r.W / Math.max(1, r.H);
     cameraOrto.top = vista.meiaAltura; cameraOrto.bottom = -vista.meiaAltura;
     cameraOrto.right = vista.meiaAltura * asp; cameraOrto.left = -cameraOrto.right;
-    const cx = (r.x0 + r.x1) / 2;
-    if (Math.abs(cx - r.W / 2) > 1) cameraOrto.setViewOffset(r.W, r.H, r.W / 2 - cx, 0, r.W, r.H);
-    else cameraOrto.clearViewOffset();
+    deslocarVista(cameraOrto, r);
     cameraOrto.updateProjectionMatrix();
   }
 
@@ -290,12 +331,11 @@
   function aplicarProjecao() {
     posicionarPilula();
     const r = regiaoLivre();
-    ultimaRegiao.W = r.W; ultimaRegiao.H = r.H; ultimaRegiao.x0 = r.x0; ultimaRegiao.x1 = r.x1;
+    const mudouRegiao = ['W', 'H', 'x0', 'x1', 'y0', 'y1'].some(k => Math.abs(r[k] - ultimaRegiao[k]) > 0.5);
+    ultimaRegiao.W = r.W; ultimaRegiao.H = r.H; ultimaRegiao.x0 = r.x0; ultimaRegiao.x1 = r.x1; ultimaRegiao.y0 = r.y0; ultimaRegiao.y1 = r.y1;
     renderer.setSize(r.W, r.H);
     camera.aspect = r.W / r.H;
-    const cx = (r.x0 + r.x1) / 2;
-    if (Math.abs(cx - r.W / 2) > 1) camera.setViewOffset(r.W, r.H, r.W / 2 - cx, 0, r.W, r.H);
-    else camera.clearViewOffset();
+    deslocarVista(camera, r);
     camera.updateProjectionMatrix();
     const novoFator = fatorDistancia(r);
     if (Math.abs(novoFator - fatorCamera) > 1e-6) {
@@ -319,6 +359,8 @@
     }
     projecaoOrto();
     ajustarReta(r);
+    // Fase 7a: na aba Números naturais, a figura se reenquadra na área livre nova (painel, gaveta, modo aula).
+    if (mudouRegiao && state.tab === 'naturais' && state.naturais) { state.naturais.chaveQuadro = ''; rebuildNoQuadro(); }
     pedirRender();
   }
 
@@ -1148,6 +1190,433 @@
   function produtoBig(fat) { return fat.reduce((s, p) => s * BigInt(p), 1n); }
   // "2, 2 e 3"
   function listaE(v) { const t = v.map(fmtInt); return t.length <= 1 ? t.join('') : t.slice(0, -1).join(', ') + ' e ' + t[t.length - 1]; }
+  // ---------- Fase 7a: Números naturais (9N13) — caixas, barras, expressões, potências e raízes ----------
+  // Tetos (justificados no relatório da fase): as contas valem para qualquer número natural de até 15
+  // algarismos; acima do teto do desenho, a figura fica reduzida (com aviso), para não travar o celular.
+  const TETO_ARRANJO = 1000;      // arranjo: caixas desenhadas uma a uma (ex.: 10 × 10 × 10)
+  const TETO_LADO_ARRANJO = 40;   // arranjo: filas, colunas ou camadas desenhadas (acima, a caixa some de tão fina)
+  const TETO_ITENS = 600;         // repartir: itens (cajus) desenhados ao todo
+  const TETO_CAIXAS_REP = 24;     // repartir: caixas desenhadas uma a uma (acima: as primeiras, "…" e as últimas)
+  const TETO_POR_CAIXA = 100;     // repartir: itens desenhados dentro de uma caixa (acima, a caixa mostra o número)
+  const TETO_QUADRADO = 40;       // potência e raiz: lado do quadrado desenhado bloco a bloco (1.600 blocos)
+  const TETO_CUBO = 12;           // potência: aresta do cubo desenhado bloco a bloco (1.728 blocos)
+  const TETO_UNIDADES_BARRA = 20; // barras: pedaços iguais desenhados na barra "vezes" (acima, um bloco só)
+  const TETO_TOKENS = 80;         // expressão: símbolos (é uma expressão de quadro, não de computador)
+  const MAX_PARTES = 5;           // barras: partes de um todo
+
+  // Caixa de número natural: { v } ou { erro }. Aviso próprio para fração, decimal e negativo.
+  function ehFracaoDigitada(txt) { return /^\s*[-\u2212\u2013]?\s*\d+\s*\/\s*\d+\s*$/.test(String(txt == null ? '' : txt)); }
+  function validarNatural(txt, nome, exemplo, minimo, erroMinimo) {
+    if (ehFracaoDigitada(txt)) return { erro: `Frações não são números naturais: use um número inteiro (0, 1, 2, 3…), como ${exemplo}.` };
+    const r = lerInteiroBR(txt);
+    if (r.erro === 'vazio' || r.erro === 'nan') return { erro: `Digite ${nome} com algarismos (ex.: ${exemplo}).` };
+    if (r.erro === 'decimal') return { erro: r.v < 0 ? `Números naturais não são negativos nem têm vírgula: use 0, 1, 2, 3… (ex.: ${exemplo}).` : `Números naturais não têm vírgula: use um número inteiro, como ${exemplo}.` };
+    if (r.erro === 'grande') return { erro: ERRO_ALGARISMOS };
+    if (r.v < 0) return { erro: `Números naturais não são negativos: use 0, 1, 2, 3… (ex.: ${exemplo}).` };
+    if (minimo !== undefined && r.v < minimo) return { erro: erroMinimo };
+    return { v: r.v };
+  }
+  // Caixa que aceita um número natural ou uma conta (ex.: "6 × 34"): { v, conta } ou { erro }.
+  function ehConta(txt) { return /[+×x*·÷:^√()[\]{}²³⁴⁵⁶⁷⁸⁹⁰¹]|\d\s*[-\u2212\u2013/]\s*\d/i.test(String(txt == null ? '' : txt).trim().replace(/^[-\u2212\u2013]/, '')); }
+  function validarNaturalOuConta(txt, nome, exemplo, minimo, erroMinimo) {
+    if (ehFracaoDigitada(txt) || !ehConta(txt)) return validarNatural(txt, nome, exemplo, minimo, erroMinimo);
+    const e = lerExpressao(txt);
+    if (e.erro) return { erro: e.erro };
+    const r = passosExpressao(e.arvore);
+    if (r.erro) return { erro: r.erro };
+    if (minimo !== undefined && r.valor < minimo) return { erro: erroMinimo };
+    return { v: r.valor, conta: textoExpr(e.arvore) + ' = ' + fmtInt(r.valor), passos: r.passos };
+  }
+
+  // ---- Expressões numéricas: leitura, ordem das operações e passo a passo ----
+  const SOBRE_DIGITO = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9' };
+  const ABRE_FECHA = { '(': ')', '[': ']', '{': '}' };
+  const FECHA_ABRE = { ')': '(', ']': '[', '}': '{' };
+  const NOME_GRUPO = { '(': 'parênteses', '[': 'colchetes', '{': 'chaves' };
+  function sobrescrito(n) { return String(n).replace(/\d/g, d => SOBRESCRITO[d]); }
+  // Texto → símbolos: { tokens } ou { erro }. Aceita × x * · (vezes), ÷ / : (dividido), − - (menos), ^ ou
+  // ² ³ … (potência), √ ou "raiz", ( ) [ ] { } e ponto de milhar (1.205).
+  function tokensExpressao(txt) {
+    const s = String(txt == null ? '' : txt), out = [];
+    let i = 0;
+    while (i < s.length) {
+      const ch = s[i];
+      if (/\s/.test(ch)) { i++; continue; }
+      if (/\d/.test(ch)) {
+        let j = i;
+        while (j < s.length && /[\d.,]/.test(s[j])) j++;
+        let lit = s.slice(i, j);
+        if (/[.,]$/.test(lit) && !/\d[.,]\d/.test(lit.slice(-2))) { j--; lit = lit.slice(0, -1); } // "5." no fim: ponto final
+        let v;
+        if (/^\d+$/.test(lit)) v = lit;
+        else if (/^\d{1,3}(\.\d{3})+$/.test(lit)) v = lit.replace(/\./g, '');
+        else if (/,/.test(lit)) return { erro: `Os números desta aba são naturais, sem vírgula: troque «${lit}» por um número inteiro.` };
+        else return { erro: `«${lit}»: use o ponto só para separar os milhares (como em 1.205), e números sem vírgula.` };
+        if (v.replace(/^0+(?=\d)/, '').length > 15) return { erro: ERRO_ALGARISMOS };
+        out.push({ t: 'num', v: Number(v) });
+        i = j;
+        continue;
+      }
+      if (SOBRE_DIGITO[ch] !== undefined) {
+        let j = i, d = '';
+        while (j < s.length && SOBRE_DIGITO[s[j]] !== undefined) d += SOBRE_DIGITO[s[j++]];
+        out.push({ t: '^' }, { t: 'num', v: Number(d) });
+        i = j;
+        continue;
+      }
+      if (/^raiz/i.test(s.slice(i))) { out.push({ t: 'raiz' }); i += 4; if (/^\s*de\s/i.test(s.slice(i))) i += s.slice(i).match(/^\s*de/i)[0].length; continue; }
+      const op = { '+': '+', '-': '−', '\u2212': '−', '\u2013': '−', '\u2014': '−', '×': '×', 'x': '×', 'X': '×', '*': '×', '·': '×', '\u2219': '×', '÷': '÷', '/': '÷', ':': '÷', '^': '^', '√': 'raiz' }[ch];
+      if (op) { out.push({ t: op }); i++; continue; }
+      if (ABRE_FECHA[ch]) { out.push({ t: 'abre', k: ch }); i++; continue; }
+      if (FECHA_ABRE[ch]) { out.push({ t: 'fecha', k: ch }); i++; continue; }
+      return { erro: `Não entendi o símbolo «${ch}». Use algarismos, + − × ÷, ^ (potência), √ (raiz quadrada) e parênteses ( ), colchetes [ ] ou chaves { }.` };
+    }
+    return { tokens: out };
+  }
+  // Árvore da expressão, com a prioridade das operações: { arvore } ou { erro }.
+  // Nós: { t:'num', v } · { t:'op', op:'+'|'−'|'×'|'÷', a, b } · { t:'pot', a, e } · { t:'raiz', a } · { t:'grupo', k, a }
+  function lerExpressao(txt) {
+    const r = tokensExpressao(txt);
+    if (r.erro) return r;
+    const tk = r.tokens;
+    if (!tk.length) return { erro: 'Digite uma expressão (ex.: 4 + 2 × (9 − 3)).' };
+    if (tk.length > TETO_TOKENS) return { erro: `A expressão tem ${tk.length} símbolos: use até ${TETO_TOKENS} (uma expressão do tamanho das do quadro).` };
+    let p = 0;
+    const desc = t => !t ? 'o fim' : t.t === 'num' ? fmtInt(t.v) : t.t === 'raiz' ? '√' : (t.t === 'abre' || t.t === 'fecha') ? t.k : t.t;
+    const falha = msg => { throw { erroExpr: msg }; };
+    function expr() {
+      let a = termo();
+      while (tk[p] && (tk[p].t === '+' || tk[p].t === '−')) { const op = tk[p++].t; a = { t: 'op', op, a, b: termo() }; }
+      return a;
+    }
+    function termo() {
+      let a = fator();
+      while (tk[p] && (tk[p].t === '×' || tk[p].t === '÷')) { const op = tk[p++].t; a = { t: 'op', op, a, b: fator() }; }
+      return a;
+    }
+    function fator() {
+      if (tk[p] && tk[p].t === 'raiz') { p++; return { t: 'raiz', a: fator() }; }
+      return potencia();
+    }
+    function potencia() {
+      const base = primario();
+      if (!tk[p] || tk[p].t !== '^') return base;
+      p++;
+      const e = tk[p];
+      if (!e) falha('Falta o expoente depois do sinal de potência (ex.: 2^5).');
+      if (e.t !== 'num') falha('No expoente, use um número (ex.: 2^5 ou 2⁵).');
+      p++;
+      if (tk[p] && tk[p].t === '^') falha('Potência de potência: use parênteses, como (2^3)^2.');
+      return { t: 'pot', a: base, e: e.v };
+    }
+    function primario() {
+      const t = tk[p];
+      if (!t) falha('A expressão terminou no meio: falta um número depois do último sinal.');
+      if (t.t === 'num') { p++; return { t: 'num', v: t.v }; }
+      if (t.t === 'abre') {
+        p++;
+        if (tk[p] && tk[p].t === 'fecha') falha(`Há ${NOME_GRUPO[t.k]} sem nada dentro: ${t.k}${ABRE_FECHA[t.k]}.`);
+        const a = expr(), f = tk[p];
+        if (!f) falha(`Faltou fechar: ponha «${ABRE_FECHA[t.k]}» no fim do que abriu com «${t.k}».`);
+        if (f.t !== 'fecha') falha(`Falta o sinal da operação entre «${desc(tk[p - 1])}» e «${desc(f)}».`);
+        if (f.k !== ABRE_FECHA[t.k]) falha(`Abriu com «${t.k}» e fechou com «${f.k}»: feche com «${ABRE_FECHA[t.k]}».`);
+        p++;
+        return a.t === 'num' ? a : { t: 'grupo', k: t.k, a }; // (5) é só 5
+      }
+      if (t.t === '−' && (p === 0 || ['abre', '+', '−', '×', '÷', '^', 'raiz'].includes(tk[p - 1].t))) falha('Números naturais não são negativos: não ponha o sinal − na frente de um número.');
+      if (t.t === 'fecha') falha(`Há um «${t.k}» sem o «${FECHA_ABRE[t.k]}» que abre.`);
+      falha(p === 0 ? `A expressão não pode começar com «${desc(t)}»: comece com um número.` : `Falta um número entre «${desc(tk[p - 1])}» e «${desc(t)}».`);
+    }
+    try {
+      const arvore = expr();
+      if (p < tk.length) {
+        const t = tk[p];
+        if (t.t === 'fecha') falha(`Há um «${t.k}» a mais, sem o «${FECHA_ABRE[t.k]}» que abre.`);
+        falha(`Falta o sinal da operação entre «${desc(tk[p - 1])}» e «${desc(t)}».`);
+      }
+      return { arvore };
+    } catch (e) { if (e && e.erroExpr) return { erro: e.erroExpr }; throw e; }
+  }
+  // Pedaços do texto da expressão; o nó `marca` (a próxima conta) sai em destaque ({ txt, d: true }).
+  function pedacosExpr(no, marca) {
+    const out = [];
+    const put = (txt, d) => { const u = out[out.length - 1]; if (u && u.d === d) u.txt += txt; else out.push({ txt, d }); };
+    (function vis(n, d) {
+      d = d || n === marca;
+      if (n.t === 'num') put(fmtInt(n.v), d);
+      else if (n.t === 'grupo') { put(n.k, d); vis(n.a, d); put(ABRE_FECHA[n.k], d); }
+      else if (n.t === 'raiz') { put('√', d); vis(n.a, d); }
+      else if (n.t === 'pot') { vis(n.a, d); put(sobrescrito(n.e), d); }
+      else { vis(n.a, d); put(' ' + n.op + ' ', d); vis(n.b, d); }
+    })(no, false);
+    return out;
+  }
+  function textoExpr(no) { return pedacosExpr(no, null).map(p => p.txt).join(''); }
+  // O grupo (com conta dentro) mais interno; entre dois do mesmo nível, o da esquerda.
+  function grupoInterno(n, prof) {
+    let achado = null;
+    (function vis(x) {
+      if (achado || x.t === 'num') return;
+      if (x.t === 'grupo') { achado = grupoInterno(x.a, (prof || 0) + 1) || { g: x, prof: prof || 0 }; return; }
+      if (x.t === 'raiz' || x.t === 'pot') vis(x.a);
+      else { vis(x.a); vis(x.b); }
+    })(n);
+    return achado;
+  }
+  // A próxima conta, na ordem da escola: o grupo mais de dentro; nele, potências e raízes; depois × e ÷;
+  // por último + e −; empates, da esquerda para a direita.
+  function proximaConta(arvore) {
+    const gi = grupoInterno(arvore), g = gi ? gi.g : null, nivel = g ? g.a : arvore;
+    let pot = null, mult = null, soma = null, temSoma = false;
+    (function vis(x) { // em ordem: da esquerda para a direita
+      if (x.t === 'num') return;
+      if (x.t === 'raiz' || x.t === 'pot') { vis(x.a); if (!pot && x.a.t === 'num') pot = x; return; }
+      vis(x.a);
+      if (x.op === '+' || x.op === '−') temSoma = true;
+      if (x.a.t === 'num' && x.b.t === 'num') {
+        if ((x.op === '×' || x.op === '÷') && !mult) mult = x;
+        if ((x.op === '+' || x.op === '−') && !soma) soma = x;
+      }
+      vis(x.b);
+    })(nivel);
+    const no = pot || mult || soma;
+    return { no, grupo: g, aninhado: !!gi && gi.prof > 0, temSoma, tipo: pot ? (pot.t === 'raiz' ? 'raiz' : 'pot') : mult ? 'mult' : 'soma' };
+  }
+  function raizInteira(v) {
+    let s = Math.floor(Math.sqrt(v));
+    while (s * s > v) s--;
+    while ((s + 1) * (s + 1) <= v) s++;
+    return s;
+  }
+  // Faz uma conta cujos termos já são números: { v, conta } ou { erro } (o resultado tem de ser natural).
+  function fazerConta(no) {
+    const grande = t => ({ erro: `${t} passa de 15 algarismos: o computador já não guarda o resultado exato.` });
+    if (no.t === 'raiz') {
+      const v = no.a.v, s = raizInteira(v);
+      if (s * s === v) return { v: s, conta: `√${fmtInt(v)} = ${fmtInt(s)}`, nota: `${fmtInt(s)} × ${fmtInt(s)} = ${fmtInt(v)}` };
+      return { erro: `√${fmtInt(v)} não é exata: ${fmtInt(s)}² = ${fmtInt(s * s)} e ${fmtInt(s + 1)}² = ${fmtInt((s + 1) * (s + 1))}; nenhum número natural vezes ele mesmo dá ${fmtInt(v)}.` };
+    }
+    if (no.t === 'pot') {
+      const b = no.a.v, e = no.e, txt = fmtInt(b) + sobrescrito(e);
+      if (b === 0 && e === 0) return { erro: '0⁰ não tem valor definido: use outro expoente.' };
+      let r = 1;
+      if (b <= 1) r = e === 0 ? 1 : b;
+      else for (let k = 0; k < e; k++) { r *= b; if (r > LIMITE_INTEIRO) return grande(txt); }
+      const prod = e >= 2 && e <= 6 ? ' = ' + Array(e).fill(fmtInt(b)).join(' × ') : '';
+      return { v: r, conta: `${txt}${prod} = ${fmtInt(r)}` };
+    }
+    const a = no.a.v, b = no.b.v, txt = `${fmtInt(a)} ${no.op} ${fmtInt(b)}`;
+    let r;
+    if (no.op === '+') r = a + b;
+    else if (no.op === '×') r = a * b;
+    else if (no.op === '−') {
+      if (a < b) return { erro: `${txt} não dá um número natural: ${fmtInt(b)} é maior que ${fmtInt(a)}.` };
+      r = a - b;
+    } else {
+      if (b === 0) return { erro: `${txt}: não existe divisão por zero.` };
+      if (a % b !== 0) return { erro: `${txt} não é exata: dá ${fmtInt(Math.floor(a / b))} e sobra ${fmtInt(a % b)}. Aqui cada conta tem de dar um número natural.` };
+      r = a / b;
+    }
+    if (r > LIMITE_INTEIRO) return grande(txt);
+    return { v: r, conta: `${txt} = ${fmtInt(r)}` };
+  }
+  function trocarNo(x, alvo, novo) { // copia a árvore com `alvo` trocado; grupo que vira número perde os parênteses
+    if (x === alvo) return novo;
+    if (x.t === 'num') return x;
+    if (x.t === 'grupo') { const a = trocarNo(x.a, alvo, novo); return a.t === 'num' ? a : (a === x.a ? x : { t: 'grupo', k: x.k, a }); }
+    if (x.t === 'raiz' || x.t === 'pot') { const a = trocarNo(x.a, alvo, novo); return a === x.a ? x : Object.assign({}, x, { a }); }
+    const a = trocarNo(x.a, alvo, novo), b = trocarNo(x.b, alvo, novo);
+    return a === x.a && b === x.b ? x : { t: 'op', op: x.op, a, b };
+  }
+  const NOME_CONTA = { pot: 'a potência', raiz: 'a raiz quadrada', '×': 'a multiplicação', '÷': 'a divisão', '+': 'a adição', '−': 'a subtração' };
+  function porquePasso(pc) {
+    const nome = NOME_CONTA[pc.tipo === 'mult' || pc.tipo === 'soma' ? pc.no.op : pc.tipo];
+    const dentro = pc.grupo ? `Primeiro o que está dentro ${pc.grupo.k === '(' ? 'dos parênteses' : pc.grupo.k === '[' ? 'dos colchetes' : 'das chaves'}${pc.aninhado ? ' (os mais de dentro vêm antes)' : ''}. Dentro deles, ` : '';
+    const regra = {
+      pot: 'potências e raízes vêm antes de × e ÷',
+      raiz: 'raízes e potências vêm antes de × e ÷',
+      mult: pc.temSoma ? 'sem potência nem raiz, × e ÷ vêm antes de + e −; entre eles, da esquerda para a direita' : 'só há × e ÷: da esquerda para a direita',
+      soma: pc.grupo ? 'só há + e −: da esquerda para a direita' : 'só sobraram + e −: da esquerda para a direita',
+    }[pc.tipo];
+    const frase = dentro + regra;
+    return frase[0].toUpperCase() + frase.slice(1) + `. Faço ${nome}.`;
+  }
+  // Todas as etapas: [{ antes (pedaços, com a conta em destaque), conta, depois, tipo, porque }] e o valor;
+  // se uma conta não der número natural, a etapa traz o erro e a expressão para ali.
+  function passosExpressao(arvore) {
+    const passos = [];
+    let atual = arvore;
+    while (atual.t !== 'num' && passos.length < 200) {
+      const pc = proximaConta(atual), r = fazerConta(pc.no), antes = pedacosExpr(atual, pc.no);
+      if (r.erro) { passos.push({ antes, erro: r.erro, tipo: pc.tipo }); return { passos, erro: r.erro, valor: null }; }
+      atual = trocarNo(atual, pc.no, { t: 'num', v: r.v });
+      passos.push({ antes, conta: r.conta, nota: r.nota || '', depois: textoExpr(atual), tipo: pc.tipo, op: pc.no.op || pc.tipo, grupo: pc.grupo ? pc.grupo.k : null, porque: porquePasso(pc), v: r.v });
+    }
+    return { passos, erro: null, valor: atual.v };
+  }
+  // O erro comum: parênteses, potências e raízes certos, mas + − × ÷ feitos da esquerda para a direita,
+  // sem olhar a prioridade. Contas em frações exatas (pode dar decimal ou negativo): { ok, num, den, contas, mistura }.
+  function esquerdaParaDireita(arvore) {
+    const contas = [];
+    let mistura = false;
+    const fr = (n, d) => { if (d < 0) { n = -n; d = -d; } const g = gcd(n, d); return { n: n / g, d: d / g }; };
+    const txtFr = f => fracaoOuDecimal(f.n, f.d);
+    function val(x) {
+      if (x.t === 'num') return { n: x.v, d: 1 };
+      if (x.t === 'grupo') return val(x.a);
+      if (x.t === 'raiz') {
+        const a = val(x.a); if (!a || a.d !== 1 || a.n < 0) return null;
+        const s = raizInteira(a.n); if (s * s !== a.n) return null;
+        contas.push(`√${txtFr(a)} = ${fmtInt(s)}`); return { n: s, d: 1 };
+      }
+      if (x.t === 'pot') {
+        const a = val(x.a); if (!a) return null;
+        let n = 1, d = 1;
+        for (let k = 0; k < x.e; k++) { n *= a.n; d *= a.d; if (Math.abs(n) > LIMITE_INTEIRO || d > LIMITE_INTEIRO) return null; }
+        const r = fr(n, d); contas.push(`${txtFr(a)}${sobrescrito(x.e)} = ${txtFr(r)}`); return r;
+      }
+      const seq = [];
+      (function cadeia(y) { if (y.t === 'op') { cadeia(y.a); seq.push(y.op); cadeia(y.b); } else seq.push(y); })(x);
+      const ops = seq.filter((_, i) => i % 2 === 1);
+      if (ops.some(o => o === '+' || o === '−') && ops.some(o => o === '×' || o === '÷')) mistura = true;
+      let acc = val(seq[0]);
+      for (let i = 1; i < seq.length && acc; i += 2) {
+        const b = val(seq[i + 1]); if (!b) return null;
+        let r;
+        if (seq[i] === '+') r = fr(acc.n * b.d + b.n * acc.d, acc.d * b.d);
+        else if (seq[i] === '−') r = fr(acc.n * b.d - b.n * acc.d, acc.d * b.d);
+        else if (seq[i] === '×') r = fr(acc.n * b.n, acc.d * b.d);
+        else { if (b.n === 0) return null; r = fr(acc.n * b.d, acc.d * b.n); }
+        if (Math.abs(r.n) > LIMITE_INTEIRO || r.d > LIMITE_INTEIRO) return null;
+        contas.push(`${txtFr(acc)} ${seq[i]} ${txtFr(b)} = ${txtFr(r)}`);
+        acc = r;
+      }
+      return acc;
+    }
+    const v = val(arvore);
+    return v ? { ok: true, num: v.n, den: v.d, texto: txtFr(v), contas, mistura } : { ok: false, contas, mistura };
+  }
+  // Fração exata como decimal quando termina (até 6 casas): 55/2 → "27,5"; senão "7/3"; negativo com "−".
+  function fracaoOuDecimal(n, d) {
+    if (d === 1) return (n < 0 ? MENOS : '') + fmtInt(Math.abs(n));
+    let q = d, c2 = 0, c5 = 0;
+    while (q % 2 === 0) { q /= 2; c2++; }
+    while (q % 5 === 0) { q /= 5; c5++; }
+    const c = Math.max(c2, c5);
+    return q === 1 && c <= 6 ? Lab.fmt(n / d, c) : fracaoBR(n, d);
+  }
+
+  // ---- Caixas da cooperativa: arranjo (filas × colunas × camadas) e repartir com resto ----
+  function contaArranjo(f, c, k) {
+    const camada = f * c, total = camada * k;
+    return { camada, total, desenha: total <= TETO_ARRANJO && Math.max(f, c, k) <= TETO_LADO_ARRANJO,
+      texto: k === 1 ? `${fmtInt(f)} × ${fmtInt(c)} = ${fmtInt(total)}` : `${fmtInt(f)} × ${fmtInt(c)} × ${fmtInt(k)} = ${fmtInt(total)}` };
+  }
+  // N itens em caixas de c (como = 'caixas') ou repartidos igualmente entre c grupos (como = 'grupos').
+  function repartir(N, c, como) {
+    const q = Math.floor(N / c), r = N - q * c;
+    const out = { N, c, como, q, r, exata: r === 0, conferencia: `${fmtInt(q)} × ${fmtInt(c)} + ${fmtInt(r)} = ${fmtInt(N)}` };
+    out.divisao = `${fmtInt(N)} ÷ ${fmtInt(c)} = ${fmtInt(q)}` + (r ? `, resto ${fmtInt(r)}` : ' (exata)');
+    if (como === 'grupos') {
+      out.caixasDesenho = c; // um grupo por caixa, cada um com q itens; os r que sobram ficam do lado
+      out.leituras = [`${c === 1 ? 'O único grupo fica' : `Cada um dos ${fmtInt(c)} grupos fica`} com ${fmtInt(q)} ${q === 1 ? 'item' : 'itens'}.`,
+        r ? `${r === 1 ? 'Sobra 1 item' : `Sobram ${fmtInt(r)} itens`}: não dá para dar mais 1 a cada grupo (o resto é menor que ${fmtInt(c)}).` : 'Não sobra nada: a divisão é exata.'];
+    } else {
+      out.necessarias = q + (r ? 1 : 0);
+      out.faltam = r ? c - r : 0;
+      out.caixasDesenho = out.necessarias;
+      out.leituras = r ? [
+        `${r === 1 ? 'Sobra 1 item' : `Sobram ${fmtInt(r)} itens`} (${fmtInt(q)} ${q === 1 ? 'caixa cheia' : 'caixas cheias'}).`,
+        `Para levar todos, precisa de mais uma caixa: ${fmtInt(q)} + 1 = ${fmtInt(q + 1)} caixas (arredonda para cima).`,
+        `${out.faltam === 1 ? 'Falta 1 item' : `Faltam ${fmtInt(out.faltam)} itens`} para encher a última caixa: ${fmtInt(c)} − ${fmtInt(r)} = ${fmtInt(out.faltam)}.`,
+      ] : [`Não sobra nada: ${fmtInt(q)} ${q === 1 ? 'caixa cheia' : 'caixas cheias'}, sem caixa incompleta.`,
+        `${fmtInt(N)} é múltiplo de ${fmtInt(c)} (e ${fmtInt(c)} é divisor de ${fmtInt(N)}): ${fmtInt(N)} = ${fmtInt(q)} × ${fmtInt(c)}.`];
+      out.multiplos = q === 0 ? `Nenhum múltiplo de ${fmtInt(c)} (além do 0) chega até ${fmtInt(N)}.`
+        : `Múltiplos de ${fmtInt(c)} de 1 até ${fmtInt(N)}: ${q <= 6 ? Array.from({ length: q }, (_, i) => fmtInt((i + 1) * c)).join(', ') : `${fmtInt(c)}, ${fmtInt(2 * c)}, …, ${fmtInt(q * c)}`} — ${q === 1 ? 'é 1' : `são ${fmtInt(q)}`} (o quociente).`;
+    }
+    return out;
+  }
+
+  // ---- Modelo de barras ----
+  // tipo 'partes' (v.partes[], v.todo; pedido 'todo' ou o índice da parte), 'comparar' (v.menor, v.maior, v.dif;
+  // pedido 'menor' | 'maior' | 'dif' | 'total') e 'vezes' (v.unidade, v.vezes, v.extra, v.maior, v.total; pedido
+  // 'maior' | 'total' | 'unidade' (sabendo a maior) | 'unidadeT' (sabendo o total)). Devolve os valores todos,
+  // as contas (na ordem) e a resposta, ou { erro }.
+  function dadosDasBarras(tipo, pedido, n) {
+    if (tipo === 'partes') return pedido === 'todo' ? Array.from({ length: n }, (_, i) => 'p' + i) : ['todo'].concat(Array.from({ length: n }, (_, i) => 'p' + i).filter(k => k !== 'p' + pedido));
+    if (tipo === 'comparar') return { maior: ['menor', 'dif'], menor: ['maior', 'dif'], dif: ['menor', 'maior'], total: ['menor', 'dif'] }[pedido];
+    return { maior: ['unidade', 'vezes', 'extra'], total: ['unidade', 'vezes', 'extra'], unidade: ['maior', 'vezes', 'extra'], unidadeT: ['total', 'vezes', 'extra'] }[pedido];
+  }
+  function resolverBarras(tipo, v, pedido) {
+    const I = fmtInt, contas = [];
+    if (tipo === 'partes') {
+      const n = v.partes.length;
+      if (pedido === 'todo') {
+        const todo = v.partes.reduce((s, x) => s + x, 0);
+        contas.push(`${v.partes.map(I).join(' + ')} = ${I(todo)}`);
+        return { partes: v.partes.slice(), todo, contas, resposta: todo, nomeResposta: 'o todo' };
+      }
+      const outras = v.partes.filter((_, i) => i !== pedido), soma = outras.reduce((s, x) => s + x, 0);
+      if (soma > v.todo) return { erro: `As partes que já se sabe somam ${I(soma)}, mais que o todo (${I(v.todo)}): a parte que falta não pode ser negativa. Confira os números.` };
+      if (outras.length > 1) contas.push(`${outras.map(I).join(' + ')} = ${I(soma)}`);
+      const x = v.todo - soma;
+      contas.push(`${I(v.todo)} − ${I(soma)} = ${I(x)}`);
+      const partes = v.partes.slice(); partes[pedido] = x;
+      return { partes, todo: v.todo, contas, resposta: x, nomeResposta: `a parte ${pedido + 1}` };
+    }
+    if (tipo === 'comparar') {
+      let { menor, maior, dif } = v;
+      if (pedido === 'maior' || pedido === 'total') { maior = menor + dif; contas.push(`${I(menor)} + ${I(dif)} = ${I(maior)}`); }
+      else if (pedido === 'menor') {
+        if (dif > maior) return { erro: `A diferença (${I(dif)}) não pode ser maior que a barra maior (${I(maior)}).` };
+        menor = maior - dif; contas.push(`${I(maior)} − ${I(dif)} = ${I(menor)}`);
+      } else {
+        if (menor > maior) return { erro: `A barra maior (${I(maior)}) tem de ser pelo menos do tamanho da menor (${I(menor)}).` };
+        dif = maior - menor; contas.push(`${I(maior)} − ${I(menor)} = ${I(dif)}`);
+      }
+      const total = menor + maior;
+      if (pedido === 'total') contas.push(`${I(menor)} + ${I(maior)} = ${I(total)}`);
+      const resposta = { menor, maior, dif, total }[pedido];
+      return { menor, maior, dif, total, contas, resposta, nomeResposta: { menor: 'a barra menor', maior: 'a barra maior', dif: 'a diferença', total: 'o total dos dois' }[pedido] };
+    }
+    // vezes
+    const k = v.vezes, e = v.extra;
+    if (k < 1) return { erro: 'Use pelo menos 1 vez (a barra maior é feita de pedaços iguais à menor).' };
+    let { unidade, maior, total } = v;
+    if (pedido === 'maior' || pedido === 'total') {
+      maior = k * unidade + e;
+      contas.push(`${I(k)} × ${I(unidade)} = ${I(k * unidade)}`);
+      if (e) contas.push(`${I(k * unidade)} + ${I(e)} = ${I(maior)}`);
+      total = unidade + maior;
+      if (pedido === 'total') contas.push(`${I(unidade)} + ${I(maior)} = ${I(total)}`);
+    } else {
+      const conhecido = pedido === 'unidade' ? maior : total, partesIguais = pedido === 'unidade' ? k : k + 1;
+      if (e > conhecido) return { erro: `O extra (${I(e)}) não pode passar de ${pedido === 'unidade' ? 'a barra maior' : 'o total'} (${I(conhecido)}).` };
+      const resto = conhecido - e;
+      if (e) contas.push(`${I(conhecido)} − ${I(e)} = ${I(resto)}`);
+      if (pedido === 'unidadeT') contas.push(`${I(k)} + 1 = ${I(k + 1)} partes iguais`);
+      if (resto % partesIguais) return { erro: `${I(resto)} ÷ ${I(partesIguais)} não é exata (sobra ${I(resto % partesIguais)}): com esses números a unidade não é um número natural.` };
+      unidade = resto / partesIguais;
+      contas.push(`${I(resto)} ÷ ${I(partesIguais)} = ${I(unidade)}`);
+      maior = k * unidade + e; total = unidade + maior;
+    }
+    const resposta = { maior, total, unidade, unidadeT: unidade }[pedido];
+    return { unidade, vezes: k, extra: e, maior, total, contas, resposta, nomeResposta: { maior: 'a barra maior', total: 'o total dos dois', unidade: 'a barra menor (1 parte)', unidadeT: 'a barra menor (1 parte)' }[pedido] };
+  }
+
+  // ---- Potência e raiz com blocos ----
+  function contaPotencia(n, e) { // e = 2 (quadrado) ou 3 (cubo)
+    const v = e === 2 ? n * n : n * n * n;
+    if (v > LIMITE_INTEIRO) return { erro: `${fmtInt(n)}${sobrescrito(e)} passa de 15 algarismos: use um número menor.` };
+    return { v, texto: `${fmtInt(n)}${sobrescrito(e)} = ${Array(e).fill(fmtInt(n)).join(' × ')} = ${fmtInt(v)}`, desenha: n <= (e === 2 ? TETO_QUADRADO : TETO_CUBO) };
+  }
+  function contaRaiz(N) {
+    const s = raizInteira(N), exata = s * s === N;
+    const out = { N, s, exata, desenha: s <= TETO_QUADRADO, sobra: N - s * s, falta: exata ? 0 : (s + 1) * (s + 1) - N };
+    out.texto = exata ? `√${fmtInt(N)} = ${fmtInt(s)}, porque ${fmtInt(s)} × ${fmtInt(s)} = ${fmtInt(N)}`
+      : `√${fmtInt(N)} não é exata: ${fmtInt(s)}² = ${fmtInt(s * s)} < ${fmtInt(N)} < ${fmtInt((s + 1) * (s + 1))} = ${fmtInt(s + 1)}²`;
+    return out;
+  }
   // ======== FUNÇÕES PURAS — fim ========
 
   // ---------------- Ajuste da régua ao tamanho da tela ----------------
@@ -2323,6 +2792,869 @@
     const e = pisoSt().euclides;
     if (e && e.mostrados < e.itens.length) { e.mostrados = e.itens.length; pisoSt().msg = textoApostaPiso(); }
   }
+  // ================= Números naturais (Fase 7a, 9N13) =================
+  // Quatro ferramentas: caixas da cooperativa (3D: empilhar = multiplicação; repartir = divisão com resto),
+  // modelo de barras (2D de frente), expressão numérica passo a passo (2D) e potência e raiz com blocos
+  // (quadrado e raiz em 2D, cubo em 3D). A turma prevê antes, o laboratório mostra depois. Desenho sob
+  // demanda: só a embalagem das caixas anima, e para sozinha.
+  state.naturais = {
+    mode: 'caixas', // 'caixas' · 'barras' · 'expressao' · 'potencia'
+    caixas: { sub: 'arranjo', filas: 3, colunas: 4, camadas: 2, itens: 53, contaItens: '', porCaixa: 6, como: 'caixas', embalado: false },
+    barras: { tipo: 'partes', n: 3, revelado: false, vezesSabe: 'total',
+      txt: { p0: '35', p1: '27', p2: '', p3: '12', p4: '9', todo: '100', menor: '48', maior: '', dif: '17', unidade: '', vezes: '3', extra: '0', total: '96' },
+      pedidos: { partes: 2, comparar: 'maior', vezes: 'unidadeT' } },
+    expr: { texto: '4 + 2 × (9 − 3)', passo: 0, erroComum: false },
+    pot: { sub: 'quadrado', n: 6, N: 50 },
+    chaveQuadro: '',
+  };
+  function natSt() { return state.naturais; }
+  const COR_CAIXA = 0xc8894a, COR_CAIXA_ESC = 0x6b4220, COR_CAJU = 0xffa94d, COR_CAJU_INC = 0xff6b5c;
+  const COR_BLOCO = 0x4fc3f7, COR_BLOCO_RAIZ = 0x3ecf8e, COR_SOBRA = 0xffa94d;
+  const CORES_PARTES = [0x4fc3f7, 0xffc72c, 0x3ecf8e, 0xc084fc, 0xff8fa3];
+  const DIR_3D_NAT = new THREE.Vector3(0.16, 0.45, 0.88), DIR_PLANO = new THREE.Vector3(0, 0.38, 0.92); // figuras planas: 3D sem girar de lado
+  const ROT_NAT = { color: '#ffffff', bg: 'rgba(10,28,58,0.92)', fontSize: 40, bold: true, scale: 1.3 };
+  const ROT_DESTAQUE = { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 46, bold: true, scale: 1.5 };
+  const ROT_AVISO_NAT = { color: '#ffffff', bg: 'rgba(192,57,43,0.95)', fontSize: 36, bold: true, scale: 1.15 };
+  let natRefs = null;   // caixas da embalagem (para animar sem refazer a cena)
+  let natAnim = null;   // embalagem em andamento
+  // Enquadramento da aba (Fase 7a): a figura ocupa a área livre de verdade (largura E altura da faixa),
+  // em vez de supor uma figura larga. A distância já desconta o fator da tela (posicionarCamera o aplica).
+  // Na vista 2D a caixa ocupa a área livre com a folga dada; na 3D, a câmera fica `fator3D` vezes mais longe
+  // (a perspectiva aumenta o que está perto).
+  // Depois de montar a figura, a distância da vista 3D é ajustada projetando a própria figura (caixas,
+  // blocos e rótulos): o mais perto possível com tudo dentro da área livre, com 4% de margem.
+  let natQuadroNovo = false;
+  function refinarQuadro3D(g) {
+    natQuadroNovo = false;
+    const r = ultimaRegiao, alvo = pose.alvo.clone(), dir = pose.off.clone().normalize();
+    const tmp = camera.clone(); // mesma abertura, proporção e deslocamento da vista
+    tmp.position.copy(alvo).addScaledVector(dir, 10); tmp.lookAt(alvo); tmp.updateMatrixWorld(true);
+    const dx = new THREE.Vector3().setFromMatrixColumn(tmp.matrixWorld, 0), dy = new THREE.Vector3().setFromMatrixColumn(tmp.matrixWorld, 1);
+    const pts = [], m4 = new THREE.Matrix4(), v = new THREE.Vector3(), esc = new THREE.Vector3(), q = new THREE.Quaternion();
+    g.updateMatrixWorld(true);
+    g.traverse(o => {
+      if (!o.visible) return;
+      if (o.isSprite) {
+        const c = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld), sc = new THREE.Vector3().setFromMatrixScale(o.matrixWorld);
+        for (const sx of [-0.5, 0.5]) for (const sy of [-0.5, 0.5]) pts.push(c.clone().addScaledVector(dx, sx * sc.x).addScaledVector(dy, sy * sc.y));
+        return;
+      }
+      if (!o.geometry) return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const b = o.geometry.boundingBox; if (!b || !isFinite(b.min.x)) return;
+      const cantos = Mx => { for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) pts.push(new THREE.Vector3(x, y, z).applyMatrix4(Mx)); };
+      if (o.isInstancedMesh) { // caixa que envolve as instâncias (todas do mesmo tamanho)
+        if (!o.count) return;
+        const caixa = new THREE.Box3(); let maxEsc = 0;
+        for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m4); m4.decompose(v, q, esc); caixa.expandByPoint(v); maxEsc = Math.max(maxEsc, esc.x, esc.y, esc.z); }
+        const ext = Math.max(Math.abs(b.min.x), b.max.x, Math.abs(b.min.y), b.max.y, Math.abs(b.min.z), b.max.z) * maxEsc;
+        caixa.expandByScalar(ext);
+        for (const x of [caixa.min.x, caixa.max.x]) for (const y of [caixa.min.y, caixa.max.y]) for (const z of [caixa.min.z, caixa.max.z]) pts.push(new THREE.Vector3(x, y, z).applyMatrix4(o.matrixWorld));
+      } else cantos(o.matrixWorld);
+    });
+    if (!pts.length) return;
+    const mx = (r.x1 - r.x0) * 0.04, my = (r.y1 - r.y0) * 0.04;
+    const cabe = d => {
+      tmp.position.copy(alvo).addScaledVector(dir, d); tmp.lookAt(alvo); tmp.updateMatrixWorld(true);
+      for (const p of pts) {
+        v.copy(p).project(tmp);
+        if (v.z > 1 || v.z < -1) return false;
+        const sx = (v.x + 1) / 2 * r.W, sy = (1 - v.y) / 2 * r.H;
+        if (sx < r.x0 + mx || sx > r.x1 - mx || sy < r.y0 + my || sy > r.y1 - my) return false;
+      }
+      return true;
+    };
+    let hi = pose.off.length(), lo = hi * 0.25;
+    for (let k = 0; k < 12 && !cabe(hi); k++) { lo = hi; hi *= 1.5; }
+    for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (cabe(mid)) hi = mid; else lo = mid; }
+    pose.off.copy(dir).multiplyScalar(hi);
+    if (vista.modo === '3d' && !vista.anim) aplicarPose();
+  }
+  function enquadrarNat(caixa, dir3D, folga, fator3D) {
+    natQuadroNovo = true;
+    const r = ultimaRegiao, tan = tanMeioFov();
+    const hl = Math.max(1, r.y1 - r.y0), asp = Math.max(0.2, (r.x1 - r.x0) / hl);
+    const cx = (caixa.x0 + caixa.x1) / 2, cy = (caixa.y0 + caixa.y1) / 2, hw = (caixa.x1 - caixa.x0) / 2, hh = (caixa.y1 - caixa.y0) / 2;
+    vista.caixaFrente = { cx, cy, meiaX: hw * folga, meiaY: hh * folga };
+    const dist = Math.max(hh, hw / asp) / tan * (r.H / hl) * folga * (fator3D || 1) / fatorCamera;
+    const d = dir3D.clone().normalize();
+    posicionarCamera(cx + d.x * dist, cy + d.y * dist, d.z * dist, cx, cy, 0);
+  }
+  // Objeto com volume (pilha, cubo): a esfera que o envolve cabe na faixa livre, de qualquer lado que se olhe.
+  function enquadrarEsfera(centro, raio, dir3D) {
+    natQuadroNovo = true;
+    const r = ultimaRegiao, tan = tanMeioFov();
+    const frac = Math.min(Math.max(1, r.y1 - r.y0), Math.max(1, r.x1 - r.x0)) / Math.max(1, r.H);
+    const dist = raio / Math.sin(Math.atan(tan * frac)) * 1.03 / fatorCamera;
+    const d = dir3D.clone().normalize();
+    posicionarCamera(centro.x + d.x * dist, centro.y + d.y * dist, centro.z + d.z * dist, centro.x, centro.y, centro.z);
+  }
+  function rot(g, texto, x, y, z, op) { const s = makeTextSprite(texto, Object.assign({}, ROT_NAT, op || {})); s.position.set(x, y, z); g.add(s); return s; }
+  function quebrarTexto(t, max) { // linhas de até `max` letras, quebrando nos espaços
+    const out = []; let atual = '';
+    String(t).split(' ').forEach(p => { if (atual && (atual + ' ' + p).length > max) { out.push(atual); atual = p; } else atual = atual ? atual + ' ' + p : p; });
+    if (atual) out.push(atual);
+    return out;
+  }
+
+  // ---- leitura das caixas do painel (Fase 4b: aceita qualquer natural, avisa o que não serve) ----
+  const NAT_CAMPOS = {
+    natFilas: { k: 'filas', nome: 'o número de filas', ex: '3', min: 1, erroMin: 'Com 0 filas não há caixa nenhuma (0 × qualquer número = 0): use um número a partir de 1.' },
+    natColunas: { k: 'colunas', nome: 'o número de colunas', ex: '4', min: 1, erroMin: 'Com 0 colunas não há caixa nenhuma (0 × qualquer número = 0): use um número a partir de 1.' },
+    natCamadas: { k: 'camadas', nome: 'o número de camadas', ex: '2', min: 1, erroMin: 'Use pelo menos 1 camada (com 0 camadas não há pilha).' },
+  };
+  function validarPorCaixa(txt, como) {
+    return validarNatural(txt, como === 'grupos' ? 'o número de grupos' : 'quantos cabem em cada caixa', '6', 1,
+      como === 'grupos' ? 'Repartir entre 0 grupos não existe: não há divisão por zero. Use um número a partir de 1.' : 'Caixa de 0 itens não existe: não há divisão por zero. Use um número a partir de 1.');
+  }
+  function validarItens(txt) { return validarNaturalOuConta(txt, 'quantos itens são', '53', 0, ''); }
+  function validarBase(txt) { return validarNatural(txt, 'o lado n', '6'); }
+  function validarRadicando(txt) { return validarNatural(txt, 'quantos blocos são', '49'); }
+
+  // ---- expressão atual (lida uma vez por texto) ----
+  let exprCache = { texto: null, r: null };
+  function exprAtual() {
+    const st = natSt().expr;
+    if (exprCache.texto !== st.texto) {
+      const e = lerExpressao(st.texto);
+      let r;
+      if (e.erro) r = { erroLeitura: e.erro, passos: [] };
+      else { const p = passosExpressao(e.arvore); r = { arvore: e.arvore, passos: p.passos, valor: p.valor, erro: p.erro, original: textoExpr(e.arvore), comum: esquerdaParaDireita(e.arvore) }; }
+      exprCache = { texto: st.texto, r };
+    }
+    return exprCache.r;
+  }
+  function exprTerminou() { const e = exprAtual(); return !e.erroLeitura && natSt().expr.passo >= e.passos.length; }
+
+  // ---- barras ----
+  function camposBarras(tipo, n) {
+    if (tipo === 'partes') return Array.from({ length: n }, (_, i) => ({ k: 'p' + i, rot: `Parte ${i + 1}`, pede: i })).concat([{ k: 'todo', rot: 'Todo (total)', pede: 'todo' }]);
+    if (tipo === 'comparar') return [{ k: 'menor', rot: 'Barra menor', pede: 'menor' }, { k: 'dif', rot: 'Diferença (a mais)', pede: 'dif' }, { k: 'maior', rot: 'Barra maior', pede: 'maior' }, { k: 'total', rot: 'Total dos dois', pede: 'total' }];
+    return [{ k: 'unidade', rot: 'Barra menor (1 parte)', pede: 'unidade' }, { k: 'vezes', rot: 'Quantas vezes (partes iguais na maior)' }, { k: 'extra', rot: 'E mais (extra na maior)' },
+      { k: 'maior', rot: 'Barra maior', pede: 'maior' }, { k: 'total', rot: 'Total dos dois', pede: 'total' }];
+  }
+  function pedidoBarras() { const b = natSt().barras, p = b.pedidos[b.tipo]; return b.tipo === 'vezes' && (p === 'unidade' || p === 'unidadeT') ? (b.vezesSabe === 'maior' ? 'unidade' : 'unidadeT') : p; }
+  // { modelo } (resolvido) ou { erros: { campo: texto } } / { erroModelo }
+  function avaliarBarras() {
+    const b = natSt().barras, pedido = pedidoBarras(), dados = dadosDasBarras(b.tipo, pedido, b.n), erros = {}, v = {}, contasDados = [];
+    dados.forEach(k => {
+      const r = validarNaturalOuConta(b.txt[k], 'o valor', '12', k === 'vezes' ? 1 : 0, 'Use pelo menos 1 vez (a barra maior é feita de partes iguais à menor).');
+      if (r.erro) erros[k] = r.erro; else { v[k] = r.v; if (r.conta) contasDados.push(r.conta); }
+    });
+    if (Object.keys(erros).length) return { erros, pedido, dados };
+    let val;
+    if (b.tipo === 'partes') val = { partes: Array.from({ length: b.n }, (_, i) => v['p' + i] || 0), todo: v.todo || 0 };
+    else val = Object.assign({ menor: 0, maior: 0, dif: 0, unidade: 0, vezes: 1, extra: 0, total: 0 }, v);
+    const m = resolverBarras(b.tipo, val, pedido);
+    if (m.erro) return { erroModelo: m.erro, pedido, dados };
+    m.contas = contasDados.concat(m.contas);
+    return { modelo: m, pedido, dados };
+  }
+
+  // ---- Cena: caixas da cooperativa ----
+  function caixasSt() { return natSt().caixas; }
+  function buildArranjo(g) {
+    const st = caixasSt(), c = contaArranjo(st.filas, st.colunas, st.camadas);
+    const f = st.filas, co = st.colunas, k = st.camadas;
+    let u, nx, nz, ny;
+    if (c.desenha) { nx = co; nz = f; ny = k; }
+    else { const m = Math.max(co, f, k); nx = Math.max(1, Math.round(co / m * 12)); nz = Math.max(1, Math.round(f / m * 12)); ny = Math.max(1, Math.round(k / m * 12)); }
+    u = Math.min(1, 9 / Math.max(nx, nz, ny * 1.4));
+    const tam = 0.9 * u, larg = nx * u, prof = nz * u, alt = ny * u;
+    if (c.desenha) {
+      const pos = [];
+      for (let l = 0; l < k; l++) for (let i = 0; i < f; i++) for (let j = 0; j < co; j++) pos.push({ x: (j - (co - 1) / 2) * u, y: (l + 0.5) * u, z: (i - (f - 1) / 2) * u });
+      const mesh = cubosInstanciados(g, pos, tam, COR_CAIXA);
+      mesh.userData.caixasArranjo = pos.length;
+      arestasCubos(g, pos, tam, COR_CAIXA_ESC, 0.9);
+    } else { // desenho reduzido: um bloco só, com as divisões das faces
+      const bloco = new THREE.Mesh(geoCaixa(larg, alt, prof), matCor(COR_CAIXA, { roughness: 0.8 }));
+      bloco.position.set(0, alt / 2, 0); bloco.userData.caixasArranjo = 0; bloco.userData.reduzido = true; g.add(bloco);
+      const l = [];
+      for (let j = 1; j < nx; j++) { const x = -larg / 2 + j * u; l.push(x, 0, prof / 2 + 0.01, x, alt, prof / 2 + 0.01, x, alt + 0.01, -prof / 2, x, alt + 0.01, prof / 2); }
+      for (let i = 1; i < nz; i++) { const z = -prof / 2 + i * u; l.push(-larg / 2, alt + 0.01, z, larg / 2, alt + 0.01, z); }
+      for (let y = 1; y < ny; y++) l.push(-larg / 2, y * u, prof / 2 + 0.01, larg / 2, y * u, prof / 2 + 0.01);
+      linhas(g, l, COR_CAIXA_ESC, 0.9);
+    }
+    // rótulos: colunas na frente, filas do lado, camadas em pé
+    const r1 = rot(g, `${fmtInt(co)} ${co === 1 ? 'coluna' : 'colunas'}`, 0, 0.05, prof / 2 + 0.75);
+    const r2 = rot(g, `${fmtInt(f)} ${f === 1 ? 'fila' : 'filas'}`, 0, 0.05, 0);
+    r2.position.set(-larg / 2 - 0.35 - r2.scale.x / 2, 0.05, 0);
+    const r3 = rot(g, `${fmtInt(k)} ${k === 1 ? 'camada' : 'camadas'}`, 0, alt / 2, prof / 2);
+    r3.position.set(larg / 2 + 0.35 + r3.scale.x / 2, Math.max(alt / 2, 0.3), prof / 2);
+    const total = rot(g, c.texto + (c.total === 1 ? ' caixa' : ' caixas'), 0, alt + 0.9, -prof / 2 - 0.7, ROT_DESTAQUE);
+    total.userData.totalArranjo = c.total;
+    let reduz = null;
+    if (!c.desenha) reduz = rot(g, 'desenho reduzido: a pilha em escala, sem as caixas uma a uma', 0, alt + 1.75, -prof / 2 - 1.5, ROT_AVISO_NAT);
+    const meiaX = Math.max(larg / 2 + 0.45 + Math.max(r2.scale.x, r3.scale.x), total.scale.x / 2 + 0.2, reduz ? reduz.scale.x / 2 + 0.2 : 0);
+    const z0 = -prof / 2 - (reduz ? 1.9 : 1.1), z1 = prof / 2 + 1.1;
+    vista.caixaCima = { cx: 0, cz: (z0 + z1) / 2, meiaX, meiaZ: (z1 - z0) / 2 + 0.3 };
+    const chave = 'arranjo|' + [nx, nz, ny, c.desenha].join(',');
+    if (natSt().chaveQuadro !== chave) {
+      natSt().chaveQuadro = chave;
+      const topo = alt + (c.desenha ? 1.3 : 2.2);
+      vista.caixaFrente = null;
+      enquadrarEsfera(new THREE.Vector3(0, topo / 2, (z0 + z1) / 2), Math.hypot(meiaX, topo / 2 + 0.4, (z1 - z0) / 2 + 0.3), DIR_3D_NAT);
+    }
+    updateShapeNameBanner(c.texto + (c.total === 1 ? ' caixa' : ' caixas'));
+    return c;
+  }
+  // Uma caixa aberta na frente (fundo, chão e lados) com `n` itens de `cap` lugares; `vazios` = lugares vazios.
+  const ITEM_D = 0.34, ITEM_R = 0.13;
+  function gradeDaCaixa(cap) { const cols = Math.max(1, Math.ceil(Math.sqrt(cap))); return { cols, rows: Math.max(1, Math.ceil(cap / cols)) }; }
+  function tamanhoCaixa(cap, comItens) {
+    if (!comItens) return { w: 1.7, h: 1.25 };
+    const gr = gradeDaCaixa(cap);
+    return { w: gr.cols * ITEM_D + 0.26, h: gr.rows * ITEM_D + 0.26 };
+  }
+  function montarCaixaRep(cx, cy, cap, n, comItens, posItens, posVazios, cor) {
+    const caixa = new THREE.Group();
+    const t = tamanhoCaixa(cap, comItens), w = t.w, h = t.h;
+    const fundo = new THREE.Mesh(geoPlano(), matBasico(0x5a3a1c));
+    fundo.scale.set(w, h, 1); fundo.position.set(0, h / 2, -0.2); caixa.add(fundo);
+    const tabua = (sx, sy, x, y) => { const m = new THREE.Mesh(geoCaixa(sx, sy, 0.42), matCor(cor || COR_CAIXA, { roughness: 0.8 })); m.position.set(x, y, 0); caixa.add(m); };
+    tabua(w + 0.12, 0.1, 0, -0.05); tabua(0.08, h, -w / 2 - 0.02, h / 2); tabua(0.08, h, w / 2 + 0.02, h / 2);
+    if (comItens) {
+      const gr = gradeDaCaixa(cap);
+      for (let s = 0; s < cap; s++) {
+        const col = s % gr.cols, lin = Math.floor(s / gr.cols);
+        const p = { x: cx + (col - (gr.cols - 1) / 2) * ITEM_D, y: cy + 0.13 + ITEM_D / 2 + lin * ITEM_D, z: 0 };
+        (s < n ? posItens : posVazios).push(p);
+      }
+    }
+    caixa.position.set(cx, cy, 0);
+    return caixa;
+  }
+  function buildRepartir(g) {
+    const st = caixasSt(), N = st.itens, c = st.porCaixa, rp = repartir(N, c, st.como);
+    const fig = new THREE.Group(); g.add(fig);
+    const posItens = [], posVazios = [], posSoltos = [];
+    let caixa = { x0: -1, x1: 1, y0: -0.6, y1: 1 };
+    natRefs = { caixas: [] };
+    const reduzidos = [];
+    if (!st.embalado) {
+      // os itens ainda soltos, num monte organizado em fileiras (até o teto)
+      const n = Math.min(N, TETO_ITENS), cols = Math.max(1, Math.ceil(Math.sqrt(n * 2.2)));
+      for (let s = 0; s < n; s++) posItens.push({ x: (s % cols - (cols - 1) / 2) * ITEM_D, y: ITEM_R + Math.floor(s / cols) * ITEM_D, z: 0 });
+      const larg = cols * ITEM_D, alt = Math.ceil(n / cols) * ITEM_D;
+      caixa = { x0: -larg / 2 - 0.3, x1: larg / 2 + 0.3, y0: -0.75, y1: alt + 1.4 };
+      if (N > TETO_ITENS) reduzidos.push(`desenho reduzido: mostro ${fmtInt(TETO_ITENS)} dos ${fmtInt(N)} itens`);
+      const r = rot(g, `${fmtInt(N)} ${N === 1 ? 'item' : 'itens'} · ${st.como === 'grupos' ? `entre ${fmtInt(c)} grupos` : `caixas de ${fmtInt(c)}`}`, 0, alt + 0.8, 0.3, ROT_DESTAQUE);
+      caixa.x0 = Math.min(caixa.x0, -r.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, r.scale.x / 2 + 0.1);
+      updateShapeNameBanner(`${fmtInt(N)} ÷ ${fmtInt(c)} = ?`);
+    } else {
+      const nCaixas = rp.caixasDesenho;
+      const cap = st.como === 'grupos' ? Math.max(1, rp.q) : c;
+      const comItens = cap <= TETO_POR_CAIXA && Math.min(nCaixas, TETO_CAIXAS_REP) * cap <= TETO_ITENS;
+      if (!comItens) reduzidos.push(cap > TETO_POR_CAIXA ? `desenho reduzido: cada caixa tem mais de ${fmtInt(TETO_POR_CAIXA)} lugares; mostro o número` : `desenho reduzido: mais de ${fmtInt(TETO_ITENS)} itens; cada caixa mostra o número`);
+      // quais caixas desenhar: todas, ou as primeiras, "…" e as 2 últimas
+      let lista = Array.from({ length: nCaixas }, (_, i) => i);
+      if (nCaixas > TETO_CAIXAS_REP) { lista = lista.slice(0, TETO_CAIXAS_REP - 3).concat([null], [nCaixas - 2, nCaixas - 1]); reduzidos.push(`desenho reduzido: ${fmtInt(nCaixas)} caixas; mostro as primeiras e as últimas`); }
+      const t = tamanhoCaixa(cap, comItens), passoX = t.w + 0.45, passoY = t.h + 0.95;
+      const porLinha = Math.max(1, Math.min(lista.length, Math.ceil(Math.sqrt(lista.length * passoY / passoX * 1.6))));
+      const linhasN = Math.ceil(lista.length / porLinha);
+      lista.forEach((idx, s) => {
+        const col = s % porLinha, lin = Math.floor(s / porLinha);
+        const cx = (col - (porLinha - 1) / 2) * passoX, cy = (linhasN - 1 - lin) * passoY;
+        if (idx === null) { rot(fig, '…', cx, cy + t.h / 2, 0.3, { fontSize: 60, scale: 1.5 }); return; }
+        const ultima = idx === nCaixas - 1, n = st.como === 'grupos' ? rp.q : (ultima && rp.r ? rp.r : c);
+        const caixaG = montarCaixaRep(cx, cy, cap, n, comItens, posItens, posVazios, ultima && rp.r && st.como === 'caixas' ? 0xe0a35c : COR_CAIXA);
+        caixaG.userData.caixaRep = { indice: idx, itens: n, cheia: n === cap };
+        fig.add(caixaG);
+        natRefs.caixas.push(caixaG);
+        if (!comItens) rot(caixaG, fmtInt(n), 0, t.h / 2, 0.3, { fontSize: 44, scale: 1.3 });
+        if (ultima && rp.r && st.como === 'caixas') rot(fig, `${fmtInt(rp.r)} de ${fmtInt(c)}`, cx, cy - 0.45, 0.3, { color: '#3a2900', bg: 'rgba(255,169,77,0.97)' });
+      });
+      const larg = porLinha * passoX, alt = linhasN * passoY;
+      caixa = { x0: -larg / 2, x1: larg / 2, y0: -0.8, y1: alt + 0.6 };
+      // os que sobram (repartir entre grupos): soltos, à direita
+      if (st.como === 'grupos' && rp.r) {
+        const n = Math.min(rp.r, TETO_ITENS), cols = Math.max(1, Math.ceil(Math.sqrt(n)));
+        const x0 = larg / 2 + 0.6;
+        for (let s = 0; s < n; s++) posSoltos.push({ x: x0 + (s % cols) * ITEM_D + ITEM_R, y: ITEM_R + Math.floor(s / cols) * ITEM_D, z: 0 });
+        const rr = rot(g, `${rp.r === 1 ? 'sobra 1' : 'sobram ' + fmtInt(rp.r)}`, x0 + cols * ITEM_D / 2, Math.ceil(n / cols) * ITEM_D + 0.5, 0.3, { color: '#3a2900', bg: 'rgba(255,169,77,0.97)' });
+        caixa.x1 = Math.max(caixa.x1, x0 + Math.max(cols * ITEM_D, rr.scale.x) + 0.2);
+      }
+      const resumo = st.como === 'grupos'
+        ? `${fmtInt(c)} ${c === 1 ? 'grupo' : 'grupos'} de ${fmtInt(rp.q)}` + (rp.r ? ` · ${rp.r === 1 ? 'sobra 1' : 'sobram ' + fmtInt(rp.r)}` : '')
+        : (rp.r ? `${fmtInt(rp.q)} ${rp.q === 1 ? 'caixa cheia' : 'caixas cheias'} + 1 com ${fmtInt(rp.r)}` : `${fmtInt(rp.q)} ${rp.q === 1 ? 'caixa cheia' : 'caixas cheias'}`);
+      const r = rot(g, resumo, 0, alt + 0.15, 0.3, ROT_DESTAQUE);
+      r.userData.resumoRepartir = resumo;
+      caixa.x0 = Math.min(caixa.x0, -r.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, r.scale.x / 2 + 0.1);
+      updateShapeNameBanner(rp.divisao);
+    }
+    const itens = posItens.concat(posSoltos);
+    if (itens.length) {
+      const m = new THREE.InstancedMesh(geoEsfera(), matCor(COR_CAJU, { roughness: 0.45 }), itens.length);
+      const m4 = new THREE.Matrix4();
+      itens.forEach((p, i) => { m4.makeScale(ITEM_R, ITEM_R, ITEM_R); m4.setPosition(p.x, p.y, p.z); m.setMatrixAt(i, m4); });
+      m.instanceMatrix.needsUpdate = true; m.frustumCulled = false; m.userData.itens = itens.length; m.userData.soltos = posSoltos.length;
+      fig.add(m);
+      natRefs.itens = m; natRefs.posItens = itens;
+    }
+    if (posVazios.length) {
+      const m = new THREE.InstancedMesh(geoCirculo(), matBasico(0xfdf9f1, { transparent: true, opacity: 0.28, depthWrite: false }), posVazios.length);
+      const m4 = new THREE.Matrix4();
+      posVazios.forEach((p, i) => { m4.makeScale(ITEM_R * 0.8, ITEM_R * 0.8, 1); m4.setPosition(p.x, p.y, p.z - 0.05); m.setMatrixAt(i, m4); });
+      m.instanceMatrix.needsUpdate = true; m.frustumCulled = false; m.userData.vazios = posVazios.length;
+      fig.add(m);
+    }
+    reduzidos.forEach((t, i) => { const s = rot(g, t, 0, caixa.y0 - 0.25 - i * 0.6, 0.3, ROT_AVISO_NAT); caixa.x0 = Math.min(caixa.x0, -s.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, s.scale.x / 2 + 0.1); });
+    caixa.y0 -= reduzidos.length * 0.6;
+    const chave = 'rep|' + st.embalado + '|' + N + '|' + c + '|' + st.como;
+    if (natSt().chaveQuadro !== chave) { natSt().chaveQuadro = chave; enquadrarNat(caixa, DIR_3D_NAT, 1.08, 1.12); }
+    return rp;
+  }
+  // Embalar: as caixas aparecem uma a uma (≈ 1,2 s no total); com movimento reduzido, de uma vez.
+  function embalar() {
+    const st = caixasSt();
+    if (st.embalado) return;
+    st.embalado = true;
+    rebuild();
+    if (!movimentoReduzido() && natRefs && natRefs.caixas.length) {
+      natAnim = { t0: performance.now(), passo: Math.min(140, 1200 / natRefs.caixas.length), pop: 200 };
+      animarEmbalagem(natAnim.t0);
+    }
+    atualizarTextosNaturais();
+  }
+  function animarEmbalagem(agora) {
+    const a = natAnim;
+    if (!a || !natRefs || !natRefs.caixas) { natAnim = null; return; }
+    let fim = true;
+    natRefs.caixas.forEach((c, i) => {
+      const t = Math.max(0, Math.min(1, (agora - a.t0 - i * a.passo) / a.pop));
+      if (t < 1) fim = false;
+      const e = t * (2 - t);
+      c.scale.setScalar(Math.max(0.001, e));
+    });
+    if (natRefs.itens) natRefs.itens.visible = fim; // os itens entram com as caixas prontas (sem refazer as instâncias)
+    pedirRender();
+    if (fim) { natAnim = null; atualizarTextosNaturais(); }
+  }
+  function terminarAnimacoesNaturais() {
+    if (!natAnim) return;
+    natAnim = null;
+    if (natRefs && natRefs.caixas) { natRefs.caixas.forEach(c => c.scale.setScalar(1)); if (natRefs.itens) natRefs.itens.visible = true; }
+    atualizarTextosNaturais();
+    pedirRender();
+  }
+  function animacoesNaturais(agora) { if (state.tab === 'naturais' && natAnim) animarEmbalagem(agora); }
+
+  // ---- Cena: modelo de barras (2D de frente) ----
+  const BARRA_L = 12, BARRA_H = 1, BARRA_DY = 2.3;
+  function buildBarras(g) {
+    const b = natSt().barras, av = avaliarBarras();
+    if (!av.modelo) {
+      const linhasAviso = ['Confira os números do painel'].concat(quebrarTexto(av.erroModelo || Object.values(av.erros)[0], 46));
+      avisoNaCena(g, linhasAviso, 'frente');
+      const chave = 'barras-aviso|' + linhasAviso.join('|');
+      if (natSt().chaveQuadro !== chave) { natSt().chaveQuadro = chave; vista.caixaFrente = null; enquadrarAvisoNaCena(linhasAviso, 'frente'); }
+      updateShapeNameBanner('');
+      return av;
+    }
+    const m = av.modelo, pedido = av.pedido, rev = b.revelado, x0 = -BARRA_L / 2;
+    const linhasB = []; // [{ nome, segs: [{ v, cor, txt, pedido, tracejado }] }]
+    const txtV = (v, ehPedido) => ehPedido && !rev ? '?' : fmtInt(v);
+    if (b.tipo === 'partes') {
+      linhasB.push({ nome: 'Partes', segs: m.partes.map((v, i) => ({ v, cor: CORES_PARTES[i % 5], txt: txtV(v, pedido === i), pedido: pedido === i })) });
+    } else if (b.tipo === 'comparar') {
+      linhasB.push({ nome: 'Menor', segs: [{ v: m.menor, cor: CORES_PARTES[0], txt: txtV(m.menor, pedido === 'menor'), pedido: pedido === 'menor' }] });
+      linhasB.push({ nome: 'Maior', segs: [{ v: m.menor, cor: CORES_PARTES[0], txt: '', igual: true }, { v: m.dif, cor: CORES_PARTES[1], txt: (pedido === 'dif' && !rev ? '?' : '+ ' + fmtInt(m.dif)), pedido: pedido === 'dif' }],
+        total: pedido === 'maior' ? txtV(m.maior, true) : pedido === 'total' ? (rev ? fmtInt(m.maior) : '…') : fmtInt(m.maior) });
+    } else {
+      const k = m.vezes, ped = pedido.startsWith('unidade'), uTxt = txtV(m.unidade, ped);
+      linhasB.push({ nome: 'Menor', segs: [{ v: m.unidade, cor: CORES_PARTES[0], txt: uTxt, pedido: ped }] });
+      const segs = k <= TETO_UNIDADES_BARRA ? Array.from({ length: k }, () => ({ v: m.unidade, cor: CORES_PARTES[0], txt: uTxt, igual: true })) : [{ v: k * m.unidade, cor: CORES_PARTES[0], txt: `${fmtInt(k)} × ${uTxt}`, reduzido: true }];
+      if (m.extra) segs.push({ v: m.extra, cor: CORES_PARTES[1], txt: '+ ' + fmtInt(m.extra) });
+      linhasB.push({ nome: 'Maior', segs, total: pedido === 'maior' ? txtV(m.maior, true) : (pedido === 'total' || pedido === 'unidadeT') ? (rev ? fmtInt(m.maior) : '…') : fmtInt(m.maior) });
+    }
+    const comprimentos = linhasB.map(l => l.segs.reduce((s, x) => s + x.v, 0));
+    const maxC = Math.max(1, ...comprimentos), k = BARRA_L / maxC;
+    const yTopo = (linhasB.length - 1) * BARRA_DY / 2;
+    let xMax = x0 + BARRA_L, xMin = x0;
+    const bordas = [];
+    linhasB.forEach((l, li) => {
+      const y = yTopo - li * BARRA_DY;
+      let x = x0;
+      const nomeS = rot(g, l.nome, 0, y, 0.05, { fontSize: 36, scale: 1.15 });
+      nomeS.position.x = x0 - 0.3 - nomeS.scale.x / 2; xMin = Math.min(xMin, x0 - 0.4 - nomeS.scale.x);
+      l.segs.forEach((s, si) => {
+        const w = s.v * k;
+        if (w > 1e-9) {
+          const seg = new THREE.Mesh(geoPlano(), matBasico(s.cor, s.igual ? { transparent: true, opacity: 0.55 } : {}));
+          seg.scale.set(w, BARRA_H, 1); seg.position.set(x + w / 2, y, 0);
+          seg.userData.barra = { linha: li, i: si, valor: s.v, x0: x, x1: x + w };
+          g.add(seg);
+          bordas.push(x, y - BARRA_H / 2, 0.01, x + w, y - BARRA_H / 2, 0.01, x + w, y - BARRA_H / 2, 0.01, x + w, y + BARRA_H / 2, 0.01,
+            x + w, y + BARRA_H / 2, 0.01, x, y + BARRA_H / 2, 0.01, x, y + BARRA_H / 2, 0.01, x, y - BARRA_H / 2, 0.01);
+        }
+        if (s.txt) {
+          const op = s.pedido ? { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 40, scale: 1.25 } : { color: '#0a1c3a', bg: 'rgba(253,249,241,0.92)', fontSize: 36, scale: 1.1 };
+          const lw = larguraRotuloMundo(s.txt, op.fontSize, op.scale);
+          const dentro = lw <= w - 0.1;
+          rot(g, s.txt, x + w / 2, dentro ? y : y + BARRA_H / 2 + 0.38 + (si % 2) * 0.5, 0.06, op).userData.textoBarra = { linha: li, i: si };
+        }
+        x += w;
+      });
+      if (l.total !== undefined) {
+        const tt = rot(g, '= ' + l.total, 0, y, 0.05, l.total === '?' ? { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 40, scale: 1.25 } : { fontSize: 38, scale: 1.2 });
+        tt.position.x = x + 0.3 + tt.scale.x / 2; xMax = Math.max(xMax, x + 0.4 + tt.scale.x);
+      }
+    });
+    linhas(g, bordas, 0x0a1c3a, 0.9);
+    // chave (colchete) do todo / do total, em cima
+    let yCima = yTopo + BARRA_H / 2;
+    const chaveTopo = (xa, xb, texto, ehPedido) => {
+      const yc = yTopo + BARRA_H / 2 + 0.35 + (linhasB[0].segs.some(s => s.txt && larguraRotuloMundo(s.txt, 40, 1.25) > s.v * k - 0.1) ? 0.9 : 0);
+      linhas(g, [xa, yc - 0.2, 0, xa, yc, 0, xa, yc, 0, xb, yc, 0, xb, yc, 0, xb, yc - 0.2, 0], 0xffd93d, 1);
+      const s = rot(g, texto, (xa + xb) / 2, yc + 0.5, 0.05, ehPedido ? { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 42, scale: 1.3 } : { fontSize: 40, scale: 1.25 });
+      yCima = yc + 0.5 + s.scale.y / 2;
+      return s;
+    };
+    if (b.tipo === 'partes') chaveTopo(x0, x0 + m.todo * k, 'Todo: ' + txtV(m.todo, pedido === 'todo'), pedido === 'todo');
+    const totalPedido = pedido === 'total' || pedido === 'unidadeT';
+    if (b.tipo !== 'partes' && totalPedido) {
+      // total dos dois: colchete à direita, abrangendo as duas barras
+      const xr = xMax + 0.3, ya = yTopo + BARRA_H / 2, yb = yTopo - BARRA_DY - BARRA_H / 2;
+      linhas(g, [xr - 0.2, ya, 0, xr, ya, 0, xr, ya, 0, xr, yb, 0, xr, yb, 0, xr - 0.2, yb, 0], 0xffd93d, 1);
+      const s = rot(g, 'Total: ' + txtV(m.total, pedido === 'total'), 0, (ya + yb) / 2, 0.05, pedido === 'total' ? { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 42, scale: 1.3 } : { fontSize: 40, scale: 1.25 });
+      s.position.x = xr + 0.25 + s.scale.x / 2; xMax = xr + 0.35 + s.scale.x;
+    }
+    const yBaixo = yTopo - (linhasB.length - 1) * BARRA_DY - BARRA_H / 2 - 0.6;
+    if (rev) { const s = rot(g, `${m.nomeResposta[0].toUpperCase() + m.nomeResposta.slice(1)} = ${fmtInt(m.resposta)}`, (xMin + xMax) / 2, yBaixo - 0.35, 0.05, ROT_DESTAQUE); s.userData.respostaBarras = m.resposta; xMin = Math.min(xMin, (xMin + xMax) / 2 - s.scale.x / 2); }
+    const caixa = { x0: xMin - 0.2, x1: xMax + 0.2, y0: yBaixo - (rev ? 1.0 : 0.2), y1: yCima + 0.2 };
+    const chave = 'barras|' + b.tipo + '|' + linhasB.length + '|' + [caixa.x0, caixa.x1, caixa.y0, caixa.y1].map(v => v.toFixed(1)).join(',');
+    if (natSt().chaveQuadro !== chave) { natSt().chaveQuadro = chave; enquadrarNat(caixa, DIR_PLANO, 1.06, 1.3); }
+    updateShapeNameBanner(`${m.nomeResposta[0].toUpperCase() + m.nomeResposta.slice(1)} = ${rev ? fmtInt(m.resposta) : '?'}`);
+    natRefs = { escala: k, x0 };
+    return av;
+  }
+
+  // ---- Cena: expressão passo a passo (2D) ----
+  const EXPR_DY = 1.15;
+  // Uma linha de texto em pedaços (a conta da vez em destaque); devolve a largura.
+  function linhaExpr(g, pedacos, x, y, op, destaqueOp, marcar) {
+    pedacos = pedacos.reduce((l, p) => { const u = l[l.length - 1]; if (u && u.d === p.d) u.txt += p.txt; else l.push({ txt: p.txt, d: p.d }); return l; }, []);
+    const base = 0.012 * op.scale * 28, alto = Math.ceil(op.fontSize + 28);
+    ctxMedida.font = 'bold ' + op.fontSize + 'px Manrope, sans-serif';
+    let cursor = x;
+    pedacos.forEach(p => {
+      const tw = Math.ceil(ctxMedida.measureText(p.txt).width) / alto * base;
+      const s = makeTextSprite(p.txt, Object.assign({}, op, p.d ? destaqueOp : { bg: 'rgba(0,0,0,0)' }));
+      s.position.set(cursor + tw / 2, y, p.d ? 0.04 : 0.06);
+      s.renderOrder = p.d ? 997 : 999;
+      if (p.d && marcar) s.userData.destaque = p.txt.trim();
+      s.userData.linhaExpr = true;
+      g.add(s);
+      cursor += tw;
+    });
+    return cursor - x;
+  }
+  function buildExpressao(g) {
+    const st = natSt().expr, e = exprAtual();
+    if (e.erroLeitura) {
+      const l = ['Expressão com problema'].concat(quebrarTexto(e.erroLeitura, 44));
+      avisoNaCena(g, l, 'frente');
+      const chave = 'expr-aviso|' + l.join('|');
+      if (natSt().chaveQuadro !== chave) { natSt().chaveQuadro = chave; vista.caixaFrente = null; enquadrarAvisoNaCena(l, 'frente'); }
+      updateShapeNameBanner('');
+      return e;
+    }
+    const passo = Math.min(st.passo, e.passos.length);
+    const atualOp = { color: '#ffffff', fontSize: 54, bold: true, scale: 1.6 }, antigoOp = { color: '#a9b7d1', fontSize: 54, bold: true, scale: 1.2 };
+    const destaque = { color: '#3a2900', bg: 'rgba(255,217,61,0.97)' }, destaqueErro = { color: '#ffffff', bg: 'rgba(192,57,43,0.97)' };
+    // as linhas: a expressão e, depois de cada etapa, "= …" com a nova expressão
+    const linhasE = [];
+    for (let i = 0; i <= passo; i++) {
+      const p = e.passos[i], prefixo = i ? [{ txt: '= ', d: false }] : [];
+      if (p) linhasE.push({ pedacos: prefixo.concat(p.antes), conta: i ? e.passos[i - 1].conta : '', erro: p.erro && i === passo ? p.erro : '' });
+      else linhasE.push({ pedacos: [{ txt: '= ' + fmtInt(e.valor), d: false }], conta: e.passos[i - 1].conta, final: true });
+    }
+    const mostrar = linhasE.slice(-7), cortadas = linhasE.length - mostrar.length;
+    let xMax = 0, y = 0;
+    const x0 = 0;
+    if (cortadas) { rot(g, `(${cortadas} ${cortadas === 1 ? 'linha' : 'linhas'} acima)`, x0 + 2, y + 0.9, 0.05, { color: '#a9b7d1', bg: 'rgba(10,28,58,0.6)', fontSize: 32, scale: 0.9 }); }
+    mostrar.forEach((l, j) => {
+      const atual = j === mostrar.length - 1;
+      const op = atual ? (l.final ? Object.assign({}, atualOp, { color: '#3ecf8e' }) : atualOp) : antigoOp;
+      const larg = linhaExpr(g, l.pedacos, x0, y, op, atual ? (l.erro ? destaqueErro : destaque) : { color: '#a9b7d1', bg: 'rgba(0,0,0,0)' }, atual);
+      let xm = x0 + larg;
+      if (l.conta) { const s = rot(g, l.conta, 0, y, 0.05, { color: '#3a2900', bg: 'rgba(62,207,142,0.92)', fontSize: 34, scale: 1.0 }); s.position.x = xm + 0.5 + s.scale.x / 2; s.userData.contaPasso = l.conta; xm += 0.6 + s.scale.x; }
+      xMax = Math.max(xMax, xm);
+      y -= atual ? EXPR_DY * 1.25 : EXPR_DY;
+    });
+    // por quê / erro da etapa / erro comum, embaixo
+    const ultima = mostrar[mostrar.length - 1], pAtual = e.passos[passo];
+    const notas = [];
+    if (ultima.erro) notas.push({ t: ultima.erro, op: ROT_AVISO_NAT });
+    else if (pAtual) notas.push({ t: pAtual.porque, op: { color: '#0a1c3a', bg: 'rgba(255,217,61,0.92)', fontSize: 34, scale: 1.0 } });
+    if (st.erroComum) {
+      const c = e.comum;
+      const t = !c.mistura ? 'Esta expressão não mistura + ou − com × ou ÷: da esquerda para a direita já é a ordem certa.'
+        : !c.ok ? 'Da esquerda para a direita (errado), a conta nem daria um número.'
+          : `Da esquerda para a direita (errado): ${c.texto}${e.valor !== null && c.num === e.valor && c.den === 1 ? ' (por acaso, igual)' : ''}`;
+      notas.push({ t, op: { color: '#ffffff', bg: 'rgba(160,40,32,0.95)', fontSize: 34, scale: 1.0 }, comum: true });
+    }
+    notas.forEach(n => {
+      quebrarTexto(n.t, 52).forEach(linha => {
+        const s = rot(g, linha, 0, y, 0.05, n.op);
+        s.position.x = x0 + s.scale.x / 2; if (n.comum) s.userData.erroComum = true;
+        xMax = Math.max(xMax, x0 + s.scale.x);
+        y -= 0.62;
+      });
+      y -= 0.15;
+    });
+    const caixa = { x0: x0 - 0.4, x1: xMax + 0.4, y0: y - 0.1, y1: (cortadas ? 1.4 : 0.9) };
+    const chave = 'expr|' + st.texto + '|' + passo + '|' + st.erroComum;
+    if (natSt().chaveQuadro !== chave) { natSt().chaveQuadro = chave; enquadrarNat(caixa, DIR_PLANO, 1.06, 1.3); }
+    updateShapeNameBanner(e.original + ' = ' + (passo >= e.passos.length && e.valor !== null ? fmtInt(e.valor) : '?'));
+    return e;
+  }
+
+  // ---- Cena: potência e raiz com blocos ----
+  function buildPotencia(g) {
+    const st = natSt().pot;
+    let caixa, titulo, plano3D = st.sub === 'cubo';
+    if (st.sub === 'raiz') {
+      const r = contaRaiz(st.N), s = r.s;
+      titulo = r.texto;
+      const lado = Math.max(1, r.exata ? s : s + 1), u = Math.min(1, 9 / Math.max(lado, 1)), tam = 0.92 * u;
+      if (r.desenha && st.N > 0) {
+        const verdes = [], extras = [], faltam = [];
+        for (let i = 0; i < s; i++) for (let j = 0; j < s; j++) verdes.push({ x: j * u, y: i * u, z: 0 });
+        // os que sobram fazem a borda do próximo quadrado: a coluna da direita (de baixo para cima) e a fileira de cima
+        const borda = [];
+        for (let i = 0; i < s; i++) borda.push({ x: s * u, y: i * u, z: 0 });
+        for (let j = 0; j <= s; j++) borda.push({ x: j * u, y: s * u, z: 0 });
+        borda.forEach((p, i) => { if (i < r.sobra) extras.push(p); else if (!r.exata) faltam.push(p); });
+        const cx = (lado - 1) * u / 2;
+        [verdes, extras, faltam].forEach(l => l.forEach(p => { p.x -= cx; p.y += u / 2; }));
+        const mv = cubosInstanciados(g, verdes, tam, COR_BLOCO_RAIZ); if (mv) mv.userData.blocos = { tipo: 'quadrado', n: verdes.length };
+        const me = cubosInstanciados(g, extras, tam, COR_SOBRA); if (me) me.userData.blocos = { tipo: 'sobra', n: extras.length };
+        arestasCubos(g, verdes.concat(extras), tam, 0x0a1c3a, 0.6);
+        if (faltam.length) { arestasCubos(g, faltam, tam, 0xfdf9f1, 0.45); g.children[g.children.length - 1].userData.blocos = { tipo: 'falta', n: faltam.length }; }
+        const w = lado * u;
+        if (s) { rot(g, `lado ${fmtInt(s)}`, -cx + (s - 1) * u / 2, -0.45, 0.3); }
+        caixa = { x0: -w / 2 - 0.2, x1: w / 2 + 0.2, y0: -0.9, y1: w + 0.9 };
+        if (!r.exata) {
+          const t1 = rot(g, `${r.sobra === 1 ? 'sobra 1' : 'sobram ' + fmtInt(r.sobra)} · para o lado ${fmtInt(s + 1)} ${r.falta === 1 ? 'falta 1' : 'faltam ' + fmtInt(r.falta)}`, 0, -1.2, 0.3, { color: '#3a2900', bg: 'rgba(255,169,77,0.97)', fontSize: 36, scale: 1.1 });
+          caixa.y0 = -1.6; caixa.x0 = Math.min(caixa.x0, -t1.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, t1.scale.x / 2 + 0.1);
+        }
+      } else {
+        const t = st.N === 0 ? ['√0 = 0: nenhum bloco'] : ['desenho reduzido: o quadrado teria mais de ' + fmtInt(TETO_QUADRADO) + ' blocos de lado', r.exata ? `lado ${fmtInt(s)}` : `entre ${fmtInt(s)} e ${fmtInt(s + 1)}`];
+        t.forEach((x, i) => rot(g, x, 0, 1.2 - i * 0.8, 0.3, i ? ROT_NAT : ROT_AVISO_NAT));
+        const larg = Math.max(...t.map((x, i) => larguraRotuloMundo(x, i ? 40 : 36, i ? 1.3 : 1.15)));
+        caixa = { x0: -larg / 2 - 0.2, x1: larg / 2 + 0.2, y0: 0, y1: 2.2 };
+      }
+    } else {
+      const e = st.sub === 'cubo' ? 3 : 2, c = contaPotencia(st.n, e), n = st.n;
+      titulo = c.erro ? c.erro : c.texto;
+      if (!c.erro && n > 0) {
+        const lado = c.desenha ? n : 10, u = Math.min(1, (e === 3 ? 6 : 9) / lado), tam = 0.92 * u, w = lado * u;
+        if (c.desenha) {
+          const pos = [];
+          const zs = e === 3 ? n : 1;
+          for (let k = 0; k < zs; k++) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) pos.push({ x: (j - (n - 1) / 2) * u, y: (i + 0.5) * u, z: e === 3 ? (k - (n - 1) / 2) * u : 0 });
+          const m = cubosInstanciados(g, pos, tam, COR_BLOCO); m.userData.blocos = { tipo: e === 3 ? 'cubo' : 'quadrado', n: pos.length };
+          arestasCubos(g, pos, tam, 0x0a1c3a, 0.55);
+        } else {
+          const bloco = new THREE.Mesh(geoCaixa(w, w, e === 3 ? w : tam), matCor(COR_BLOCO, { roughness: 0.6 }));
+          bloco.position.set(0, w / 2, 0); bloco.userData.blocos = { tipo: 'reduzido', n: 0 }; g.add(bloco);
+          const l = [];
+          for (let j = 1; j < 10; j++) { const x = -w / 2 + j * u, z = (e === 3 ? w : tam) / 2 + 0.01; l.push(x, 0, z, x, w, z, -w / 2, j * u, z, w / 2, j * u, z); }
+          linhas(g, l, 0x0a1c3a, 0.6);
+          rot(g, `desenho reduzido: lado ${fmtInt(n)} passa de ${fmtInt(e === 3 ? TETO_CUBO : TETO_QUADRADO)} blocos`, 0, -1.25, 0.6, ROT_AVISO_NAT);
+        }
+        const zf = e === 3 ? w / 2 + 0.05 : 0.6;
+        rot(g, `${fmtInt(n)}`, 0, -0.45, zf);
+        rot(g, `${fmtInt(n)}`, -w / 2 - 0.55, w / 2, zf);
+        if (e === 3) rot(g, `${fmtInt(n)}`, w / 2 + 0.55, 0.2, 0);
+        caixa = { x0: -w / 2 - 1.1, x1: w / 2 + (e === 3 ? 1.1 : 0.4), y0: c.desenha ? -0.9 : -1.7, y1: w + 0.9 };
+        if (!c.desenha) { const lw = larguraRotuloMundo(`desenho reduzido: lado ${fmtInt(n)} passa de ${fmtInt(e === 3 ? TETO_CUBO : TETO_QUADRADO)} blocos`, 36, 1.15) / 2 + 0.1; caixa.x0 = Math.min(caixa.x0, -lw); caixa.x1 = Math.max(caixa.x1, lw); }
+      } else {
+        const t = c.erro ? quebrarTexto(c.erro, 44) : [`0${sobrescrito(e)} = 0: nenhum bloco`];
+        t.forEach((x, i) => rot(g, x, 0, 1.2 - i * 0.8, 0.3, c.erro ? ROT_AVISO_NAT : ROT_NAT));
+        const larg = Math.max(...t.map(x => larguraRotuloMundo(x, c.erro ? 36 : 40, c.erro ? 1.15 : 1.3)));
+        caixa = { x0: -larg / 2 - 0.2, x1: larg / 2 + 0.2, y0: 1.2 - t.length * 0.8, y1: 2 };
+        plano3D = false;
+      }
+    }
+    const tt = rot(g, titulo, 0, caixa.y1 + 0.2, plano3D ? 0 : 0.3, ROT_DESTAQUE);
+    tt.userData.tituloPot = titulo;
+    caixa.y1 += 0.2 + tt.scale.y / 2 + 0.15;
+    caixa.x0 = Math.min(caixa.x0, -tt.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, tt.scale.x / 2 + 0.1);
+    const chave = 'pot|' + st.sub + '|' + (st.sub === 'raiz' ? st.N : st.n) + '|' + caixa.x0.toFixed(2);
+    if (natSt().chaveQuadro !== chave) {
+      natSt().chaveQuadro = chave;
+      if (plano3D) { // cubo: a esfera que envolve o cubo e os rótulos
+        const w = Math.min(st.n, TETO_CUBO) * Math.min(1, 6 / Math.min(Math.max(st.n, 1), TETO_CUBO)) || 1;
+        enquadrarEsfera(new THREE.Vector3((caixa.x0 + caixa.x1) / 2, (caixa.y0 + caixa.y1) / 2, 0), Math.hypot((caixa.x1 - caixa.x0) / 2, (caixa.y1 - caixa.y0) / 2, w / 2), new THREE.Vector3(0.55, 0.5, 0.75));
+        vista.caixaFrente = { cx: (caixa.x0 + caixa.x1) / 2, cy: (caixa.y0 + caixa.y1) / 2, meiaX: (caixa.x1 - caixa.x0) / 2 * 1.08, meiaY: (caixa.y1 - caixa.y0) / 2 * 1.08 };
+      } else enquadrarNat(caixa, DIR_PLANO, 1.06, 1.3);
+    }
+    updateShapeNameBanner(titulo);
+  }
+
+  function buildNaturaisGroup() {
+    const g = new THREE.Group(), m = natSt().mode;
+    natRefs = null;
+    if (m === 'caixas') { if (caixasSt().sub === 'arranjo') buildArranjo(g); else buildRepartir(g); }
+    else if (m === 'barras') buildBarras(g);
+    else if (m === 'expressao') buildExpressao(g);
+    else buildPotencia(g);
+    if (natQuadroNovo) refinarQuadro3D(g);
+    atualizarTextosNaturais();
+    if (telaEstreita.matches) {
+      const f = faixasNaturais(ultimaRegiao.H);
+      if (Math.abs(f.y0 - ultimaRegiao.y0) > 0.5 || Math.abs(f.y1 - ultimaRegiao.y1) > 0.5) requestAnimationFrame(aplicarProjecao);
+    }
+    return g;
+  }
+
+  // ---- painel de Resultados e textos ----
+  const TITULO_NAT = { caixas: 'Caixas da cooperativa', barras: 'Modelo de barras', expressao: 'Expressão passo a passo', potencia: 'Potência e raiz' };
+  function escHtml(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function linhaStat(lab, num, cor) { return `<div class="stat-line"><span class="lab">${lab}</span><span class="num${cor ? ' ' + cor : ''}">${num}</span></div>`; }
+  function atualizarTextosNaturais() {
+    const s = natSt(), m = s.mode, linhasEl = document.getElementById('natStatLinhas'), fb = document.getElementById('natFormulaBox'), info = document.getElementById('natInfo');
+    document.getElementById('natStatTitulo').textContent = TITULO_NAT[m];
+    let L = '', F = '', I = '';
+    if (m === 'caixas' && s.caixas.sub === 'arranjo') {
+      const st = s.caixas, c = contaArranjo(st.filas, st.colunas, st.camadas);
+      L = linhaStat('Caixas em uma camada', `${fmtInt(st.filas)} × ${fmtInt(st.colunas)} = ${fmtInt(c.camada)}`) + linhaStat('Camadas', fmtInt(st.camadas)) + linhaStat('Total de caixas', fmtInt(c.total), 'green');
+      F = `Cada camada tem <b>${fmtInt(st.filas)} filas × ${fmtInt(st.colunas)} colunas = ${fmtInt(c.camada)}</b> caixas. ${st.camadas > 1 ? `Com <b>${fmtInt(st.camadas)} camadas</b> iguais: ${fmtInt(c.camada)} × ${fmtInt(st.camadas)} = <b>${fmtInt(c.total)}</b>.` : ''} Multiplicar conta as caixas sem contar uma a uma${st.filas === st.colunas && st.colunas === st.camadas ? `; e ${fmtInt(st.filas)} × ${fmtInt(st.filas)} × ${fmtInt(st.filas)} = ${fmtInt(st.filas)}³` : ''}.`;
+      if (!c.desenha) I = avisoTetoArranjo();
+    } else if (m === 'caixas') {
+      const st = s.caixas, rp = repartir(st.itens, st.porCaixa, st.como);
+      if (!st.embalado) {
+        L = linhaStat('Itens', fmtInt(st.itens)) + linhaStat(st.como === 'grupos' ? 'Grupos' : 'Cabem em cada caixa', fmtInt(st.porCaixa)) + linhaStat(st.como === 'grupos' ? 'Cada grupo fica com' : 'Caixas cheias', '?', 'orange');
+        F = `Antes de repartir, peça a aposta da turma: ${st.como === 'grupos' ? `com quantos itens fica cada grupo e quantos sobram?` : `quantas caixas ficam cheias, quantos itens sobram e quantas caixas são necessárias para levar todos?`} Depois toque em <b>Repartir</b>.`;
+      } else {
+        L = linhaStat('Divisão', rp.divisao, 'green') + (st.como === 'grupos' ? linhaStat('Cada grupo', fmtInt(rp.q)) + linhaStat('Sobram', fmtInt(rp.r)) : linhaStat('Caixas cheias', fmtInt(rp.q)) + linhaStat('Sobram (resto)', fmtInt(rp.r)) + linhaStat('Caixas para levar todos', fmtInt(rp.necessarias), 'orange'));
+        F = (st.contaItens ? `Itens: <b>${escHtml(st.contaItens)}</b>.<br>` : '') + `<b>${rp.divisao}</b>. O resto lido no problema:<ul class="nat-leituras">${rp.leituras.map(t => `<li>${t}</li>`).join('')}</ul>Confira: ${rp.conferencia}.` + (rp.multiplos ? `<br><br>${rp.multiplos}` : '');
+      }
+    } else if (m === 'barras') {
+      const b = s.barras, av = avaliarBarras();
+      if (av.modelo) {
+        const mo = av.modelo;
+        L = linhaStat('O problema pede', mo.nomeResposta) + linhaStat('Resposta', b.revelado ? fmtInt(mo.resposta) : '?', 'green');
+        F = b.revelado ? `As contas, na ordem:<ol class="nat-passos">${mo.contas.map(t => `<li>${escHtml(t)}</li>`).join('')}</ol>` : 'Desenhe o problema com a turma: o que é a parte, o que é o todo, quem tem mais. Marque o <b>?</b> e só depois toque em <b>Mostrar a conta</b>.';
+      } else { L = ''; F = escHtml(av.erroModelo || 'Confira os números marcados no painel.'); }
+    } else if (m === 'expressao') {
+      const e = exprAtual(), st = s.expr;
+      if (e.erroLeitura) { L = ''; F = escHtml(e.erroLeitura); }
+      else {
+        const passo = Math.min(st.passo, e.passos.length);
+        L = linhaStat('Expressão', escHtml(e.original)) + linhaStat('Etapa', `${fmtInt(passo)} de ${fmtInt(e.passos.length)}`) + linhaStat('Valor', passo >= e.passos.length && e.valor !== null ? fmtInt(e.valor) : '?', 'green');
+        F = `<ol class="nat-passos">${e.passos.map((p, i) => i < passo ? `<li><b>${escHtml(p.conta)}</b> → ${escHtml(p.depois)}<span class="porque">${p.porque}</span></li>` : i === passo ? `<li class="atual">${p.erro ? '⚠ ' + escHtml(p.erro) : 'Próxima: ' + escHtml(p.antes.filter(x => x.d).map(x => x.txt.trim()).join(''))}<span class="porque">${p.erro ? '' : p.porque}</span></li>` : '').join('')}</ol>`;
+        if (!e.passos.length) F = 'Esta expressão já é um número.';
+        if (st.erroComum) {
+          const c = e.comum;
+          F += `<div class="nat-erro-comum">${!c.mistura ? 'Esta expressão não mistura + ou − com × ou ÷: da esquerda para a direita já é a ordem certa.'
+            : !c.ok ? 'Da esquerda para a direita (errado), a conta nem daria um número.'
+              : `<b>Erro comum</b> (da esquerda para a direita, sem olhar a ordem): ${escHtml(c.contas.join('; '))} → <b>${escHtml(c.texto)}</b>.${e.valor !== null ? ` O certo é <b>${fmtInt(e.valor)}</b>: × e ÷ vêm antes de + e −.` : ''}`}</div>`;
+        }
+      }
+    } else {
+      const st = s.pot;
+      if (st.sub === 'raiz') {
+        const r = contaRaiz(st.N);
+        L = linhaStat('Blocos', fmtInt(st.N)) + linhaStat('Raiz', r.exata ? fmtInt(r.s) : 'não é exata', 'green');
+        F = r.exata ? `Com <b>${fmtInt(st.N)}</b> blocos dá para montar um quadrado de lado <b>${fmtInt(r.s)}</b>: √${fmtInt(st.N)} = ${fmtInt(r.s)}, porque ${fmtInt(r.s)} × ${fmtInt(r.s)} = ${fmtInt(st.N)}.`
+          : `${escHtml(r.texto)}. O maior quadrado tem lado <b>${fmtInt(r.s)}</b> (${fmtInt(r.s * r.s)} blocos) e ${r.sobra === 1 ? 'sobra 1' : `sobram <b>${fmtInt(r.sobra)}</b>`}; para o lado ${fmtInt(r.s + 1)} ${r.falta === 1 ? 'falta 1 bloco' : `faltam ${fmtInt(r.falta)} blocos`}. A raiz quadrada exata só existe quando os blocos formam um quadrado.`;
+      } else {
+        const e = st.sub === 'cubo' ? 3 : 2, c = contaPotencia(st.n, e);
+        L = c.erro ? '' : linhaStat('Lado n', fmtInt(st.n)) + linhaStat(e === 3 ? 'Blocos do cubo' : 'Blocos do quadrado', fmtInt(c.v), 'green');
+        F = c.erro ? escHtml(c.erro) : (e === 2 ? `${c.texto}: ${fmtInt(st.n)} filas de ${fmtInt(st.n)} blocos. O quadrado de lado n tem n × n blocos (n²: "n ao quadrado").` : `${c.texto}: ${fmtInt(st.n)} camadas de ${fmtInt(st.n)} × ${fmtInt(st.n)} = ${fmtInt(st.n * st.n)} blocos.`);
+      }
+    }
+    linhasEl.innerHTML = L; fb.innerHTML = F; info.textContent = I || (natAnim ? 'Repartindo…' : '');
+  }
+  function avisoTetoArranjo() { return `Acima de ${fmtInt(TETO_ARRANJO)} caixas ou de ${fmtInt(TETO_LADO_ARRANJO)} por lado, a pilha aparece em escala (desenho reduzido). A conta vale para qualquer número.`; }
+
+  // ---- controles ----
+  const NAT_PARAMS = { caixas: 'natCaixasParams', barras: 'natBarrasParams', expressao: 'natExprParams', potencia: 'natPotParams' };
+  function vistaNaturais() { const s = natSt(); return s.mode === 'barras' || s.mode === 'expressao' || (s.mode === 'potencia' && s.pot.sub !== 'cubo') ? '2d' : '3d'; }
+  function planoNaturais() { const s = natSt(); return s.mode === 'caixas' && s.caixas.sub === 'arranjo' ? 'cima' : 'frente'; }
+  function marcarBotoes(sel, attr, valor) { document.querySelectorAll(sel).forEach(b => { const a = b.dataset[attr] === String(valor); b.classList.toggle('active', a); b.setAttribute('aria-pressed', a ? 'true' : 'false'); }); }
+  function refazerNaturais(novaVista) { terminarAnimacoesNaturais(); if (novaVista) { vistaDaAba(); atualizarDica(); } natSt().chaveQuadro = ''; rebuild(); }
+  function trocarModoNaturais(modo) {
+    natSt().mode = modo;
+    marcarBotoes('.nat-mode-btn', 'mode', modo);
+    Object.keys(NAT_PARAMS).forEach(k => document.getElementById(NAT_PARAMS[k]).classList.toggle('hidden', k !== modo));
+    if (modo === 'barras') renderBarrasInputs();
+    refazerNaturais(true);
+  }
+  document.querySelectorAll('.nat-mode-btn').forEach(b => b.addEventListener('click', () => trocarModoNaturais(b.dataset.mode)));
+  function trocarSubCaixas(sub) {
+    caixasSt().sub = sub;
+    marcarBotoes('.nat-caixas-btn', 'sub', sub);
+    document.getElementById('natArranjoBox').classList.toggle('hidden', sub !== 'arranjo');
+    document.getElementById('natRepartirBox').classList.toggle('hidden', sub !== 'repartir');
+    refazerNaturais(true);
+  }
+  document.querySelectorAll('.nat-caixas-btn').forEach(b => b.addEventListener('click', () => trocarSubCaixas(b.dataset.sub)));
+  // Enquanto digita, aplica só o que serve; ao sair da caixa (change), marca o que não serve.
+  function ligarCampo(id, validar, aplicar, aviso, info, grupo) {
+    const inp = document.getElementById(id), avisoEl = document.getElementById(aviso);
+    const doGrupo = () => (grupo || [id]).map(i => document.getElementById(i));
+    const f = (final) => {
+      const r = validar(inp.value);
+      if (r.erro) { if (final) { marcar(inp, r.erro); mostrarAvisos(avisoEl, doGrupo(), info ? info() : ''); } return; }
+      marcar(inp, '');
+      if (final && !ehConta(inp.value)) inp.value = fmtInt(r.v);
+      aplicar(r);
+      mostrarAvisos(avisoEl, doGrupo(), info ? info() : '');
+    };
+    inp.addEventListener('input', () => f(false));
+    inp.addEventListener('change', () => f(true));
+  }
+  Object.keys(NAT_CAMPOS).forEach(id => {
+    const c = NAT_CAMPOS[id];
+    ligarCampo(id, t => validarNatural(t, c.nome, c.ex, c.min, c.erroMin), r => { if (caixasSt()[c.k] !== r.v) { caixasSt()[c.k] = r.v; rebuildNoQuadro(); } }, 'natArranjoAviso', () => contaArranjo(caixasSt().filas, caixasSt().colunas, caixasSt().camadas).desenha ? '' : avisoTetoArranjo(), Object.keys(NAT_CAMPOS));
+  });
+  ligarCampo('natItens', validarItens, r => { const st = caixasSt(); if (st.itens !== r.v || st.contaItens !== (r.conta || '')) { st.itens = r.v; st.contaItens = r.conta || ''; st.embalado = false; terminarAnimacoesNaturais(); rebuildNoQuadro(); } }, 'natRepartirAviso', null, ['natItens', 'natPorCaixa']);
+  ligarCampo('natPorCaixa', t => validarPorCaixa(t, caixasSt().como), r => { const st = caixasSt(); if (st.porCaixa !== r.v) { st.porCaixa = r.v; st.embalado = false; terminarAnimacoesNaturais(); rebuildNoQuadro(); } }, 'natRepartirAviso', null, ['natItens', 'natPorCaixa']);
+  function trocarComo(como) {
+    const st = caixasSt(); st.como = como; st.embalado = false;
+    marcarBotoes('.nat-como-btn', 'como', como);
+    document.getElementById('natPorCaixaRotulo').textContent = como === 'grupos' ? 'Entre quantos grupos' : 'Cabem em cada caixa';
+    refazerNaturais(false);
+  }
+  document.querySelectorAll('.nat-como-btn').forEach(b => b.addEventListener('click', () => trocarComo(b.dataset.como)));
+  document.getElementById('natEmbalarBtn').addEventListener('click', embalar);
+  document.getElementById('natDesembalarBtn').addEventListener('click', () => { caixasSt().embalado = false; refazerNaturais(false); });
+  // Divisores do número de itens: a aba MMC e MDC já mostra (piso N × N: os divisores do lado viram as lajotas).
+  document.getElementById('natDivisoresBtn').addEventListener('click', () => {
+    const N = caixasSt().itens;
+    if (N < 1) { marcarCampo(document.getElementById('natItens'), document.getElementById('natRepartirAviso'), '0 é múltiplo de todos os números: os divisores só fazem sentido a partir de 1.'); return; }
+    clicar('.tab-btn[data-tab="mmcmdc"]');
+    aulaPiso(N, N);
+  });
+
+  // barras
+  function renderBarrasInputs() {
+    const b = natSt().barras, box = document.getElementById('natBarrasInputs'), pedido = pedidoBarras(), dados = dadosDasBarras(b.tipo, pedido, b.n);
+    document.getElementById('natBarrasPartesN').classList.toggle('hidden', b.tipo !== 'partes');
+    const campos = camposBarras(b.tipo, b.n);
+    const av = avaliarBarras();
+    let html = campos.map(c => {
+      const dado = dados.includes(c.k), ehPedido = c.pede !== undefined && (c.pede === pedido || (c.pede === 'unidade' && pedido.startsWith('unidade')));
+      let valor = b.txt[c.k];
+      if (!dado) { const mo = av.modelo; valor = ehPedido ? (b.revelado && mo ? fmtInt(mo.resposta) : '?') : (b.revelado && mo ? fmtInt(valorDoCampo(mo, c.k)) : '…'); }
+      const pede = c.pede !== undefined ? `<button class="ctrl-btn nat-pede${ehPedido ? ' active' : ''}" data-campo="${c.k}" aria-pressed="${ehPedido}" aria-label="O problema pede: ${c.rot}">?</button>` : '<span style="flex:0 0 40px;"></span>';
+      return `<div class="nat-barra-linha"><label for="natB_${c.k}">${c.rot}</label><input type="text" id="natB_${c.k}" class="campo nat-barra-input" data-campo="${c.k}" inputmode="text" autocomplete="off" value="${valor}"${dado ? '' : ' disabled'}>${pede}</div>`;
+    }).join('');
+    if (b.tipo === 'vezes' && pedido.startsWith('unidade')) html += `<div style="display:flex; gap:6px; align-items:center; margin:4px 0 6px;"><span style="font-size:12px; font-weight:700; flex:1;">Sabendo:</span><button class="ctrl-btn nat-sabe-btn${b.vezesSabe === 'maior' ? ' active' : ''}" data-sabe="maior" aria-pressed="${b.vezesSabe === 'maior'}">a barra maior</button><button class="ctrl-btn nat-sabe-btn${b.vezesSabe === 'total' ? ' active' : ''}" data-sabe="total" aria-pressed="${b.vezesSabe === 'total'}">o total</button></div>`;
+    box.innerHTML = html;
+    box.querySelectorAll('.nat-barra-input').forEach(inp => {
+      const k = inp.dataset.campo;
+      if (av.erros && av.erros[k]) marcar(inp, av.erros[k]);
+      const f = (final) => {
+        b.txt[k] = inp.value;
+        const r = validarNaturalOuConta(inp.value, 'o valor', '12', k === 'vezes' ? 1 : 0, 'Use pelo menos 1 vez (a barra maior é feita de partes iguais à menor).');
+        if (r.erro) { if (final) marcar(inp, r.erro); } else { marcar(inp, ''); if (final && !r.conta) { inp.value = fmtInt(r.v); b.txt[k] = inp.value; } }
+        b.revelado = false;
+        avisosBarras();
+        rebuildNoQuadro();
+      };
+      inp.addEventListener('input', () => f(false));
+      inp.addEventListener('change', () => { f(true); renderBarrasInputs(); });
+    });
+    box.querySelectorAll('.nat-pede').forEach(bt => bt.addEventListener('click', () => {
+      const c = campos.find(x => x.k === bt.dataset.campo);
+      if (b.tipo === 'vezes' && c.pede === 'unidade') b.pedidos.vezes = b.vezesSabe === 'maior' ? 'unidade' : 'unidadeT';
+      else b.pedidos[b.tipo] = c.pede;
+      b.revelado = false;
+      renderBarrasInputs(); refazerNaturais(false);
+    }));
+    box.querySelectorAll('.nat-sabe-btn').forEach(bt => bt.addEventListener('click', () => {
+      b.vezesSabe = bt.dataset.sabe; b.pedidos.vezes = b.vezesSabe === 'maior' ? 'unidade' : 'unidadeT'; b.revelado = false;
+      renderBarrasInputs(); refazerNaturais(false);
+    }));
+    avisosBarras();
+  }
+  function valorDoCampo(mo, k) { if (k.startsWith('p') && mo.partes) return mo.partes[+k.slice(1)]; return mo[k] !== undefined ? mo[k] : 0; }
+  function avisosBarras() {
+    const av = avaliarBarras(), el = document.getElementById('natBarrasAviso');
+    const inputs = document.querySelectorAll('.nat-barra-input');
+    const k = av.modelo && natSt().barras.tipo === 'vezes' ? av.modelo.vezes : 0;
+    mostrarAvisos(el, inputs, k > TETO_UNIDADES_BARRA ? `Com mais de ${fmtInt(TETO_UNIDADES_BARRA)} vezes, a barra maior aparece como um bloco só (desenho reduzido); a conta vale para qualquer número.` : '');
+    if (!el.textContent && av.erroModelo) { el.textContent = '⚠ ' + av.erroModelo; el.classList.add('aviso-erro'); }
+  }
+  document.querySelectorAll('.nat-barras-btn').forEach(bt => bt.addEventListener('click', () => {
+    natSt().barras.tipo = bt.dataset.tipo; natSt().barras.revelado = false;
+    marcarBotoes('.nat-barras-btn', 'tipo', bt.dataset.tipo);
+    renderBarrasInputs(); refazerNaturais(false);
+  }));
+  document.querySelectorAll('.nat-npartes-btn').forEach(bt => bt.addEventListener('click', () => {
+    const b = natSt().barras; b.n = parseInt(bt.dataset.n, 10); b.revelado = false;
+    if (typeof b.pedidos.partes === 'number' && b.pedidos.partes >= b.n) b.pedidos.partes = b.n - 1;
+    marcarBotoes('.nat-npartes-btn', 'n', b.n);
+    renderBarrasInputs(); refazerNaturais(false);
+  }));
+  function revelarBarras(v) { natSt().barras.revelado = v; renderBarrasInputs(); rebuild(); }
+  document.getElementById('natBarrasRevelarBtn').addEventListener('click', () => revelarBarras(true));
+  document.getElementById('natBarrasEsconderBtn').addEventListener('click', () => revelarBarras(false));
+
+  // expressão
+  const EXEMPLOS_EXPR = ['4 + 2 × (9 − 3)', '30 − 12 ÷ 4 × 2', '2⁴ + √49 × 3', '{50 − [3 × (12 − 7) + 5]} ÷ 6', '(7 + 8) × 6 − 4²'];
+  function aplicarExpressao(final) {
+    const inp = document.getElementById('natExprInput'), st = natSt().expr;
+    const e = lerExpressao(inp.value);
+    if (e.erro) { if (final || !inp.value.trim()) { marcarCampo(inp, document.getElementById('natExprAviso'), e.erro); st.texto = inp.value; st.passo = 0; rebuildNoQuadro(); } return; }
+    marcarCampo(inp, document.getElementById('natExprAviso'), '');
+    if (st.texto !== inp.value) { st.texto = inp.value; st.passo = 0; rebuildNoQuadro(); }
+  }
+  const exprInp = document.getElementById('natExprInput');
+  exprInp.addEventListener('input', () => aplicarExpressao(false));
+  exprInp.addEventListener('change', () => aplicarExpressao(true));
+  exprInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); aplicarExpressao(true); } });
+  function definirExpressao(t) { exprInp.value = t; aplicarExpressao(true); }
+  document.querySelectorAll('.nat-tecla-btn').forEach(bt => bt.addEventListener('click', () => {
+    const t = bt.dataset.tecla, v = exprInp.value;
+    const i = typeof exprInp.selectionStart === 'number' ? exprInp.selectionStart : v.length, j = typeof exprInp.selectionEnd === 'number' ? exprInp.selectionEnd : v.length;
+    const ins = t === '²' ? '²' : (t === '√' ? '√' : ' ' + t + ' ');
+    exprInp.value = (v.slice(0, i) + ins + v.slice(j)).replace(/\s{2,}/g, ' ');
+    aplicarExpressao(false);
+    if (exprInp.focus) exprInp.focus();
+  }));
+  function passoExpressao(delta) {
+    const st = natSt().expr, e = exprAtual();
+    if (e.erroLeitura) return;
+    const max = e.erro ? e.passos.length - 1 : e.passos.length;
+    st.passo = Math.max(0, Math.min(max, delta === Infinity ? max : st.passo + delta));
+    rebuild();
+  }
+  document.getElementById('natExprProximoBtn').addEventListener('click', () => passoExpressao(1));
+  document.getElementById('natExprTudoBtn').addEventListener('click', () => passoExpressao(Infinity));
+  document.getElementById('natExprRecomecarBtn').addEventListener('click', () => { natSt().expr.passo = 0; rebuild(); });
+  document.getElementById('natExprErroBtn').addEventListener('click', () => {
+    const st = natSt().expr; st.erroComum = !st.erroComum;
+    document.getElementById('natExprErroBtn').classList.toggle('active', st.erroComum);
+    document.getElementById('natExprErroBtn').setAttribute('aria-pressed', st.erroComum ? 'true' : 'false');
+    rebuild();
+  });
+  document.getElementById('natExprExemplos').innerHTML = EXEMPLOS_EXPR.map((t, i) => `<button class="ctrl-btn nat-exemplo-btn" data-i="${i}" style="padding:7px 9px;">${t}</button>`).join('');
+  document.querySelectorAll('.nat-exemplo-btn').forEach(bt => bt.addEventListener('click', () => definirExpressao(EXEMPLOS_EXPR[+bt.dataset.i])));
+
+  // potência e raiz
+  function trocarSubPot(sub) {
+    natSt().pot.sub = sub;
+    marcarBotoes('.nat-pot-btn', 'sub', sub);
+    document.getElementById('natBaseRow').classList.toggle('hidden', sub === 'raiz');
+    document.getElementById('natRadRow').classList.toggle('hidden', sub !== 'raiz');
+    document.querySelector('#natBaseRow label').textContent = sub === 'cubo' ? 'Aresta n' : 'Lado n';
+    refazerNaturais(true);
+  }
+  document.querySelectorAll('.nat-pot-btn').forEach(b => b.addEventListener('click', () => trocarSubPot(b.dataset.sub)));
+  ligarCampo('natBase', validarBase, r => { if (natSt().pot.n !== r.v) { natSt().pot.n = r.v; rebuildNoQuadro(); } }, 'natPotAviso', () => {
+    const st = natSt().pot, e = st.sub === 'cubo' ? 3 : 2, c = contaPotencia(st.n, e);
+    return c.erro || c.desenha ? '' : `Acima de ${fmtInt(e === 3 ? TETO_CUBO : TETO_QUADRADO)} de lado, o desenho fica reduzido; a conta vale para qualquer número.`;
+  });
+  ligarCampo('natRadicando', validarRadicando, r => { if (natSt().pot.N !== r.v) { natSt().pot.N = r.v; rebuildNoQuadro(); } }, 'natPotAviso', () => contaRaiz(natSt().pot.N).desenha ? '' : `Acima de ${fmtInt(TETO_QUADRADO * TETO_QUADRADO)} blocos, o desenho fica reduzido; a conta vale para qualquer número.`);
+  renderBarrasInputs();
+
   // ================= Top-level tab switching =================
   function resetFracoesCamera() {
     const st = state.fracoes;
@@ -2377,7 +3709,7 @@
     controls.update();
   }
 
-  const SUBTITULOS = { reta: 'Reta numérica — posicione o número certo na marca certa', mmcmdc: 'MMC com sapos na reta · MDC com lajotas no piso · fatores primos', fracoes: 'Barras de frações — compare equivalências e opere com frações', dinheiro: 'Descontos sucessivos e juros simples', balanca: 'Balança de operações — resolva equações mantendo o equilíbrio' };
+  const SUBTITULOS = { reta: 'Reta numérica — posicione o número certo na marca certa', mmcmdc: 'MMC com sapos na reta · MDC com lajotas no piso · fatores primos', fracoes: 'Barras de frações — compare equivalências e opere com frações', dinheiro: 'Descontos sucessivos e juros simples', balanca: 'Balança de operações — resolva equações mantendo o equilíbrio', naturais: 'Números naturais — caixas (× e ÷ com resto), barras, expressões, potências e raízes' };
   const DICAS = {
     reta: 'Zoom: botões + e −, pinça ou roda do mouse · arraste o vazio para deslizar a régua · arraste a bolinha (ou use as setas ← →)',
     mmcmdc: 'Digite os pulos dos sapos, peça a aposta da turma e toque em "Pular" ou "Pular até o fim"',
@@ -2389,10 +3721,19 @@
     fracDiv: 'Arraste a Fração A e depois a Fração B (dedo ou mouse) para os espaços',
     dinheiro: 'Digite os valores no painel',
     balanca: 'Digite a equação e toque em "Próximo" para ver cada passo da resolução',
+    natArranjo: 'Digite filas, colunas e camadas: a pilha mostra a multiplicação',
+    natRepartir: 'Digite os itens e o tamanho da caixa, peça a aposta da turma e toque em "Repartir"',
+    natBarras: 'Monte o problema em barras, marque o "?" e toque em "Mostrar a conta"',
+    natExpr: 'Digite a expressão e toque em "Próxima etapa": a conta da vez fica em destaque',
+    natPot: 'Digite o lado (ou os blocos da raiz): os blocos mostram a potência',
   };
   // A dica do topo (e a da gaveta, no celular) segue a aba e o modo atuais.
   function chaveDica() {
     if (state.tab === 'mmcmdc') return { mdc: 'mdc', fatores: 'fatores' }[state.mmcmdc.mode] || 'mmcmdc';
+    if (state.tab === 'naturais') {
+      const n = state.naturais;
+      return n.mode === 'caixas' ? (n.caixas.sub === 'repartir' ? 'natRepartir' : 'natArranjo') : { barras: 'natBarras', expressao: 'natExpr', potencia: 'natPot' }[n.mode];
+    }
     if (state.tab === 'fracoes' && state.fracoes.mode === 'operar') {
       return { somar: 'fracSomar', multiplicar: 'fracMult', dividir: 'fracDiv' }[state.fracoes.opOperation] || 'fracoes';
     }
@@ -2411,7 +3752,7 @@
     fixa: '',
   };
   // ---------------- Endereço #aba=<slug> e bloco "Praticar" ----------------
-  const NOMES_ABA = { reta: 'Reta Numérica', mmcmdc: 'MMC e MDC', fracoes: 'Frações Equivalentes', dinheiro: 'Descontos e Juros', balanca: 'Balança de Operações' };
+  const NOMES_ABA = { reta: 'Reta Numérica', mmcmdc: 'MMC e MDC', fracoes: 'Frações Equivalentes', dinheiro: 'Descontos e Juros', balanca: 'Balança de Operações', naturais: 'Números naturais' };
   function abaDoSlug(slug) {
     if (!slug) return null;
     if (NOMES_ABA[slug]) return slug; // também aceita o nome interno (reta, mmcmdc, …)
@@ -2436,6 +3777,7 @@
     fracoes: ['9N6', '9N4', '9N5', '9N9'],
     dinheiro: ['9N11', '9N12'],
     balanca: ['9A5', '9A2'],
+    naturais: ['9N13'],
   };
   const TITULOS_LISTA = {
     '9N1': 'MMC e MDC', '9N2': 'Números inteiros na reta', '9N3': 'Operações com números inteiros', '9N4': 'Significados de fração',
@@ -2444,6 +3786,7 @@
     '9N9': 'Problemas com operações com frações e decimais', '9N10': 'Números irracionais e radicais',
     '9N11': 'Porcentagem, acréscimos e descontos', '9N12': 'Juros simples',
     '9A2': 'Equações e inequações que representam problemas', '9A5': 'Problemas com equações do 1º grau',
+    '9N13': 'Números naturais e operações',
   };
   const QUESTOES_POR_LISTA = 25;
   document.querySelectorAll('.praticar').forEach(bloco => {
@@ -2456,11 +3799,13 @@
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       terminarAnimacoesMmcMdc();
+      terminarAnimacoesNaturais();
       state.tab = btn.dataset.tab;
       document.querySelectorAll('.tab-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
       document.querySelectorAll('.tabpanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
       document.querySelectorAll('.statspanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== state.tab));
       document.getElementById('topSubtitle').textContent = SUBTITULOS[state.tab];
+      aplicarProjecao(); // Fase 7a: a área livre da aba Números naturais desvia dos botões (nas outras abas, nada muda)
       vistaDaAba(); // cada aba abre na sua vista padrão (2D ou 3D): nada "vaza" da aba anterior
       atualizarDica();
       atualizarEndereco();
@@ -2478,6 +3823,9 @@
       } else if (state.tab === 'balanca') {
         controls.enableDamping = true; controls.dampingFactor = 0.1;
         resetBalancaCamera();
+      } else if (state.tab === 'naturais') { // cada ferramenta se enquadra ao ser desenhada
+        controls.enableDamping = true; controls.dampingFactor = 0.1;
+        state.naturais.chaveQuadro = '';
       } else { // mmcmdc: cada cena se enquadra ao ser desenhada
         controls.enableDamping = true; controls.dampingFactor = 0.1;
         state.mmcmdc.sapos.chaveQuadro = ''; state.mmcmdc.piso.chaveQuadro = ''; state.mmcmdc.fat.chaveQuadro = '';
@@ -3767,6 +5115,8 @@
       planeGroup.add(buildDinheiroGroup());
     } else if (state.tab === 'balanca') {
       planeGroup.add(buildBalancaGroup());
+    } else if (state.tab === 'naturais') {
+      planeGroup.add(buildNaturaisGroup());
     } else {
       planeGroup.add(buildRetaGroup());
     }
@@ -4128,6 +5478,7 @@
     medirTopo();
     aplicarProjecao();
     if (state.tab === 'mmcmdc') rebuildNoQuadro(); // rótulos dos sapos mudam de tamanho no celular
+    if (state.tab === 'naturais') { state.naturais.chaveQuadro = ''; rebuildNoQuadro(); }
   }
   if (telaEstreita.addEventListener) telaEstreita.addEventListener('change', aoMudarLargura);
   else if (telaEstreita.addListener) telaEstreita.addListener(aoMudarLargura);
@@ -4258,6 +5609,7 @@
     if (rebuildPendente) rebuild();
     if (vista.anim) passoAnimacaoVista(performance.now());
     animacoesMmcMdc(performance.now()); // pulos dos sapos, lajotas caindo, cortes de Euclides
+    animacoesNaturais(performance.now()); // caixas da cooperativa sendo enchidas (Números naturais)
     if (controls.enabled) controls.update(); // com amortecimento, dispara 'change' enquanto se move
     if (precisaRender) {
       precisaRender = false;
@@ -4373,6 +5725,56 @@
     const n = computeBalancaSteps(state.balanca.a, state.balanca.b, state.balanca.c).length;
     state.balanca.stepIndex = k < 0 ? n - 1 : Math.min(k, n - 1);
     rebuild();
+  }
+
+  // Números naturais (Fase 7a): cada preparar() deixa a ferramenta no ponto de partida (sem animação no ar).
+  function aulaNatModo(m) {
+    terminarAnimacoesNaturais();
+    if (natSt().mode !== m) clicar(`.nat-mode-btn[data-mode="${m}"]`);
+  }
+  function aulaCaixas(sub) { aulaNatModo('caixas'); if (caixasSt().sub !== sub) clicar(`.nat-caixas-btn[data-sub="${sub}"]`); }
+  function aulaRepartir(N, c, como) {
+    aulaCaixas('repartir');
+    if (caixasSt().como !== como) clicar(`.nat-como-btn[data-como="${como}"]`);
+    const st = caixasSt();
+    document.getElementById('natItens').value = fmtInt(N); document.getElementById('natPorCaixa').value = fmtInt(c);
+    ['natItens', 'natPorCaixa'].forEach(id => marcar(document.getElementById(id), ''));
+    marcarCampo(null, document.getElementById('natRepartirAviso'), '');
+    st.itens = N; st.contaItens = ''; st.porCaixa = c; st.embalado = false;
+    refazerNaturais(true);
+  }
+  function aulaArranjo(f, c, k) {
+    aulaCaixas('arranjo');
+    const st = caixasSt();
+    [['natFilas', f], ['natColunas', c], ['natCamadas', k]].forEach(([id, v]) => { document.getElementById(id).value = fmtInt(v); marcar(document.getElementById(id), ''); });
+    marcarCampo(null, document.getElementById('natArranjoAviso'), '');
+    st.filas = f; st.colunas = c; st.camadas = k;
+    refazerNaturais(true);
+  }
+  function aulaExpressao(t) {
+    aulaNatModo('expressao');
+    const st = natSt().expr;
+    definirExpressao(t);
+    st.passo = 0;
+    if (st.erroComum) clicar('#natExprErroBtn');
+    refazerNaturais(true);
+  }
+  function aulaBarrasVezes(k, extra, total) {
+    aulaNatModo('barras');
+    const b = natSt().barras;
+    if (b.tipo !== 'vezes') clicar('.nat-barras-btn[data-tipo="vezes"]');
+    b.txt.vezes = fmtInt(k); b.txt.extra = fmtInt(extra); b.txt.total = fmtInt(total);
+    b.vezesSabe = 'total'; b.pedidos.vezes = 'unidadeT'; b.revelado = false;
+    renderBarrasInputs();
+    refazerNaturais(true);
+  }
+  function aulaPotencia(sub, n) {
+    aulaNatModo('potencia');
+    if (natSt().pot.sub !== sub) clicar(`.nat-pot-btn[data-sub="${sub}"]`);
+    const inp = document.getElementById(sub === 'raiz' ? 'natRadicando' : 'natBase');
+    inp.value = fmtInt(n); marcarCampo(inp, document.getElementById('natPotAviso'), '');
+    if (sub === 'raiz') natSt().pot.N = n; else natSt().pot.n = n;
+    refazerNaturais(true);
   }
 
   const M = MENOS;
@@ -4571,6 +5973,48 @@
         resposta: 'x = 5/2 = 2,5.',
         porque: 'Tirando 1 dos dois lados, 2x = 5; dividindo por 2, x = 5/2 = 2,5 (a solução não precisa ser inteira). Conferindo: 2 × 2,5 + 1 = 6.' },
     ],
+    'numeros-naturais': [
+      { id: 'nat-cooperativa',
+        pergunta: 'Uma cooperativa de caju do interior do Ceará tem <b>230 cajus</b> para levar à feira em caixas de <b>12</b>. Quantas caixas, no mínimo, ela precisa para levar todos?',
+        alternativas: ['19 caixas', '2 caixas', '20 caixas', '23 caixas'],
+        correta: 2,
+        preparar() { aulaRepartir(230, 12, 'caixas'); },
+        fazer() { embalar(); return 'Reparti os 230 cajus em caixas de 12.'; },
+        resposta: '20 caixas: 230 ÷ 12 = 19 e sobram 2 cajus, que precisam de mais uma caixa.',
+        porque: '12 × 19 = 228; os 2 cajus que sobram não podem ficar de fora. Por isso são 19 + 1 = 20 caixas, mesmo com a última incompleta.' },
+      { id: 'nat-camadas',
+        pergunta: 'Na cooperativa, uma camada de caixas tem <b>4 filas e 5 colunas</b>. Se empilharmos <b>3 camadas</b> iguais, quantas caixas teremos?',
+        alternativas: ['60 caixas', '12 caixas', '23 caixas', '20 caixas'],
+        correta: 0,
+        preparar() { aulaArranjo(4, 5, 1); },
+        fazer() { document.getElementById('natCamadas').value = '3'; caixasSt().camadas = 3; refazerNaturais(false); return 'Empilhei mais 2 camadas iguais: agora são 3.'; },
+        resposta: '60 caixas: 4 × 5 × 3 = 60.',
+        porque: 'Cada camada tem 4 × 5 = 20 caixas; 3 camadas iguais são 3 × 20 = 60. Somar 4 + 5 + 3 = 12 não conta as caixas.' },
+      { id: 'nat-ordem',
+        pergunta: 'Quanto vale a expressão <b>18 − 6 ÷ 3 × 2</b>?',
+        alternativas: ['8', '17', '12', '14'],
+        correta: 3,
+        preparar() { aulaExpressao('18 − 6 ÷ 3 × 2'); },
+        fazer() { passoExpressao(Infinity); if (!natSt().expr.erroComum) clicar('#natExprErroBtn'); return 'Resolvi uma etapa por vez e mostrei o erro comum (da esquerda para a direita).'; },
+        resposta: '14: 6 ÷ 3 = 2; 2 × 2 = 4; 18 − 4 = 14.',
+        porque: '÷ e × vêm antes do −, da esquerda para a direita. Fazendo tudo da esquerda para a direita (18 − 6 = 12; 12 ÷ 3 = 4; 4 × 2 = 8), chega-se ao 8, que está errado.' },
+      { id: 'nat-quermesse',
+        pergunta: 'Na quermesse, a barraca de pamonha vendeu o <b>triplo</b> de lanches da barraca de tapioca. Juntas, venderam <b>84</b>. Quantos lanches a barraca de tapioca vendeu?',
+        alternativas: ['28', '21', '63', '81'],
+        correta: 1,
+        preparar() { aulaBarrasVezes(3, 0, 84); },
+        fazer() { revelarBarras(true); return 'Mostrei a conta: as 4 partes iguais das duas barras.'; },
+        resposta: '21: são 3 + 1 = 4 partes iguais, e 84 ÷ 4 = 21.',
+        porque: 'A tapioca é 1 parte e a pamonha, 3 partes iguais a ela. 84 ÷ 3 = 28 esquece a parte da tapioca; a pamonha vendeu 3 × 21 = 63.' },
+      { id: 'nat-quadrado',
+        pergunta: 'Um quadrado de <b>5 por 5</b> tem 25 blocos. Se o lado passar para <b>10</b> (o dobro), quantos blocos o quadrado terá?',
+        alternativas: ['50 blocos (o dobro)', '35 blocos', '100 blocos', '125 blocos'],
+        correta: 2,
+        preparar() { aulaPotencia('quadrado', 5); },
+        fazer() { aulaPotencia('quadrado', 10); return 'Mudei o lado de 5 para 10.'; },
+        resposta: '100 blocos: 10² = 10 × 10 = 100.',
+        porque: 'Dobrar o lado dobra as filas e também as colunas: 2 × 2 = 4 vezes mais blocos (4 × 25 = 100). 125 seria 5³, um cubo.' },
+    ],
   };
 
   // Painéis: no modo aula, recolhidos (o professor ainda abre pelo botão); ao sair, como estavam.
@@ -4596,6 +6040,7 @@
   }
   // Para os testes em node (revisao/testes-numeros).
   window.__numeros = { state, PERGUNTAS_AULA, R, valueToWorld, computeBalancaSteps,
+    naturais: { anim: () => natAnim, exprAtual, avaliarBarras, BARRA_L, TETO_ARRANJO, TETO_LADO_ARRANJO, TETO_ITENS, TETO_CAIXAS_REP, TETO_POR_CAIXA, TETO_QUADRADO, TETO_CUBO, TETO_UNIDADES_BARRA, vista: () => vista.modo },
     mmcmdc: { xDaCasa, topoDegrau, frenteDegrau, zDegrau, escalaPiso, dadosFatores, REGIOES_VENN, VENN_R, VENN_D, VENN_CY, sapoAnim: () => sapoAnim, pisoAnim: () => pisoAnim, TETO_CASAS, TETO_PULOS, TETO_LAJOTAS, TETO_QUADRADOS, TETO_VENN, TETO_BOLINHAS, TETO_FATORAR } };
 
   // ---------------- Início ----------------

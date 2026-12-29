@@ -475,6 +475,11 @@
     /* Barra de anotações: só a caneta à vista; o resto aparece quando a caneta está ligada. */
     #annotateToolbar { left: auto; right: 8px; bottom: calc(var(--drawer-cur) + 12px); padding: 6px; gap: 6px; }
     #annotateToolbar:not(.open) .annotate-extra { display: none; }
+    /* 29/12 (b): no modo aula, sem lugar abaixo do cartão da pergunta (gaveta aberta em celular
+       pequeno), a caneta se recolhe e o "✏️" da barra da gaveta faz o papel dela (js/algebra.js). */
+    #annotateToolbar.caneta-recolhida { visibility: hidden; }
+    .drawer-btn.drawer-info.drawer-caneta { font-family: inherit; font-size: 18px; }
+    .drawer-btn.drawer-info.drawer-caneta.active { background: var(--red-strong); border-color: var(--red-strong); color: #fff; }
     .annotate-btn { width: 44px; height: 44px; }
   }
 
@@ -560,6 +565,7 @@
 <div id="drawerBar" role="group" aria-label="Painéis">
   <button type="button" class="drawer-btn active" id="drawerControlsBtn" aria-pressed="true" aria-controls="controls">⚙️ Controles</button>
   <button type="button" class="drawer-btn" id="drawerStatsBtn" aria-pressed="false" aria-controls="stats">📊 Resultados</button>
+  <button type="button" class="drawer-btn drawer-info drawer-caneta hidden" id="canetaMini" aria-pressed="false" aria-label="Caneta: desenhar sobre a tela (ao ligar, a gaveta recolhe)" title="Caneta — desenhar sobre a tela (ao ligar, a gaveta recolhe)">✏️</button>
   <button type="button" class="drawer-btn drawer-info hidden" id="letreiroMini" aria-label="Mostrar o letreiro (recolhe a gaveta)" title="Mostrar o letreiro (recolhe a gaveta)">ⓘ</button>
   <button type="button" class="drawer-btn drawer-collapse" id="drawerCollapseBtn" aria-expanded="true" aria-label="Recolher a gaveta">▾</button>
 </div>
@@ -913,6 +919,6 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/algebra.js?v=2026-12-fase6c"></script>
+<script src="js/algebra.js?v=2026-12-fase7a"></script>
 </body>
 </html>

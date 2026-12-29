@@ -1,6 +1,6 @@
 (function () {
   // Laboratório de Dados e Chance: aba Média, moda e mediana (9P1, Fase 5a), aba Tabela ↔ Gráfico
-  // (9P2, Fase 5b) e aba Ler gráficos e tabelas (9P3, Fase 6b).
+  // (9P2, Fase 5b), aba Ler gráficos e tabelas (9P3, Fase 6b) e aba Probabilidade (9P4, Fase 6c).
   // Mesmo modelo dos outros três laboratórios: cena Three.js desenhada sob demanda, vista 2D de frente
   // (gráfico sem perspectiva) com V para ver em 3D e 0 para a vista padrão, caixas de número livres
   // (Fase 4b) com avisos e tetos, #aba=, bloco Praticar, modo aula (js/aula.js) e caneta.
@@ -79,6 +79,11 @@
     const cima = Math.max(soBotao, comBanner ? 8 + (banner.offsetHeight || 30) + FOLGA_BOTOES : 0);
     const baixo = 12 + Math.max(alto('vistaBar', 44), alto('annotateToolbar', 58)) + FOLGA_BOTOES;
     const MIN_LIVRE = 80; // px: menos que isso, a figura ficaria pequena demais
+    // Fase 6c: com os Resultados abertos no celular, o cartão fica 8 px abaixo do botão e da pílula, com
+    // altura máxima que deixa uma faixa para a figura; a figura é enquadrada embaixo dele (antes o cartão
+    // cobria a cena e encostava na pílula).
+    const cartao = cartaoResultadosCel(H, cima, baixo);
+    if (cartao) return { y0: cartao.base + FOLGA_BOTOES, y1: H - baixo };
     if (H - cima - baixo >= MIN_LIVRE) return { y0: cima, y1: H - baixo };
     // Pílula muito alta (título longo no modo aula de um celular pequeno): ela pode cobrir um canto;
     // os botões, não.
@@ -86,6 +91,39 @@
     // Cena mais baixa que os próprios botões (celular no modo aula com a gaveta aberta): não sobra
     // faixa livre que preste; enquadra na cena toda, como antes.
     return { y0: 0, y1: H };
+  }
+  // Cartão dos Resultados no celular: posição e altura máxima (estilo na própria caixa: vale também no modo
+  // aula), e onde ele termina na cena. Sem cartão aberto (ou em tela larga), devolve null.
+  const FIG_MIN_CEL = 100, CARTAO_MIN = 90;
+  function cartaoResultadosCel(H, cima, baixo) {
+    const st = document.getElementById('stats');
+    if (!st) return null;
+    const s = st.style;
+    if (!telaEstreita.matches || st.classList.contains('panel-collapsed')) {
+      if (s.top) { s.top = ''; s.maxHeight = ''; s.bottom = ''; }
+      return null;
+    }
+    const r = container.getBoundingClientRect(), topoCena = r.top || 0;
+    // Modo aula: o cartão dos Resultados fica na faixa do cartão da pergunta (por cima dele, como os outros
+    // painéis no modo aula: css/aula.css), sem entrar na cena — a figura e a pílula ficam livres.
+    const hdr = document.querySelector('.topbar').getBoundingClientRect().height || 0, faixaAula = topoCena - hdr;
+    if (document.body.classList.contains('modo-aula') && faixaAula >= 80) {
+      const t = Math.round(hdr + 4) + 'px', m = Math.floor(faixaAula - 8) + 'px';
+      if (s.top !== t) s.top = t;
+      if (s.maxHeight !== m) s.maxHeight = m;
+      if (s.bottom !== 'auto') s.bottom = 'auto';
+      return null;
+    }
+    const topo = cima + 2, livre = H - baixo - topo; // cima já tem 6 px de folga: o cartão começa 8 px abaixo
+    if (livre < CARTAO_MIN + FOLGA_BOTOES + 60) return null; // cena baixa demais: fica como antes
+    const fig = Math.max(FIG_MIN_CEL, Math.min(220, livre * 0.45));
+    const max = Math.max(CARTAO_MIN, Math.floor(livre - fig - FOLGA_BOTOES));
+    const topoTela = Math.round(topoCena + topo);
+    if (s.top !== topoTela + 'px') s.top = topoTela + 'px';
+    if (s.maxHeight !== max + 'px') s.maxHeight = max + 'px';
+    if (s.bottom !== 'auto') s.bottom = 'auto';
+    const alto = Math.min(max, st.offsetHeight || max);
+    return { topo, base: topo + alto, max };
   }
   function regiaoLivre() {
     const W = container.clientWidth || window.innerWidth;
@@ -125,7 +163,7 @@
   const vista = { modo: '2d', plano: 'frente', meiaAltura: 5, anim: null, afasta3D: 1 }; // afasta3D: só a vista 3D fica mais longe (figura larga)
   const ORBITA_MAX = THREE.MathUtils.degToRad(85); // na vista 3D, nunca por baixo do gráfico
   const ultimaRegiao = { W: 1, H: 1, x0: 0, x1: 1, y0: 0, y1: 1 };
-  const VISTA_PADRAO = { mmm: '2d', tg: '2d', lg: '2d' }; // gráficos de leitura: sempre de frente
+  const VISTA_PADRAO = { mmm: '2d', tg: '2d', lg: '2d', pb: '2d' }; // gráficos de leitura: sempre de frente (na aba 4, o dado, a urna e a roleta já aparecem em 3D de frente)
   function vistaPadraoDaAba() { return VISTA_PADRAO[state.tab] || '2d'; }
   function tanMeioFov() { return Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)); }
   function movimentoReduzido() {
@@ -296,6 +334,8 @@
     posicionarPilula();
     const r = regiaoLivre();
     Object.assign(ultimaRegiao, { W: r.W, H: r.H, x0: r.x0, x1: r.x1, y0: r.y0, y1: r.y1 });
+    // aba 4: com a área livre alta (celular de gaveta fechada), o objeto vai para cima do gráfico
+    if (state.tab === 'pb' && refsPb && refsPb.regiao !== chaveRegiaoPb()) { state.pb.chaveQuadro = ''; rebuildNoQuadro(); }
     renderer.setSize(r.W, r.H);
     camera.aspect = r.W / r.H;
     deslocarVista(camera, r);
@@ -354,10 +394,12 @@
     raiz.traverse(obj => {
       // (o Sprite do Three usa uma geometria única para todos os sprites: não liberar)
       if (obj.geometry && !obj.isSprite && !obj.geometry.userData.compartilhado) obj.geometry.dispose();
-      if (obj.material && !obj.material.userData.compartilhado) {
-        if (obj.material.map) obj.material.map.dispose();
-        obj.material.dispose();
-      }
+      // (o dado e a moeda da aba 4 têm um material por face: uma lista)
+      (Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : []).forEach(m => {
+        if (m.userData.compartilhado) return;
+        if (m.map) m.map.dispose();
+        m.dispose();
+      });
     });
   }
   function limparCacheRotulosSeGrande() {
@@ -4137,13 +4179,1521 @@
     rebuild();
   }
 
+  // ================= Aba 4: Probabilidade (9P4, Fase 6c) =================
+  // Objetos de chance em 3D (dado, moeda, urna com bolinhas, roleta, cartões e "dois de uma vez") com o
+  // espaço amostral escrito embaixo, o evento escolhido pela turma e P = favoráveis ÷ possíveis como fração
+  // simplificada, decimal e porcentagem (evento certo e impossível com o texto certo). A turma aposta antes;
+  // "Mostrar" revela (destaca os favoráveis). Sorteios de 1, 10, 100 e 1.000: animação 3D só no de 1 (e,
+  // rápida, no de 10); a frequência relativa vai para um gráfico de colunas 2D, de frente, ao lado da
+  // probabilidade ("quanto mais sorteios, mais perto"). O sorteio usa rnd() (os testes injetam uma semente).
+  // ======== FUNÇÕES PURAS (Probabilidade) — início (testadas em node: revisao/testes-dados/pagina_pb.js) ========
+  const PB_TETO_CASOS = 100000;   // casos de um dado, de uma faixa de números ou de "dois de uma vez" (as contas percorrem todos; acima, ficariam lentas no celular)
+  const PB_TETO_FICHAS = 60;      // casos escritos um a um embaixo do objeto (acima, "1, 2, 3, …, 200")
+  const PB_TETO_BOLAS = 60;       // bolinhas desenhadas na urna (acima, uma de cada cor com "× quantidade")
+  const PB_TETO_TIPOS = 10;       // cores (linhas) da urna (com mais, os nomes não cabem embaixo)
+  const PB_TETO_SETORES = 24;     // partes da roleta (com mais, cada parte fica mais fina que 15°: os nomes não cabem)
+  const PB_TETO_CARTOES = 60;     // cartões digitados um a um (a faixa "de 1 a 200" vai até PB_TETO_CASOS)
+  const PB_TETO_LADO = 12;        // dois de uma vez: tabela desenhada até 12 × 12 (com mais, as casas ficam menores que ~20 px no celular)
+  const PB_TETO_BARRAS = 12;      // colunas do gráfico de frequências (acima: "favoráveis" e "não favoráveis")
+  const PB_TETO_SORTEIOS = 1000000; // sorteios guardados (depois disso, é preciso zerar)
+  const PB_MAX_NUM = 1000000n;    // números dos cartões: de −1.000.000 a 1.000.000
+  const PB_MAX_ROT = 14;          // letras no nome de uma cor, de uma parte da roleta ou de um cartão
+  const PB_OBJS = ['dado', 'moeda', 'urna', 'roleta', 'cartoes', 'dois'];
+  const PB_NUM_EV = ['par', 'impar', 'igual', 'maior', 'menor', 'maiorIgual', 'menorIgual', 'multiplo', 'divisor', 'primo', 'escolha'];
+  const PB_DOIS_EV = ['somaIgual', 'somaMaior', 'somaMenor', 'iguais', 'par', 'algum', 'ambos'];
+  const PB_COM_K = ['igual', 'maior', 'menor', 'maiorIgual', 'menorIgual', 'multiplo', 'divisor', 'somaIgual', 'somaMaior', 'somaMenor'];
+  const PB_NOME_EV = { par: 'número par', impar: 'número ímpar', igual: 'igual a…', maior: 'maior que…', menor: 'menor que…', maiorIgual: '… ou mais', menorIgual: '… ou menos',
+    multiplo: 'múltiplo de…', divisor: 'divisor de…', primo: 'número primo', escolha: 'escolher os casos', somaIgual: 'soma igual a…', somaMaior: 'soma maior que…', somaMenor: 'soma menor que…',
+    iguais: 'os dois iguais', algum: '… em pelo menos um', ambos: '… nos dois' };
+  // Cores pelo nome (bolinha "Azul" fica azul); os outros nomes pegam a paleta dos gráficos.
+  const PB_CORES_NOME = [['azu', '#3b8ef0'], ['verm', '#e0483e'], ['verd', '#3ecf8e'], ['amar', '#ffd93d'], ['bran', '#eef2f7'], ['pret', '#3a3f4b'], ['lara', '#ffa94d'],
+    ['cinz', '#9ca3af'], ['rosa', '#ff8fa3'], ['rox', '#c084fc'], ['lil', '#c084fc'], ['marr', '#a0643c'], ['dour', '#e8b923']];
+  function semAcento(t) { return String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+  function corDoNome(nome, i) {
+    const k = semAcento(nome).trim().toLowerCase();
+    const achou = PB_CORES_NOME.find(([w]) => k.startsWith(w));
+    return achou ? achou[1] : PALETA[i % PALETA.length];
+  }
+  function corClara(css) { const n = parseInt(String(css).slice(1), 16); const r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255; return 0.299 * r + 0.587 * g + 0.114 * b > 140; }
+  function listaOu(t) { return t.length <= 1 ? t.join('') : t.slice(0, -1).join(', ') + ' ou ' + t[t.length - 1]; }
+  function inteiroEsc(v) { return v % ESC === 0n; }
+  // Crivo dos primos até 1.000.000 (feito uma vez, quando a turma escolhe "número primo").
+  let crivo = null;
+  function ehPrimo(n) {
+    if (n < 2 || n > Number(PB_MAX_NUM)) return false;
+    if (!crivo) {
+      const N = Number(PB_MAX_NUM);
+      crivo = new Uint8Array(N + 1); crivo[0] = crivo[1] = 1;
+      for (let i = 2; i * i <= N; i++) if (!crivo[i]) for (let j = i * i; j <= N; j += i) crivo[j] = 1;
+    }
+    return !crivo[n];
+  }
+  // ---------- espaço amostral ----------
+  // caso: { rot (texto), v (BigInt em décimos de milésimo, ou null), peso (BigInt), grupo (texto), cor }
+  // O peso é quantas vezes o caso conta: 1 no dado, na moeda e nos cartões; o número de bolas da cor na
+  // urna; o tamanho da parte na roleta. P = soma dos pesos favoráveis ÷ soma de todos os pesos.
+  function casosDado(n) {
+    const out = new Array(n);
+    for (let f = 1; f <= n; f++) { const t = String(f); out[f - 1] = { rot: f >= 10000 ? fmtBig(BigInt(f)) : t, v: BigInt(f) * ESC, peso: 1n, grupo: t, cor: null }; }
+    return out;
+  }
+  const CASOS_MOEDA = [{ rot: 'Cara', v: null, peso: 1n, grupo: 'Cara', cor: '#e8b923' }, { rot: 'Coroa', v: null, peso: 1n, grupo: 'Coroa', cor: '#c9a227' }];
+  function casosUrna(tipos) { return tipos.map((t, i) => ({ rot: t.nome, v: null, peso: t.n, grupo: t.nome, cor: corDoNome(t.nome, i), tipo: i })); }
+  function casosRoleta(setores) {
+    const cores = new Map();
+    return setores.map((s, i) => {
+      const k = s.nome.toLocaleLowerCase('pt-BR');
+      if (!cores.has(k)) cores.set(k, corDoNome(s.nome, cores.size));
+      return { rot: s.nome, v: null, peso: s.s, grupo: s.nome, cor: cores.get(k), setor: i };
+    });
+  }
+  function casosCartoes(C) {
+    if (C.modo === 'faixa') {
+      const out = [];
+      for (let x = C.a; x <= C.b; x++) { const t = x < 0n ? MENOS + (-x).toString() : x.toString(); out.push({ rot: x <= -10000n || x >= 10000n ? fmtBig(x) : t, v: x * ESC, peso: 1n, grupo: t, cor: null }); }
+      return out;
+    }
+    return C.itens.map(it => ({ rot: it.rot, v: it.v, peso: 1n, grupo: it.rot, cor: null }));
+  }
+  function partes2(P) { // as duas partes de "dois de uma vez": casos de cada uma
+    if (P.tipo === 'moeda') return CASOS_MOEDA.map(c => Object.assign({}, c));
+    if (P.tipo === 'dado') return casosDado(P.faces);
+    return P.itens.map(it => ({ rot: it.rot, v: it.v, peso: 1n, grupo: it.rot, cor: null }));
+  }
+  function casosDois(A, B, semRepor) {
+    const ca = partes2(A), cb = partes2(B), out = [];
+    ca.forEach((a, i) => cb.forEach((b, j) => { if (semRepor && i === j) return; out.push({ rot: '(' + a.rot + '; ' + b.rot + ')', a, b, ia: i, ib: j, v: null, peso: 1n, grupo: i + '|' + j, cor: null }); }));
+    return { casos: out, ca, cb };
+  }
+  function mesmaLista(A, B) { return A.tipo === 'lista' && B.tipo === 'lista' && A.itens.length === B.itens.length && A.itens.every((it, i) => it.rot === B.itens[i].rot); }
+  // ---------- eventos ----------
+  // ev: { tipo, k (BigInt em décimos de milésimo), x, y (textos), esc (lista de grupos), nao (evento contrário) }
+  function serveNum(v, ev) {
+    if (v === null || v === undefined) return false;
+    const k = ev.k, int = inteiroEsc(v);
+    switch (ev.tipo) {
+      case 'par': return int && (v / ESC) % 2n === 0n;
+      case 'impar': return int && (v / ESC) % 2n !== 0n;
+      case 'igual': return v === k;
+      case 'maior': return v > k;
+      case 'menor': return v < k;
+      case 'maiorIgual': return v >= k;
+      case 'menorIgual': return v <= k;
+      case 'multiplo': return int && inteiroEsc(k) && k !== 0n && (v / ESC) % (k / ESC) === 0n;
+      case 'divisor': return int && inteiroEsc(k) && v !== 0n && (k / ESC) % (v / ESC) === 0n;
+      case 'primo': return int && v >= 2n * ESC && v <= PB_MAX_NUM * ESC && ehPrimo(Number(v / ESC));
+      default: return false;
+    }
+  }
+  function serveCaso(c, ev, dois) {
+    let s;
+    if (dois) {
+      const a = c.a, b = c.b, soma = a.v !== null && b.v !== null ? a.v + b.v : null;
+      switch (ev.tipo) {
+        case 'somaIgual': s = soma !== null && soma === ev.k; break;
+        case 'somaMaior': s = soma !== null && soma > ev.k; break;
+        case 'somaMenor': s = soma !== null && soma < ev.k; break;
+        case 'iguais': s = a.rot === b.rot; break;
+        case 'par': s = (!ev.x || a.rot === ev.x) && (!ev.y || b.rot === ev.y); break;
+        case 'algum': s = a.rot === ev.x || b.rot === ev.x; break;
+        case 'ambos': s = a.rot === ev.x && b.rot === ev.x; break;
+        default: s = false;
+      }
+    } else if (ev.tipo === 'escolha') s = ev.esc.includes(c.grupo);
+    else s = serveNum(c.v, ev);
+    return ev.nao ? !s : s;
+  }
+  function contarPb(casos, ev, dois) {
+    let fav = 0n, tot = 0n, nFav = 0;
+    const marcas = new Uint8Array(casos.length);
+    for (let i = 0; i < casos.length; i++) {
+      const c = casos[i];
+      tot += c.peso;
+      if (serveCaso(c, ev, dois)) { fav += c.peso; nFav++; marcas[i] = 1; }
+    }
+    return { fav, tot, nFav, n: casos.length, marcas };
+  }
+  function textoNumEv(k) { return fmtEsc(k); }
+  // Nome curto do evento (vai em "P(…)") e a frase ("sair número par").
+  function nomeCurtoEv(ev, obj) {
+    const k = ev.k !== null && ev.k !== undefined ? textoNumEv(ev.k) : '?';
+    let t;
+    switch (ev.tipo) {
+      case 'par': t = 'par'; break;
+      case 'impar': t = 'ímpar'; break;
+      case 'igual': t = k; break;
+      case 'maior': t = 'maior que ' + k; break;
+      case 'menor': t = 'menor que ' + k; break;
+      case 'maiorIgual': t = k + ' ou mais'; break;
+      case 'menorIgual': t = k + ' ou menos'; break;
+      case 'multiplo': t = 'múltiplo de ' + k; break;
+      case 'divisor': t = 'divisor de ' + k; break;
+      case 'primo': t = 'primo'; break;
+      case 'escolha': t = ev.esc.length ? listaOu(ev.esc) : 'nenhum caso'; break;
+      case 'somaIgual': t = 'soma ' + k; break;
+      case 'somaMaior': t = 'soma maior que ' + k; break;
+      case 'somaMenor': t = 'soma menor que ' + k; break;
+      case 'iguais': t = 'os dois iguais'; break;
+      case 'algum': t = (ev.x || '?') + ' em pelo menos um'; break;
+      case 'ambos': t = (ev.x || '?') + ' nos dois'; break;
+      default: t = '?';
+    }
+    if (obj === 'dois' && ev.tipo === 'par') t = ev.x && ev.y ? `1º ${ev.x} e 2º ${ev.y}` : ev.x ? `1º ${ev.x}` : ev.y ? `2º ${ev.y}` : 'qualquer resultado';
+    return (ev.nao ? 'não ' : '') + t;
+  }
+  function fraseEv(ev, obj) {
+    const k = ev.k !== null && ev.k !== undefined ? textoNumEv(ev.k) : '?';
+    const verbo = obj === 'roleta' ? 'parar em ' : obj === 'dois' ? '' : 'sair ';
+    let t;
+    switch (ev.tipo) {
+      case 'par': t = obj === 'dois' ? nomeCurtoEv(Object.assign({}, ev, { nao: false }), obj) : 'sair número par'; break;
+      case 'impar': t = 'sair número ímpar'; break;
+      case 'igual': t = 'sair o ' + k; break;
+      case 'maior': t = 'sair número maior que ' + k; break;
+      case 'menor': t = 'sair número menor que ' + k; break;
+      case 'maiorIgual': t = 'sair ' + k + ' ou mais'; break;
+      case 'menorIgual': t = 'sair ' + k + ' ou menos'; break;
+      case 'multiplo': t = 'sair múltiplo de ' + k; break;
+      case 'divisor': t = 'sair divisor de ' + k; break;
+      case 'primo': t = 'sair número primo'; break;
+      case 'escolha': t = ev.esc.length ? verbo + listaOu(ev.esc) : 'nenhum caso escolhido'; break;
+      default: t = nomeCurtoEv(Object.assign({}, ev, { nao: false }), obj);
+    }
+    return (ev.nao ? 'não ' : '') + t;
+  }
+  // ---------- P como fração, decimal e porcentagem ----------
+  // Porcentagem: exata com até 2 casas ("37,5%"); senão com 1 casa ("≈ 16,7%"), ou mais casas quando 1 casa
+  // daria 0 ("≈ 0,001%", nunca "≈ 0,0%").
+  function pctDe(f) {
+    const p = txtAte2(fracao(100n * f.n, f.d));
+    if (p.exato || p.cent !== 0n) return { exato: p.exato, txt: p.txt + '%' };
+    for (let k = 2; k <= 6; k++) { const q = divArred(100n * f.n * 10n ** BigInt(k), f.d); if (q !== 0n) return { exato: false, txt: fmtDecimal(q, k) + '%' }; }
+    return { exato: false, txt: fmtDecimal(0n, 6) + '%' };
+  }
+  // { f (fração simplificada), frac ("12/30 = 2/5"), dec, pct, linha ("12/30 = 2/5 = 0,4 = 40%"), certo, impossivel }
+  // favTxt/totTxt: como escrever favoráveis e possíveis (a roleta com partes decimais escreve "2,5 de 10").
+  function textoP(fav, tot, favTxt, totTxt) {
+    const f = fracao(fav, tot);
+    const fT = favTxt || termoBig(fav), tT = totTxt || termoBig(tot);
+    const dec = decimalDe(f), pc = pctDe(f);
+    const inteiros = !favTxt || (!/,/.test(favTxt) && !/,/.test(totTxt));
+    const bruta = inteiros ? fT + '/' + tT : fT + ' de ' + tT;
+    const simples = fracTexto(f);
+    const frac = bruta === simples ? simples : bruta + ' = ' + simples;
+    const partes = [frac];
+    if (f.d !== 1n) partes.push((dec.exato ? '= ' : '≈ ') + dec.txt);
+    partes.push((pc.exato ? '= ' : '≈ ') + pc.txt);
+    return { f, frac, simples, dec: (dec.exato ? '' : '≈ ') + dec.txt, pct: (pc.exato ? '' : '≈ ') + pc.txt, linha: partes.join(' '), certo: fav === tot && tot > 0n, impossivel: fav === 0n };
+  }
+  // Aposta da turma: "3/8", "0,375", "37,5%", "1" ou "0" → fração (BigInt), ou { erro }.
+  function lerAposta(txt) {
+    const t = String(txt == null ? '' : txt).trim().replace(/\s+/g, '');
+    if (!t) return { erro: 'Digite a aposta: uma fração (3/8), um decimal (0,375) ou uma porcentagem (37,5%).' };
+    let f = null;
+    const m = /^([+\-\u2212]?\d+)\/(\d+)$/.exec(t);
+    if (m) {
+      const n = BigInt(m[1].replace(/[\u2212]/, '-')), d = BigInt(m[2]);
+      if (d === 0n) return { erro: 'Uma fração com denominador 0 não existe: use, por exemplo, 3/8.' };
+      f = fracao(n, d);
+    } else {
+      const pc = /%$/.test(t), js = numeroBR(t.replace(/%$/, ''));
+      if (js === null) return { erro: `Não entendi “${String(txt).trim().slice(0, 16)}”: escreva uma fração (3/8), um decimal (0,375) ou uma porcentagem (37,5%).` };
+      const r = escalaDeTexto(js);
+      if (r.erro) return { erro: 'Use no máximo 4 casas decimais (ex.: 0,375 ou 37,5%).' };
+      f = fracao(r.s, pc ? 100n * ESC : ESC);
+    }
+    if (f.n < 0n) return { erro: 'Probabilidade não é negativa: ela vai de 0 (impossível) a 1 (certo), ou de 0% a 100%.' };
+    if (f.n > f.d) return { erro: 'Nenhuma probabilidade passa de 1 (100%): o evento certo tem P = 1.' };
+    return { f };
+  }
+  // Quantas bolas da cor acrescentar (k > 0) ou tirar (k < 0) para P(cor) = alvo. fav: bolas da cor; tot: todas.
+  function bolasParaMeta(fav, tot, alvo) {
+    const a = alvo.n, b = alvo.d;
+    if (a === b) return fav === tot ? { k: 0n } : { nunca: true }; // P = 1 só sem bolas de outras cores
+    const num = a * tot - b * fav, den = b - a;
+    if (num % den === 0n) { const k = num / den; return k < -fav ? { nunca: true } : { k }; }
+    const k1 = num / den - (num < 0n ? 1n : 0n), k2 = k1 + 1n; // os dois inteiros em volta
+    return { naoExato: true, k1: k1 < -fav ? -fav : k1, k2 };
+  }
+  // Índice sorteado: com pesos iguais, direto; com pesos (urna, roleta), pela soma acumulada.
+  function sortearIndice(casos, tot, r) {
+    const n = casos.length;
+    if (casos.iguais) return Math.min(n - 1, Math.floor(r * n));
+    let x = r * Number(tot);
+    for (let i = 0; i < n; i++) { x -= Number(casos[i].peso); if (x < 0) return i; }
+    for (let i = n - 1; i >= 0; i--) if (casos[i].peso > 0n) return i;
+    return n - 1;
+  }
+  // Colunas do gráfico de frequências: uma por grupo (face, cor, parte, cartão; soma em "dois"), ou só
+  // "favoráveis" e "não favoráveis" quando passam de PB_TETO_BARRAS ou misturam favoráveis e não favoráveis.
+  function categoriasPb(E, marcas, ev) {
+    const porChave = new Map();
+    const chave = c => E.obj === 'dois' ? (E.somaPorCat ? 's' + String((c.a.v + c.b.v) / ESC) : c.grupo) : c.grupo;
+    E.casos.forEach((c, i) => {
+      const k = chave(c);
+      let g = porChave.get(k);
+      if (!g) {
+        let rot = c.rot;
+        if (E.obj === 'dois') rot = E.somaPorCat ? fmtEsc(c.a.v + c.b.v) : c.a.rot + '·' + c.b.rot;
+        g = { chave: k, rot, peso: 0n, idx: [], fav: null, cor: c.cor, misto: false };
+        porChave.set(k, g);
+      }
+      g.peso += c.peso; g.idx.push(i);
+      const f = !!marcas[i];
+      if (g.fav === null) g.fav = f; else if (g.fav !== f) g.misto = true;
+    });
+    let cats = [...porChave.values()];
+    if (E.obj === 'dois' && E.somaPorCat) cats.sort((p, q) => Number(p.chave.slice(1)) - Number(q.chave.slice(1)));
+    if (cats.length > PB_TETO_BARRAS || cats.some(c => c.misto) || cats.some(c => c.peso === 0n && E.obj !== 'urna')) {
+      const fav = { chave: 'fav', rot: 'favorável', peso: 0n, idx: [], fav: true, cor: null }, nao = { chave: 'nao', rot: 'não favorável', peso: 0n, idx: [], fav: false, cor: null };
+      E.casos.forEach((c, i) => { const g = marcas[i] ? fav : nao; g.peso += c.peso; g.idx.push(i); });
+      cats = [fav, nao]; cats.resumo = true;
+    }
+    return cats;
+  }
+  // Eixo do gráfico em porcentagem: de 0 até o múltiplo do passo logo acima do maior valor.
+  function eixoPct(maxPct) {
+    if (!(maxPct > 0)) return { fim: 100, passo: 25 };
+    const passos = [1, 2, 5, 10, 20, 25];
+    for (const p of passos) { const fim = Math.ceil(maxPct / p - 1e-9) * p; if (fim / p <= 5) return { fim: Math.min(100, Math.max(fim, p)), passo: p }; }
+    return { fim: 100, passo: 25 };
+  }
+  // Lista digitada de cartões: "2; 4; 6" ou "P I P O C A" (separadores ";" e espaço; vírgula seguida de espaço).
+  function lerCartoes(txt) {
+    const partes = String(txt == null ? '' : txt).replace(/,(?=\s)/g, ';').split(/[;\s]+/).map(s => s.trim()).filter(Boolean);
+    const itens = [], ruins = [];
+    partes.forEach(p => {
+      if ([...p].length > PB_MAX_ROT) { ruins.push(p); return; }
+      const js = /\d/.test(p) ? numeroBR(p) : null;
+      if (js !== null) { const r = escalaDeTexto(js); if (r.erro) { ruins.push(p); return; } itens.push({ rot: fmtEsc(r.s), v: r.s }); }
+      else itens.push({ rot: p, v: null });
+    });
+    return { itens, ruins };
+  }
+  // ======== FUNÇÕES PURAS (Probabilidade) — fim ========
+
+  // ================= Aba 4: estado =================
+  // Exemplos prontos (números diferentes dos da lista 9P4; a lista continua sendo treino).
+  const EXEMPLOS_PB = {
+    dado: { titulo: 'Dado comum', obj: 'dado', faces: 6, ev: { tipo: 'par' } },
+    dado20: { titulo: 'Dado de 20 faces', obj: 'dado', faces: 20, ev: { tipo: 'multiplo', k: 4 } },
+    certo: { titulo: 'Dado comum (evento certo)', obj: 'dado', faces: 6, ev: { tipo: 'menor', k: 10 } },
+    impossivel: { titulo: 'Dado comum (evento impossível)', obj: 'dado', faces: 6, ev: { tipo: 'igual', k: 0 } },
+    moeda: { titulo: 'Moeda', obj: 'moeda', ev: { tipo: 'escolha', esc: ['Coroa'] } },
+    urna: { titulo: 'Urna da festa do padroeiro', obj: 'urna', urna: [['Verde', 2], ['Amarela', 6], ['Branca', 4]], ev: { tipo: 'escolha', esc: ['Amarela'] } },
+    turma: { titulo: 'Sorteio do representante da turma', obj: 'urna', urna: [['Meninas', 14], ['Meninos', 11]], ev: { tipo: 'escolha', esc: ['Meninas'] } },
+    roleta: { titulo: 'Roleta de 6 partes iguais', obj: 'roleta', roleta: [['Azul', 1], ['Verde', 1], ['Amarela', 1], ['Verde', 1], ['Azul', 1], ['Verde', 1]], ev: { tipo: 'escolha', esc: ['Verde'] } },
+    roletaDif: { titulo: 'Roleta com partes de tamanhos diferentes', obj: 'roleta', roleta: [['Azul', 3], ['Verde', 2], ['Amarela', 1]], ev: { tipo: 'escolha', esc: ['Verde'] } },
+    rifa: { titulo: 'Rifa beneficente da quermesse', obj: 'cartoes', faixa: [1, 100], ev: { tipo: 'menorIgual', k: 8 } },
+    cajuina: { titulo: 'Cartões com as letras de CAJUÍNA', obj: 'cartoes', lista: 'C A J U Í N A', ev: { tipo: 'escolha', esc: ['A'] } },
+    doisDados: { titulo: 'Dois dados', obj: 'dois', A: { tipo: 'dado', faces: 6 }, B: { tipo: 'dado', faces: 6 }, ev: { tipo: 'somaIgual', k: 6 } },
+    moedaDado: { titulo: 'Moeda e dado', obj: 'dois', A: { tipo: 'moeda' }, B: { tipo: 'dado', faces: 6 }, ev: { tipo: 'par', x: 'Coroa', y: '5' } },
+    quadrilha: { titulo: 'Par da quadrilha: 2 de 4 amigos', obj: 'dois', A: { tipo: 'lista', lista: 'Ana; Bia; Caio; Davi' }, B: { tipo: 'lista', lista: 'Ana; Bia; Caio; Davi' }, semRepor: true, ev: { tipo: 'algum', x: 'Ana' } },
+  };
+  const PB_NOME_OBJ = { dado: 'Dado', moeda: 'Moeda', urna: 'Urna com bolinhas', roleta: 'Roleta', cartoes: 'Cartões e números', dois: 'Dois de uma vez' };
+  state.pb = {
+    obj: 'dado', faces: 6,
+    urnaTxt: [], urna: [],          // urna: o que está nas caixas { c, v } e a última urna válida [{ nome, n (BigInt) }]
+    roletaTxt: [], roleta: [],      // roleta: { c, v } e [{ nome, s (BigInt, décimos de milésimo) }]
+    cartoes: { modo: 'faixa', a: 1n, b: 20n, itens: [] },
+    dois: { A: { tipo: 'dado', faces: 6, itens: [], txt: '' }, B: { tipo: 'dado', faces: 6, itens: [], txt: '' }, semRepor: false },
+    ev: { tipo: 'par', k: null, x: null, y: null, esc: [], nao: false },
+    titulo: '', revelado: false, aposta: null,
+    sort: { n: 0, cont: new Map(), ultimos: [] },
+    anim: null, rho: null, tirada: '', meta: null,
+    chaveQuadro: '', versao: 0, cache: null,
+  };
+  function pbSt() { return state.pb; }
+  let refsPb = null;
+  // O experimento atual: casos, contagem do evento, colunas do gráfico e P (recalculado só quando muda).
+  function expPb() {
+    const st = pbSt();
+    if (st.cache && st.cache.versao === st.versao) return st.cache;
+    const E = { versao: st.versao, obj: st.obj, numerico: false };
+    if (st.obj === 'dado') { E.casos = casosDado(st.faces); E.numerico = true; E.unid = ['face', 'faces']; }
+    else if (st.obj === 'moeda') { E.casos = CASOS_MOEDA.map(c => Object.assign({}, c)); E.unid = ['lado', 'lados']; }
+    else if (st.obj === 'urna') { E.casos = casosUrna(st.urna); E.unid = ['bola', 'bolas']; }
+    else if (st.obj === 'roleta') { E.casos = casosRoleta(st.roleta); E.unid = ['parte', 'partes']; E.inteiras = st.roleta.every(s => inteiroEsc(s.s)); }
+    else if (st.obj === 'cartoes') { E.casos = casosCartoes(st.cartoes); E.numerico = E.casos.length > 0 && E.casos.every(c => c.v !== null); E.unid = st.cartoes.modo === 'faixa' ? ['número', 'números'] : ['cartão', 'cartões']; }
+    else {
+      const D = st.dois, sem = D.semRepor && mesmaLista(D.A, D.B), r = casosDois(D.A, D.B, sem);
+      E.casos = r.casos; E.ca = r.ca; E.cb = r.cb; E.semRepor = sem;
+      E.numerico = r.ca.every(c => c.v !== null) && r.cb.every(c => c.v !== null); E.unid = ['resultado', 'resultados'];
+    }
+    E.casos.iguais = E.casos.every(c => c.peso === E.casos[0].peso);
+    const ev = st.ev, r = contarPb(E.casos, ev, st.obj === 'dois');
+    Object.assign(E, r);
+    E.somaPorCat = st.obj === 'dois' && E.numerico && ['somaIgual', 'somaMaior', 'somaMenor'].includes(ev.tipo);
+    E.cats = categoriasPb(E, r.marcas, ev);
+    // a roleta conta em partes: com tamanhos inteiros, "4 de 8 partes"; com decimais, "2,5 de 10"
+    if (st.obj === 'roleta' && E.tot > 0n) {
+      if (E.inteiras) { E.favN = E.fav / ESC; E.totN = E.tot / ESC; E.favTxt = null; }
+      else { E.favN = E.fav; E.totN = E.tot; E.favTxt = fmtEsc(E.fav); E.totTxt = fmtEsc(E.tot); }
+    } else { E.favN = E.fav; E.totN = E.tot; }
+    E.P = E.tot > 0n ? textoP(E.favN, E.totN, E.favTxt, E.totTxt) : null;
+    if (ev.nao && E.P) { const base = Object.assign({}, ev, { nao: false }); E.Pbase = textoP(E.totN - E.favN, E.totN, E.favTxt ? fmtEsc(E.tot - E.fav) : null, E.totTxt); E.nomeBase = nomeCurtoEv(base, st.obj); }
+    E.nome = nomeCurtoEv(ev, st.obj); E.frase = fraseEv(ev, st.obj);
+    st.cache = E;
+    return E;
+  }
+  // mudou o experimento (objeto, faces, urna…): os sorteios recomeçam; mudou só o evento: os sorteios ficam
+  function mudouPb(experimento) {
+    const st = pbSt();
+    terminarAnimPb();
+    st.versao++; st.meta = null;
+    if (experimento) { st.sort = { n: 0, cont: new Map(), ultimos: [] }; st.rho = null; }
+  }
+  // Evento padrão de cada objeto.
+  function eventoPadrao(st) {
+    const ev = { tipo: 'escolha', k: null, x: null, y: null, esc: [], nao: false };
+    if (st.obj === 'dado') { ev.tipo = 'par'; }
+    else if (st.obj === 'moeda') ev.esc = ['Cara'];
+    else if (st.obj === 'urna') ev.esc = st.urna.length ? [st.urna[0].nome] : [];
+    else if (st.obj === 'roleta') ev.esc = st.roleta.length ? [st.roleta[0].nome] : [];
+    else if (st.obj === 'cartoes') {
+      const cs = casosCartoes(st.cartoes);
+      if (cs.length && cs.every(c => c.v !== null)) ev.tipo = 'par'; else ev.esc = cs.length ? [cs[0].grupo] : [];
+    } else {
+      const A = partes2(st.dois.A), B = partes2(st.dois.B);
+      const num = A.every(c => c.v !== null) && B.every(c => c.v !== null);
+      if (num) { ev.tipo = 'somaIgual'; ev.k = A[A.length - 1].v + B[0].v; if (st.dois.A.tipo === 'dado' && st.dois.B.tipo === 'dado') ev.k = BigInt(Math.floor((st.dois.A.faces + 1 + st.dois.B.faces + 1) / 2)) * ESC; }
+      else if (st.dois.A.tipo === 'moeda' && st.dois.B.tipo === 'moeda') { ev.tipo = 'ambos'; ev.x = 'Cara'; }
+      else { ev.tipo = 'par'; ev.x = A[0].rot; ev.y = B[0].rot; }
+    }
+    return ev;
+  }
+  // O evento continua valendo para o experimento novo? (senão, volta ao padrão)
+  function eventoServe(st, ev) {
+    if (st.obj === 'dois') {
+      if (!PB_DOIS_EV.includes(ev.tipo)) return false;
+      const A = partes2(st.dois.A), B = partes2(st.dois.B), rots = new Set(A.concat(B).map(c => c.rot));
+      const num = A.every(c => c.v !== null) && B.every(c => c.v !== null);
+      if (['somaIgual', 'somaMaior', 'somaMenor'].includes(ev.tipo)) return num && ev.k !== null;
+      if (ev.tipo === 'par') return (!!ev.x || !!ev.y) && (!ev.x || A.some(c => c.rot === ev.x)) && (!ev.y || B.some(c => c.rot === ev.y));
+      if (ev.tipo === 'algum' || ev.tipo === 'ambos') return rots.has(ev.x);
+      return true;
+    }
+    if (PB_DOIS_EV.includes(ev.tipo) && ev.tipo !== 'par') return false;
+    const numerico = st.obj === 'dado' || (st.obj === 'cartoes' && casosCartoes(st.cartoes).every(c => c.v !== null));
+    if (ev.tipo === 'escolha') { const cs = casosDoObj(st), gr = new Set(cs.map(c => c.grupo)); return ev.esc.length > 0 && ev.esc.every(x => gr.has(x)) && (!numerico || cs.length <= PB_TETO_FICHAS); }
+    return numerico && PB_NUM_EV.includes(ev.tipo) && (!PB_COM_K.includes(ev.tipo) || ev.k !== null);
+  }
+  function casosDoObj(st) {
+    if (st.obj === 'dado') return casosDado(st.faces);
+    if (st.obj === 'moeda') return CASOS_MOEDA;
+    if (st.obj === 'urna') return casosUrna(st.urna);
+    if (st.obj === 'roleta') return casosRoleta(st.roleta);
+    if (st.obj === 'cartoes') return casosCartoes(st.cartoes);
+    return [];
+  }
+  function manterOuPadrao() { const st = pbSt(); if (!eventoServe(st, st.ev)) st.ev = eventoPadrao(st); }
+
+  // ================= Aba 4: desenho =================
+  const PB_COR = { favor: '#3ecf8e', favorTxt: '#06281a', ficha: 'rgba(22,58,114,0.94)', fichaTxt: '#ffffff', p: 'rgba(255,217,61,0.97)', pTxt: '#3a2900', dica: 'rgba(10,28,58,0.9)', saiu: 'rgba(253,249,241,0.97)', saiuTxt: '#0a1c3a' };
+  const DIR_3D_PB = new THREE.Vector3(0.35, 0.5, 1);
+  const AFASTA_3D_PB = 1.22;
+  function pbTxt(t, op, larg, minimo) { return rotuloQueCabe(t, Object.assign({ fontSize: 40, bold: true, scale: escRot() }, op), larg, minimo); }
+  function caixaDe(obj) { obj.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(obj); return { x0: b.min.x, x1: b.max.x, y0: b.min.y, y1: b.max.y }; }
+  function matTextura(chave, desenhar, op) {
+    let m = cacheMateriais.get('tx|' + chave);
+    if (!m) {
+      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 128;
+      desenhar(cv.getContext('2d'), 128);
+      const t = new THREE.CanvasTexture(cv); t.minFilter = THREE.LinearFilter;
+      m = compartilhar(new THREE.MeshStandardMaterial(Object.assign({ map: t, roughness: 0.5, metalness: 0.05 }, op || {})));
+      cacheMateriais.set('tx|' + chave, m);
+    }
+    return m;
+  }
+  function faceDado(num, fav) {
+    return matTextura('dado|' + num + '|' + !!fav, (c, s) => {
+      c.fillStyle = fav ? '#c8f2dc' : '#fdf9f1'; c.fillRect(0, 0, s, s);
+      c.strokeStyle = '#0a1c3a'; c.lineWidth = 6; c.strokeRect(3, 3, s - 6, s - 6);
+      c.fillStyle = '#0a1c3a'; c.font = 'bold 76px Manrope, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(String(num), s / 2, s / 2 + 4);
+    });
+  }
+  function faceMoeda(lado) {
+    return matTextura('moeda|' + lado, (c, s) => {
+      c.fillStyle = '#e8b923'; c.fillRect(0, 0, s, s);
+      c.strokeStyle = '#8a6a00'; c.lineWidth = 5; c.beginPath(); c.arc(s / 2, s / 2, s * 0.42, 0, Math.PI * 2); c.stroke();
+      // o mapa da tampa do cilindro corre ao longo de z e x: o texto vai girado para ficar de pé na moeda
+      // de frente (conferido nas coordenadas de textura do CylinderGeometry r128)
+      c.save(); c.translate(s / 2, s / 2); c.rotate(lado === 'Cara' ? -Math.PI / 2 : Math.PI / 2);
+      c.fillStyle = '#4a3600'; c.font = 'bold 30px Manrope, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(lado.toUpperCase(), 0, 2);
+      c.restore();
+    }, { metalness: 0.35, roughness: 0.35 });
+  }
+  // Faces do cubo na ordem do BoxGeometry (+x, −x, +y, −y, +z, −z): faces opostas somam 7.
+  const FACES_CUBO = [3, 4, 2, 5, 1, 6];
+  const GIRO_FACE = { 1: [0, 0, 0], 6: [0, Math.PI, 0], 2: [Math.PI / 2, 0, 0], 5: [-Math.PI / 2, 0, 0], 3: [0, -Math.PI / 2, 0], 4: [0, Math.PI / 2, 0] };
+  const INCLINA = new THREE.Euler(0.42, -0.55, 0, 'XYZ');
+  function eulerDaFace(r) { // a face r de frente (para a câmera), inclinada para mostrar o topo e um lado
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...GIRO_FACE[r], 'XYZ'));
+    const qi = new THREE.Quaternion().setFromEuler(INCLINA);
+    return new THREE.Euler().setFromQuaternion(qi.multiply(q), 'XYZ');
+  }
+  function geoSolido(n) {
+    const k = 'solido|' + n;
+    let g = cacheGeometrias.get(k);
+    if (!g) {
+      if (n === 4) g = new THREE.TetrahedronGeometry(1.35);
+      else if (n === 8) g = new THREE.OctahedronGeometry(1.3);
+      else if (n === 12) g = new THREE.DodecahedronGeometry(1.25);
+      else if (n === 20) g = new THREE.IcosahedronGeometry(1.3);
+      else { // bipirâmide: n faces com n par; ímpar, a mais próxima (desenho só ilustra)
+        const lados = Math.max(3, Math.min(24, Math.round(n / 2)));
+        const pts = [new THREE.Vector2(0, -1.3), new THREE.Vector2(1.15, 0), new THREE.Vector2(0, 1.3)];
+        g = new THREE.LatheGeometry(pts, lados);
+      }
+      compartilhar(g); cacheGeometrias.set(k, g);
+    }
+    return g;
+  }
+  // Dado: cubo com os números (6 faces) ou sólido com o número sorteado em cima. resultado: número ou null.
+  function criarDado(n, resultado, escala, favorito) {
+    const g = new THREE.Group(), s = escala || 1;
+    let malha;
+    if (n === 6) {
+      const r = resultado || 1;
+      malha = new THREE.Mesh(geoCubo(), FACES_CUBO.map(f => faceDado(f, favorito && favorito(f))));
+      malha.scale.set(2 * s, 2 * s, 2 * s);
+      malha.rotation.copy(eulerDaFace(r));
+      malha.userData.dadoFace = r;
+    } else {
+      malha = new THREE.Mesh(geoSolido(n), matCor(0x4fc3f7, { flatShading: true }));
+      malha.scale.set(s, s, s);
+      malha.rotation.set(0.5, 0.6, 0.1);
+      const fio = new THREE.LineSegments(new THREE.EdgesGeometry(geoSolido(n)), new THREE.LineBasicMaterial({ color: 0x0a1c3a }));
+      malha.add(fio);
+    }
+    g.add(malha);
+    if (n !== 6 && resultado) {
+      const l = makeTextSprite(fmtBig(BigInt(resultado)), { color: '#0a1c3a', bg: 'rgba(253,249,241,0.97)', fontSize: 64, scale: escRot() * s * 1.05 });
+      l.position.set(0, 0, 1.6 * s); l.userData.resultadoObj = String(resultado); g.add(l);
+    }
+    malha.userData.base = malha.rotation.clone();
+    return { g, malha };
+  }
+  const PB_ESPESSURA_MOEDA = 0.16;
+  function geoMoeda() {
+    let g = cacheGeometrias.get('moeda');
+    if (!g) { g = compartilhar(new THREE.CylinderGeometry(1.25, 1.25, PB_ESPESSURA_MOEDA, 48)); cacheGeometrias.set('moeda', g); }
+    return g;
+  }
+  function rotMoeda(lado) { return lado === 'Coroa' ? -Math.PI / 2 + 0.4 : Math.PI / 2 - 0.4; }
+  function criarMoeda(lado, escala) {
+    const g = new THREE.Group(), s = escala || 1;
+    const malha = new THREE.Mesh(geoMoeda(), [matCor(0xc9a227, { metalness: 0.4, roughness: 0.35 }), faceMoeda('Cara'), faceMoeda('Coroa')]);
+    malha.scale.set(s, s, s);
+    malha.rotation.set(rotMoeda(lado || 'Cara'), 0, 0);
+    malha.userData.moeda = lado || 'Cara';
+    malha.userData.base = malha.rotation.clone();
+    g.add(malha);
+    return { g, malha };
+  }
+  // Posições das bolinhas na urna (camadas de baixo para cima, as da frente primeiro), feitas uma vez.
+  const R_BOLA = 0.25, R_URNA = 1.55, H_URNA = 3.0;
+  const POS_BOLAS = (() => {
+    const out = [];
+    for (let camada = 0; out.length < PB_TETO_BOLAS; camada++) {
+      const y = -H_URNA / 2 + R_BOLA + 0.04 + camada * R_BOLA * 1.75, desloca = camada % 2 ? R_BOLA : 0;
+      const linha = [];
+      for (let z = -R_URNA + R_BOLA; z <= R_URNA - R_BOLA + 1e-9; z += R_BOLA * 2.05)
+        for (let x = -R_URNA + R_BOLA + desloca; x <= R_URNA - R_BOLA + 1e-9; x += R_BOLA * 2.05)
+          if (x * x + z * z <= (R_URNA - R_BOLA - 0.02) ** 2) linha.push([x, y, z]);
+      linha.sort((a, b) => b[2] - a[2] || a[0] - b[0]);
+      linha.forEach(p => { if (out.length < PB_TETO_BOLAS) out.push(p); });
+    }
+    return out;
+  })();
+  // Ordem das cores nas bolinhas: misturadas (a cor com mais "atraso" vai primeiro), sempre igual.
+  function ordemBolas(qtds) {
+    const tot = qtds.reduce((t, q) => t + q, 0), feitos = qtds.map(() => 0), out = [];
+    for (let k = 0; k < tot; k++) {
+      let melhor = -1, atraso = -Infinity;
+      qtds.forEach((q, i) => { if (feitos[i] >= q) return; const a = (k + 1) * q / tot - feitos[i]; if (a > atraso + 1e-12) { atraso = a; melhor = i; } });
+      feitos[melhor]++; out.push(melhor);
+    }
+    return out;
+  }
+  function geoBola() {
+    let g = cacheGeometrias.get('bola');
+    if (!g) { g = compartilhar(new THREE.SphereGeometry(R_BOLA, 18, 12)); cacheGeometrias.set('bola', g); }
+    return g;
+  }
+  function matBola(css, apagada) { return matCor(parseInt(css.slice(1), 16), apagada ? { transparent: true, opacity: 0.28, roughness: 0.4 } : { roughness: 0.35 }); }
+  function criarUrna(E, revelado, tipoSaiu) {
+    const st = pbSt(), g = new THREE.Group(), corpo = new THREE.Group();
+    corpo.rotation.x = 0.3;
+    g.add(corpo);
+    const vidro = new THREE.Mesh(new THREE.CylinderGeometry(R_URNA + 0.05, R_URNA + 0.05, H_URNA, 40, 1, true), new THREE.MeshStandardMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+    corpo.add(vidro);
+    const fundo = new THREE.Mesh(new THREE.CylinderGeometry(R_URNA + 0.08, R_URNA + 0.08, 0.12, 40), matCor(0x22406e));
+    fundo.position.y = -H_URNA / 2 - 0.06; corpo.add(fundo);
+    const aro = new THREE.Mesh(new THREE.TorusGeometry(R_URNA + 0.05, 0.05, 8, 48), matCor(0xa9c7ef));
+    aro.rotation.x = Math.PI / 2; aro.position.y = H_URNA / 2; corpo.add(aro);
+    const qtds = st.urna.map(t => Number(t.n)), tot = qtds.reduce((a, b) => a + b, 0);
+    const bolas = [];
+    if (tot <= PB_TETO_BOLAS) {
+      ordemBolas(qtds).forEach((tipo, k) => {
+        const c = E.casos[tipo], fav = !!E.marcas[tipo];
+        const m = new THREE.Mesh(geoBola(), matBola(c.cor, revelado && !fav));
+        m.position.set(...POS_BOLAS[k]); m.userData.bola = { tipo, fav }; corpo.add(m); bolas.push(m);
+      });
+    } else {
+      // acima do teto: uma bolinha de cada cor, com a quantidade escrita
+      const usados = E.casos.map((c, i) => i).filter(i => E.casos[i].peso > 0n);
+      usados.forEach((i, k) => {
+        const c = E.casos[i], fav = !!E.marcas[i];
+        const ang = usados.length === 1 ? 0 : (k / usados.length) * Math.PI * 2;
+        const m = new THREE.Mesh(geoBola(), matBola(c.cor, revelado && !fav));
+        const p = [Math.sin(ang) * 0.85, -H_URNA / 2 + 0.6 + (k % 3) * 0.75, Math.cos(ang) * 0.85];
+        m.position.set(...p); m.scale.setScalar(1.25); m.userData.bola = { tipo: i, fav }; corpo.add(m); bolas.push(m);
+        const l = makeTextSprite('× ' + fmtBig(c.peso), { color: '#0a1c3a', bg: 'rgba(253,249,241,0.95)', fontSize: 34, scale: escRot() * 0.75 });
+        l.position.set(p[0], p[1] + 0.48, p[2] + 0.3); l.userData.quantBola = c.rot; corpo.add(l);
+      });
+    }
+    let saiu = null;
+    if (tipoSaiu !== null && tipoSaiu !== undefined) {
+      const c = E.casos[tipoSaiu];
+      saiu = new THREE.Mesh(geoBola(), matBola(c.cor, false));
+      saiu.scale.setScalar(1.55); saiu.position.set(0, H_URNA / 2 + 0.95, 0.4); saiu.userData.saiu = c.rot;
+      g.add(saiu);
+    }
+    return { g, bolas, saiu };
+  }
+  // Roleta: cada parte de a a b graus (no sentido do relógio, a partir do alto); a seta fica no alto.
+  const R_ROLETA = 2.0;
+  function setoresRoleta(casos) {
+    const tot = casos.reduce((t, c) => t + c.peso, 0n);
+    let acum = 0n;
+    return casos.map(c => { const a = fracao(360n * acum, tot); acum += c.peso; const b = fracao(360n * acum, tot); return { a: fracNum(a), b: fracNum(b), ang: fracao(360n * c.peso, tot) }; });
+  }
+  function criarRoleta(E, revelado, rho) {
+    const g = new THREE.Group(), roda = new THREE.Group();
+    g.add(roda);
+    const sets = setoresRoleta(E.casos);
+    const borda = [];
+    E.casos.forEach((c, i) => {
+      const s = sets[i], fav = !!E.marcas[i], comp = s.b - s.a;
+      const geo = new THREE.CircleGeometry(R_ROLETA, Math.max(2, Math.ceil(comp / 4)), THREE.MathUtils.degToRad(90 - s.b), THREE.MathUtils.degToRad(comp));
+      const cor = parseInt(c.cor.slice(1), 16);
+      const m = new THREE.Mesh(geo, revelado && !fav ? matBasico(cor, { transparent: true, opacity: 0.32 }) : matBasico(cor));
+      m.position.z = 0.02; m.userData.setor = { i, a: s.a, b: s.b, ang: s.ang, nome: c.rot, fav };
+      roda.add(m);
+      const t = THREE.MathUtils.degToRad(90 - s.a);
+      borda.push(0, 0, 0.04, R_ROLETA * Math.cos(t), R_ROLETA * Math.sin(t), 0.04);
+      const meio = THREE.MathUtils.degToRad(90 - (s.a + s.b) / 2);
+      if (comp >= 22 && E.casos.length <= PB_TETO_SETORES) {
+        const l = pbTxt((revelado && fav ? '✓ ' : '') + c.rot, { color: corClara(c.cor) ? '#0a1c3a' : '#ffffff', bg: 'rgba(0,0,0,0)', fontSize: 34, scale: escRot() * 0.72 }, R_ROLETA * 0.9, 0.45);
+        if (l) { l.position.set(R_ROLETA * 0.62 * Math.cos(meio), R_ROLETA * 0.62 * Math.sin(meio), 0.08); l.userData.nomeSetor = c.rot; roda.add(l); }
+      }
+    });
+    if (E.casos.length > 1) linhas(roda, borda, 0x0a1c3a, 1);
+    const aro = new THREE.Mesh(new THREE.CylinderGeometry(R_ROLETA + 0.1, R_ROLETA + 0.1, 0.22, 64), matCor(0x22406e));
+    aro.rotation.x = Math.PI / 2; aro.position.z = -0.12; g.add(aro);
+    const eixo = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.2, 20), matCor(0xfdf9f1));
+    eixo.rotation.x = Math.PI / 2; eixo.position.z = 0.12; g.add(eixo);
+    const seta = new THREE.Shape(); seta.moveTo(-0.26, R_ROLETA + 0.42); seta.lineTo(0.26, R_ROLETA + 0.42); seta.lineTo(0, R_ROLETA - 0.22); seta.closePath();
+    const sm = new THREE.Mesh(new THREE.ShapeGeometry(seta), matBasico(0xfdf9f1)); sm.position.z = 0.16; sm.userData.seta = true; g.add(sm);
+    roda.rotation.z = rho;
+    return { g, roda, sets };
+  }
+  // ângulo (radianos) em que a roda para para a seta cair na parte i (no meio dela, um pouco deslocado)
+  function anguloDaParte(sets, i, k) { const s = sets[i], desloca = 0.5 + 0.28 * Math.sin(1.7 * (k + 1)); return THREE.MathUtils.degToRad(s.a + (s.b - s.a) * desloca); }
+  function criarCartoes(E, revelado, saiu) {
+    const st = pbSt(), g = new THREE.Group(), cartas = [];
+    const n = E.casos.length;
+    const W = 0.78, H = 1.02, gap = 0.12;
+    if (n <= PB_TETO_FICHAS) {
+      const cols = Math.min(n, Math.max(4, Math.ceil(Math.sqrt(n * 1.7)))), lin = Math.ceil(n / cols);
+      E.casos.forEach((c, i) => {
+        const col = i % cols, l = Math.floor(i / cols);
+        const x = (col - (cols - 1) / 2) * (W + gap), y = ((lin - 1) / 2 - l) * (H + gap);
+        const fav = revelado && !!E.marcas[i], sai = saiu === i;
+        const card = new THREE.Group(); card.position.set(x, y, sai ? 0.35 : 0);
+        const m = new THREE.Mesh(geoCubo(), matCor(fav ? 0xc8f2dc : 0xfdf9f1));
+        m.scale.set(W, H, 0.05); card.add(m);
+        if (sai) { const b = new THREE.Mesh(geoCubo(), matBasico(0xffd93d)); b.scale.set(W + 0.12, H + 0.12, 0.03); b.position.z = -0.03; card.add(b); }
+        const t = pbTxt(c.rot, { color: '#0a1c3a', bg: 'rgba(0,0,0,0)', fontSize: 44, scale: escRot() * 0.8 }, W * 0.95, 0.3);
+        if (t) { t.position.set(0, 0, 0.06); card.add(t); }
+        card.userData.cartao = { i, rot: c.rot, fav };
+        g.add(card); cartas.push(card);
+      });
+    } else {
+      // muitos números: um monte de cartões e o último sorteado em cima
+      for (let k = 0; k < 5; k++) { const m = new THREE.Mesh(geoCubo(), matCor(k === 4 ? 0xfdf9f1 : 0xdde6f3)); m.scale.set(W * 1.6, H * 1.6, 0.05); m.position.set(-k * 0.06, -k * 0.06, -k * 0.06); g.add(m); }
+      const topo = new THREE.Group(); topo.position.set(0.06, 0.06, 0.06); g.add(topo); cartas.push(topo);
+      const txt = saiu !== null && saiu !== undefined ? E.casos[saiu].rot : '?';
+      const t = pbTxt(txt, { color: '#0a1c3a', bg: 'rgba(0,0,0,0)', fontSize: 56, scale: escRot() * 1.1 }, W * 1.5, 0.3);
+      t.position.set(0, 0, 0.06); t.userData.resultadoObj = txt; topo.add(t);
+      const leg = pbTxt(st.cartoes.modo === 'faixa' ? `de ${fmtBig(st.cartoes.a)} a ${fmtBig(st.cartoes.b)}` : `${fmtBig(BigInt(n))} cartões`, { color: '#ffffff', bg: PB_COR.dica, fontSize: 34, scale: escRot() * 0.8 });
+      leg.position.set(0, -H * 0.8 - 0.45, 0.1); g.add(leg);
+    }
+    return { g, cartas };
+  }
+  // Uma parte de "dois de uma vez" (moeda, dado ou cartão com o item sorteado).
+  function criarParte(P, rot, escala) {
+    if (P.tipo === 'moeda') return criarMoeda(rot || 'Cara', escala);
+    if (P.tipo === 'dado') return criarDado(P.faces, rot ? Number(rot.replace(/\./g, '')) : null, escala);
+    const g = new THREE.Group(), card = new THREE.Group();
+    const m = new THREE.Mesh(geoCubo(), matCor(0xfdf9f1)); m.scale.set(1.5 * escala, 1.9 * escala, 0.06); card.add(m);
+    const t = pbTxt(rot || '?', { color: '#0a1c3a', bg: 'rgba(0,0,0,0)', fontSize: 48, scale: escRot() * 0.9 * escala }, 1.4 * escala, 0.25);
+    if (t) { t.position.z = 0.06; t.userData.resultadoObj = rot || '?'; card.add(t); }
+    g.add(card);
+    return { g, malha: card };
+  }
+
+  // ---------- gráfico de frequências (2D, de frente): frequência relativa × probabilidade ----------
+  const PB_GW = 6.4, PB_GH = 4.0;
+  function contagemCats(E) {
+    const s = pbSt().sort;
+    return E.cats.map(c => c.idx.reduce((t, i) => t + (s.cont.get(i) || 0), 0));
+  }
+  function blocoGrafico(E, revelado) {
+    const st = pbSt(), g = new THREE.Group(), s = st.sort, N = s.n, tx = escRot();
+    const cnt = contagemCats(E), cats = E.cats, k = cats.length;
+    const freq = cnt.map(c => (N ? c / N : 0));
+    const teor = cats.map(c => (E.tot > 0n ? fracNum(fracao(c.peso, E.tot)) : 0));
+    const maxPct = Math.max(...freq.map(f => f * 100), ...(revelado ? teor.map(f => f * 100) : [0]), 0);
+    const ex = eixoPct(N || revelado ? maxPct : 0);
+    const y = p => (p / ex.fim) * PB_GH;
+    // grade e números do eixo (em %)
+    const grade = [];
+    for (let p = 0; p <= ex.fim + 1e-9; p += ex.passo) {
+      grade.push(0, y(p), -0.02, PB_GW, y(p), -0.02);
+      const l = makeTextSprite(String(p) + '%', { color: '#dbe8ff', bg: 'rgba(0,0,0,0)', fontSize: 34, scale: tx * 0.78 });
+      l.position.set(-0.12 - l.scale.x / 2, y(p), 0.05); l.userData.marcaEixo = p; g.add(l);
+    }
+    linhas(g, grade, 0x8fa8d6, 0.35);
+    linhas(g, [0, 0, 0, PB_GW, 0, 0, 0, 0, 0, 0, PB_GH, 0], 0xfdf9f1, 1);
+    const slot = PB_GW / k, larg = Math.min(slot * 0.62, 1.1);
+    const nomeMax = slot * 0.98;
+    cats.forEach((c, i) => {
+      const cx = slot * (i + 0.5);
+      const fav = c.fav === true;
+      // cores próprias (bolinhas, partes da roleta, moeda) ficam; sem cor, os favoráveis acendem em verde
+      const corBarra = c.cor && !cats.resumo ? parseInt(c.cor.slice(1), 16) : revelado && fav ? 0x3ecf8e : (c.chave === 'nao' ? 0x8fa8d6 : 0x4fc3f7);
+      const h = y(freq[i] * 100);
+      const b = new THREE.Mesh(geoPlano(), matBasico(corBarra));
+      b.scale.set(larg, Math.max(h, 1e-4), 1); b.position.set(cx, h / 2, 0.01);
+      b.userData.freq = { cat: c.rot, k: cnt[i], n: N, i }; b.visible = h > 1e-4;
+      g.add(b);
+      if (revelado) {
+        // probabilidade: tracejado amarelo na altura de P
+        const yp = y(teor[i] * 100), tr = new THREE.Group();
+        tracejada(tr, cx - slot * 0.46, cx + slot * 0.46, yp, 0xffd93d);
+        tr.position.z = -Z_FRENTE + 0.04; tr.userData.teorica = { cat: c.rot, p: teor[i], i };
+        tr.children.forEach(m => { m.userData.teorica = { cat: c.rot, p: teor[i], i }; });
+        g.add(tr);
+      }
+      if (N && k <= 8) {
+        const p = txtAte2(fracao(100n * BigInt(cnt[i]), BigInt(N)));
+        const l = makeTextSprite((p.exato ? '' : '≈ ') + p.txt + '%', { color: '#ffffff', bg: 'rgba(10,28,58,0.85)', fontSize: 32, scale: tx * 0.66 });
+        if (l.scale.x > slot * 0.98) l.scale.multiplyScalar(slot * 0.98 / l.scale.x);
+        l.position.set(cx, h + 0.08 + l.scale.y / 2, 0.06); l.userData.valorBarra = cnt[i];
+        g.add(l);
+      }
+      const nm = pbTxt((revelado && fav ? '✓ ' : '') + c.rot, { color: revelado && fav ? '#06281a' : '#fdf9f1', bg: revelado && fav ? PB_COR.favor : 'rgba(0,0,0,0)', fontSize: 34, scale: tx * 0.74 }, nomeMax, 0.3);
+      if (nm) { nm.position.set(cx, -0.1 - nm.scale.y / 2, 0.05); nm.userData.categoria = c.rot; g.add(nm); }
+    });
+    const tit = pbTxt(N ? `Frequência relativa em ${fmtBig(BigInt(N))} sorteio${N === 1 ? '' : 's'}` : 'Frequência relativa (ainda sem sorteios)', { color: '#ffd93d', bg: 'rgba(0,0,0,0)', fontSize: 36, scale: tx * 0.8 }, PB_GW + 1.2, 0.4);
+    tit.position.set(PB_GW / 2, PB_GH + 0.22 + tit.scale.y / 2, 0.05); tit.userData.tituloGrafico = true; g.add(tit);
+    if (revelado) {
+      const leg = pbTxt('┄ amarelo: a probabilidade', { color: '#ffd93d', bg: 'rgba(0,0,0,0)', fontSize: 30, scale: tx * 0.66 }, PB_GW, 0.4);
+      leg.position.set(PB_GW / 2, tit.position.y + tit.scale.y / 2 + 0.05 + leg.scale.y / 2, 0.05); g.add(leg);
+    }
+    return { g, ex, freq, cnt };
+  }
+  // ---------- fichas do espaço amostral ----------
+  function textosFichas(E, revelado) {
+    const st = pbSt(), out = [];
+    const ficha = (t, fav, cor) => out.push({ t: (revelado && fav ? '✓ ' : '') + t, fav: revelado && fav, cor });
+    if (st.obj === 'urna') E.casos.forEach((c, i) => ficha(c.rot + ' × ' + fmtBig(c.peso), !!E.marcas[i], c.cor));
+    else if (st.obj === 'roleta') {
+      const porNome = new Map();
+      E.casos.forEach((c, i) => { const k = c.grupo; const v = porNome.get(k) || { rot: c.rot, s: 0n, fav: !!E.marcas[i], cor: c.cor }; v.s += c.peso; porNome.set(k, v); });
+      porNome.forEach(v => ficha(v.rot + (E.inteiras ? ' × ' + fmtBig(v.s / ESC) : ': ' + fmtEsc(v.s)), v.fav, v.cor));
+    } else if (E.casos.length <= PB_TETO_FICHAS) E.casos.forEach((c, i) => ficha(c.rot, !!E.marcas[i], null));
+    else {
+      const c = E.casos, n = c.length;
+      out.push({ t: `${c[0].rot}, ${c[1].rot}, ${c[2].rot}, …, ${c[n - 1].rot}  (${fmtBig(BigInt(n))} ${E.unid[1]})`, fav: false, cor: null, resumo: true });
+      if (revelado) out.push({ t: `✓ favoráveis: ${fmtBig(BigInt(E.nFav))}` + (E.nFav && E.nFav <= 8 ? ' (' + c.filter((x, i) => E.marcas[i]).map(x => x.rot).join(', ') + ')' : ''), fav: true, cor: null, resumo: true });
+    }
+    return out;
+  }
+  function blocoFichas(E, revelado, largura) {
+    const g = new THREE.Group(), tx = escRot(), fs = 36, sc = tx * 0.78;
+    const itens = textosFichas(E, revelado);
+    const cab = makeTextSprite('Espaço amostral:', { color: '#ffd93d', bg: 'rgba(0,0,0,0)', fontSize: fs, scale: sc });
+    const hF = cab.scale.y, gap = 0.1;
+    let x = 0, yLinha = -hF / 2;
+    const pos = [];
+    cab.position.set(cab.scale.x / 2, yLinha, 0.05); g.add(cab); x = cab.scale.x + gap;
+    itens.forEach(it => {
+      let bg = PB_COR.ficha, cor = PB_COR.fichaTxt;
+      if (it.cor) { bg = it.cor; cor = corClara(it.cor) ? '#0a1c3a' : '#ffffff'; if (revelado && !it.fav) { bg = 'rgba(22,58,114,0.94)'; cor = '#b9c6de'; } }
+      if (it.fav) { bg = PB_COR.favor; cor = PB_COR.favorTxt; }
+      const l = rotuloQueCabe(it.t, { color: cor, bg, fontSize: fs, bold: true, scale: sc }, largura, null);
+      if (x > 0 && x + l.scale.x > largura) { x = 0; yLinha -= hF + gap; }
+      l.position.set(x + l.scale.x / 2, yLinha, 0.05); l.userData.ficha = it.t; l.userData.fav = it.fav;
+      g.add(l); pos.push(l);
+      x += l.scale.x + gap;
+    });
+    return { g, n: pos.length };
+  }
+  // ---------- linhas de P embaixo de tudo ----------
+  function linhasP(E, revelado) {
+    const st = pbSt(), out = [];
+    if (!E.P) return [{ t: 'Sem casos possíveis: não dá para calcular a probabilidade.', est: 'aviso' }];
+    if (!revelado) {
+      out.push({ t: `P(${E.nome}) = ?`, est: 'p' });
+      out.push({ t: `casos possíveis: ${fmtBig(E.totN)}${E.totTxt ? '' : ' ' + (E.totN === 1n ? E.unid[0] : E.unid[1])} · favoráveis: ? (toque em Mostrar)`, est: 'dica' });
+      return out;
+    }
+    out.push({ t: `P(${E.nome}) = ${E.P.linha}`, est: 'p' });
+    if (E.P.certo) out.push({ t: 'Evento certo: sempre acontece (P = 1 = 100%)', est: 'favor' });
+    else if (E.P.impossivel) out.push({ t: 'Evento impossível: nunca acontece (P = 0 = 0%)', est: 'aviso' });
+    if (st.ev.nao && E.Pbase) out.push({ t: `P(${E.nome}) = 1 ${MENOS} P(${E.nomeBase}) = 1 ${MENOS} ${E.Pbase.simples} = ${E.P.simples}`, est: 'dica' });
+    return out;
+  }
+  function blocoLinhasP(E, revelado, largura) {
+    const g = new THREE.Group(), tx = escRot();
+    let y = 0;
+    linhasP(E, revelado).forEach((l, k) => {
+      const est = { p: [PB_COR.pTxt, PB_COR.p, 46, 0.95], favor: [PB_COR.favorTxt, PB_COR.favor, 36, 0.8], aviso: ['#3a0a0a', 'rgba(255,180,173,0.97)', 36, 0.8], dica: ['#ffffff', PB_COR.dica, 34, 0.76] }[l.est];
+      const s = rotuloQueCabe(l.t, { color: est[0], bg: est[1], fontSize: est[2], bold: true, scale: tx * est[3] }, largura, null);
+      s.position.set(0, y - s.scale.y / 2, 0.1); s.userData.linhaP = k; s.userData.est = l.est; g.add(s);
+      y -= s.scale.y + 0.1;
+    });
+    return { g };
+  }
+  // ---------- tabela de "dois de uma vez" ----------
+  function blocoTabelaDois(E, revelado) {
+    const g = new THREE.Group(), tx = escRot(), ca = E.ca, cb = E.cb, n = ca.length, m = cb.length;
+    if (n > PB_TETO_LADO || m > PB_TETO_LADO) {
+      const l = pbTxt(`${fmtBig(BigInt(n))} × ${fmtBig(BigInt(m))} = ${fmtBig(BigInt(n * m))} pares: a tabela desenha até ${PB_TETO_LADO} × ${PB_TETO_LADO}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 36, scale: tx * 0.8 }, 7, null);
+      l.position.set(0, 0, 0.05); l.userData.avisoTabela = true; g.add(l);
+      return { g, celulas: [] };
+    }
+    const c = Math.min(0.78, 5.4 / Math.max(n + 1, m + 1)), soma = E.numerico;
+    const porPar = new Map(); E.casos.forEach((cs, i) => porPar.set(cs.ia + '|' + cs.ib, i));
+    const x0 = -((m + 1) * c) / 2, y0 = ((n + 1) * c) / 2;
+    const fundo = []; const celulas = [];
+    const cab = (t, x, y, cor) => { const l = pbTxt(t, { color: cor || '#ffd93d', bg: 'rgba(0,0,0,0)', fontSize: 40, scale: tx * 0.9 }, c * 0.98, 0.25); if (l) { l.position.set(x, y, 0.05); l.userData.cabTabela = t; g.add(l); } };
+    cab(soma ? '+' : '1º \\ 2º', x0 + c / 2, y0 - c / 2, '#dbe8ff');
+    cb.forEach((b, j) => cab(b.rot, x0 + c * (j + 1.5), y0 - c / 2));
+    ca.forEach((a, i) => cab(a.rot, x0 + c / 2, y0 - c * (i + 1.5)));
+    ca.forEach((a, i) => cb.forEach((b, j) => {
+      const cx = x0 + c * (j + 1.5), cy = y0 - c * (i + 1.5), k = porPar.get(i + '|' + j);
+      const fora = k === undefined, fav = !fora && !!E.marcas[k];
+      const cor = fora ? 0x2a3550 : revelado && fav ? 0x3ecf8e : 0x163a72;
+      const q = new THREE.Mesh(geoPlano(), matBasico(cor)); q.scale.set(c * 0.94, c * 0.94, 1); q.position.set(cx, cy, 0); g.add(q);
+      q.userData.celula = { i, j, fav, fora }; celulas.push(q);
+      const t = fora ? '✕' : soma ? fmtEsc(a.v + b.v) : revelado && fav ? '✓' : '';
+      if (t) { const l = pbTxt(t, { color: revelado && fav ? '#06281a' : fora ? '#7d8aa6' : '#ffffff', bg: 'rgba(0,0,0,0)', fontSize: 40, scale: tx * 0.9 }, c * 0.92, 0.25); if (l) { l.position.set(cx, cy, 0.05); l.userData.celulaTxt = t; g.add(l); } }
+    }));
+    for (let k = 0; k <= m + 1; k++) fundo.push(x0 + k * c, y0, 0.02, x0 + k * c, y0 - (n + 1) * c, 0.02);
+    for (let k = 0; k <= n + 1; k++) fundo.push(x0, y0 - k * c, 0.02, x0 + (m + 1) * c, y0 - k * c, 0.02);
+    linhas(g, fundo, 0x8fa8d6, 0.6);
+    return { g, celulas };
+  }
+  // ---------- o objeto (o que gira e cai) ----------
+  function ultimoIdx() { const u = pbSt().sort.ultimos; return u.length ? u[u.length - 1] : null; }
+  function blocoObjeto(E, revelado) {
+    const st = pbSt(), g = new THREE.Group(), refs = {};
+    const a = st.anim, emCurso = a ? a.fila[a.k] : null;
+    const ult = ultimoIdx();
+    const mostra = emCurso !== null ? emCurso : ult; // durante a animação, o objeto já vai para o resultado sorteado
+    const favNum = f => revelado && E.marcas[f - 1];
+    if (st.obj === 'dado') {
+      const d = criarDado(st.faces, mostra !== null ? mostra + 1 : null, 1, st.faces === 6 ? favNum : null);
+      g.add(d.g); refs.malha = d.malha; refs.tipo = 'dado';
+      if (st.faces !== 6 && a) d.g.children.filter(o => o.isSprite).forEach(o => { o.visible = false; refs.rotulo = o; });
+    } else if (st.obj === 'moeda') {
+      const m = criarMoeda(mostra !== null ? E.casos[mostra].rot : 'Cara', 1);
+      g.add(m.g); refs.malha = m.malha; refs.tipo = 'moeda';
+    } else if (st.obj === 'urna') {
+      const u = criarUrna(E, revelado, ult);
+      g.add(u.g); refs.tipo = 'urna'; refs.saiu = u.saiu;
+      if (a) {
+        const c = E.casos[emCurso];
+        const b = new THREE.Mesh(geoBola(), matBola(c.cor, false)); b.userData.bolaSaindo = c.rot; g.add(b); refs.bolaSaindo = b;
+        if (u.saiu) u.saiu.visible = false;
+      }
+    } else if (st.obj === 'roleta') {
+      const r = criarRoleta(E, revelado, st.rho === null ? anguloDaParte(setoresRoleta(E.casos), 0, -1) : st.rho);
+      g.add(r.g); refs.roda = r.roda; refs.sets = r.sets; refs.tipo = 'roleta';
+    } else if (st.obj === 'cartoes') {
+      const c = criarCartoes(E, revelado, a ? (E.casos.length > PB_TETO_FICHAS ? emCurso : null) : ult);
+      g.add(c.g); refs.cartas = c.cartas; refs.tipo = 'cartoes';
+      if (a) { refs.carta = c.cartas.length === 1 ? c.cartas[0] : c.cartas[emCurso]; }
+    } else {
+      // dois de uma vez: as duas partes, lado a lado, em cima da tabela
+      const D = st.dois, par = mostra !== null ? E.casos[mostra] : null;
+      const pa = criarParte(D.A, par ? par.a.rot : null, 0.62), pb = criarParte(D.B, par ? par.b.rot : null, 0.62);
+      pa.g.position.set(-1.05, 0, 0); pb.g.position.set(1.05, 0, 0);
+      const cima = new THREE.Group(); cima.add(pa.g); cima.add(pb.g);
+      const l1 = pbTxt('1º', { color: '#ffd93d', bg: 'rgba(0,0,0,0)', fontSize: 34, scale: escRot() * 0.7 }); l1.position.set(-1.05, -1.05, 0.2); cima.add(l1);
+      const l2 = pbTxt('2º', { color: '#ffd93d', bg: 'rgba(0,0,0,0)', fontSize: 34, scale: escRot() * 0.7 }); l2.position.set(1.05, -1.05, 0.2); cima.add(l2);
+      if (a && D.A.tipo === 'dado' && D.A.faces !== 6) pa.g.children.filter(o => o.isSprite).forEach(o => { o.visible = false; });
+      if (a && D.B.tipo === 'dado' && D.B.faces !== 6) pb.g.children.filter(o => o.isSprite).forEach(o => { o.visible = false; });
+      const T = blocoTabelaDois(E, revelado);
+      const ct = caixaDe(T.g), cc = caixaDe(cima);
+      cima.position.y = ct.y1 + 0.35 - cc.y0;
+      g.add(cima); g.add(T.g);
+      refs.tipo = 'dois'; refs.partes = [{ P: D.A, malha: pa.malha }, { P: D.B, malha: pb.malha }]; refs.celulas = T.celulas;
+    }
+    return { g, refs };
+  }
+  // ---------- cena da aba ----------
+  // A área livre (em px): quando muda, a aba 4 se reenquadra e escolhe de novo o arranjo.
+  function chaveRegiaoPb() { const r = ultimaRegiao; return [r.W, r.H, r.x0, r.x1, r.y0, r.y1].map(v => Math.round(v)).join('|'); }
+  // Lado a lado ou um embaixo do outro: o que deixa a figura maior na área livre.
+  function arranjoRetrato(cO, cG, extra) {
+    const r = ultimaRegiao, wl = Math.max(1, r.x1 - r.x0), hl = Math.max(1, r.y1 - r.y0);
+    const wO = cO.x1 - cO.x0, hO = cO.y1 - cO.y0, wG = cG.x1 - cG.x0, hG = cG.y1 - cG.y0;
+    const lado = Math.min(wl / (wO + wG + 1.2), hl / (Math.max(hO, hG) + extra));
+    const pe = Math.min(wl / Math.max(wO, wG, 6.5), hl / (hO + hG + 0.5 + extra));
+    return pe > lado * 1.04;
+  }
+  // Enquadra a figura direto na área livre (a figura da aba 4 pode ser larga ou alta; o enquadrar das
+  // outras abas supõe uma área de proporção REF_ASPECTO). Só quando a caixa ou a área livre mudam.
+  function enquadrarPb(caixa, chave) {
+    const st = pbSt();
+    if (st.chaveQuadro === chave) return;
+    st.chaveQuadro = chave;
+    vista.afasta3D = AFASTA_3D_PB;
+    const r = ultimaRegiao, wl = Math.max(1, r.x1 - r.x0), hl = Math.max(1, r.y1 - r.y0), tan = tanMeioFov();
+    const cx = (caixa.x0 + caixa.x1) / 2, cy = (caixa.y0 + caixa.y1) / 2, hw = (caixa.x1 - caixa.x0) / 2, hh = (caixa.y1 - caixa.y0) / 2;
+    const dist = Math.max(hh * r.H / (tan * hl), hw * r.H / (tan * wl)) * 1.08 / fatorCamera;
+    const d = DIR_3D_PB.clone().normalize();
+    posicionarCamera(cx + d.x * dist, cy + d.y * dist, d.z * dist, cx, cy, 0);
+  }
+  function buildPb() {
+    const st = pbSt(), g = new THREE.Group(), E = expPb(), revelado = st.revelado;
+    refsPb = { E, regiao: chaveRegiaoPb() };
+    const O = blocoObjeto(E, revelado);
+    Object.assign(refsPb, O.refs);
+    if (st.anim) moverObjPb(performance.now(), true);
+    const G = blocoGrafico(E, revelado);
+    refsPb.grafico = G;
+    // arranjo: objeto e gráfico lado a lado (ou um embaixo do outro, se a área livre for alta)
+    const cO = caixaDe(O.g), cG = caixaDe(G.g);
+    const retrato = arranjoRetrato(cO, cG, st.obj === 'dois' ? 1.2 : 2.4);
+    refsPb.retrato = retrato;
+    if (!retrato) {
+      O.g.position.set(-cO.x1 - 0.6, (cG.y0 + cG.y1) / 2 - (cO.y0 + cO.y1) / 2, 0);
+      G.g.position.set(-cG.x0 + 0.6, 0, 0);
+    } else {
+      O.g.position.set(-(cO.x0 + cO.x1) / 2, cG.y1 + 0.5 - cO.y0, 0);
+      G.g.position.set(-(cG.x0 + cG.x1) / 2, 0, 0);
+    }
+    g.add(O.g); g.add(G.g);
+    // o objeto em repouso define a caixa (durante a animação ele pula e gira, mas a câmera não mexe)
+    let caixa = uniao(caixaDe(G.g), caixaFixaObj(O.g, cO));
+    const largura = Math.max(caixa.x1 - caixa.x0, retrato ? 6.5 : 9);
+    let yBase = caixa.y0 - 0.35;
+    if (st.obj !== 'dois') {
+      const F = blocoFichas(E, revelado, largura);
+      F.g.position.set(caixa.x0, yBase, 0); g.add(F.g);
+      caixa = uniao(caixa, caixaDe(F.g)); yBase = caixa.y0 - 0.3;
+    }
+    const L = blocoLinhasP(E, revelado, largura);
+    L.g.position.set((caixa.x0 + caixa.x1) / 2, yBase, 0); g.add(L.g);
+    caixa = uniao(caixa, caixaDe(L.g));
+    refsPb.caixa = caixa;
+    enquadrarPb(caixa, 'pb|' + chaveCaixa(caixa) + '|' + refsPb.regiao);
+    atualizarTextosPb();
+    return g;
+  }
+  // A caixa do objeto como fica parado (a animação não muda o enquadramento).
+  function caixaFixaObj(gO, c0) { return { x0: c0.x0 + gO.position.x, x1: c0.x1 + gO.position.x, y0: c0.y0 + gO.position.y, y1: c0.y1 + gO.position.y }; }
+
+  // ---------------- Animação do sorteio (só no de 1 e, rápida, no de 10) ----------------
+  const PB_DUR = { dado: 1100, moeda: 1100, urna: 1000, roleta: 2200, cartoes: 800, dois: 1100 };
+  const PB_DUR10 = { dado: 230, moeda: 230, urna: 220, roleta: 320, cartoes: 200, dois: 240 };
+  function saida(t) { return 1 - Math.pow(1 - t, 3); }
+  function moverObjPb(agora, soPosicionar) {
+    const st = pbSt(), a = st.anim;
+    if (!a || !refsPb) return;
+    const p = a.dur > 0 ? Math.min(1, Math.max(0, (agora - a.t0) / a.dur)) : 1, e = saida(p), falta = 1 - e;
+    const gira = (malha, voltas) => { if (!malha || !malha.userData.base) return; const b = malha.userData.base; malha.rotation.set(b.x + falta * voltas[0] * Math.PI * 2, b.y + falta * voltas[1] * Math.PI * 2, b.z + falta * voltas[2] * Math.PI * 2); };
+    const pula = (obj, alt) => { if (obj) obj.position.y = (obj.userData.y0 !== undefined ? obj.userData.y0 : (obj.userData.y0 = obj.position.y)) + alt * Math.abs(Math.sin(Math.PI * 2 * p)) * (1 - p); };
+    const vol = a.rapido ? 1 : 3;
+    if (refsPb.tipo === 'dado') { gira(refsPb.malha, [vol, vol - 1 || 1, 1]); pula(refsPb.malha, a.rapido ? 0.3 : 0.9); }
+    else if (refsPb.tipo === 'moeda') { gira(refsPb.malha, [vol + 1, 0, 0]); pula(refsPb.malha, a.rapido ? 0.4 : 1.1); }
+    else if (refsPb.tipo === 'urna' && refsPb.bolaSaindo) { const b = refsPb.bolaSaindo; b.position.set(0, -0.4 + (H_URNA / 2 + 1.35) * e, 0.4 * e); b.scale.setScalar(1 + 0.55 * e); }
+    else if (refsPb.tipo === 'roleta' && refsPb.roda) refsPb.roda.rotation.z = a.rho0 + (a.rhos[a.k] - a.rho0) * e;
+    else if (refsPb.tipo === 'cartoes' && refsPb.carta) { refsPb.carta.rotation.y = Math.PI * falta; refsPb.carta.position.z = 0.35 * e; }
+    else if (refsPb.tipo === 'dois') refsPb.partes.forEach(pp => { if (pp.P.tipo === 'moeda') gira(pp.malha, [vol + 1, 0, 0]); else if (pp.P.tipo === 'dado') gira(pp.malha, [vol, 1, 1]); else if (pp.malha) pp.malha.rotation.y = Math.PI * falta; });
+    if (soPosicionar) return;
+    pedirRender();
+    if (p >= 1) proximoDaFila(agora);
+  }
+  function registrarPb(i) {
+    const s = pbSt().sort;
+    s.n++; s.cont.set(i, (s.cont.get(i) || 0) + 1); s.ultimos.push(i); if (s.ultimos.length > 10) s.ultimos.shift();
+  }
+  function proximoDaFila(agora) {
+    const st = pbSt(), a = st.anim;
+    registrarPb(a.fila[a.k]);
+    if (a.rhos) { st.rho = a.rhos[a.k] % (Math.PI * 2); a.rho0 = st.rho; }
+    a.k++;
+    if (a.k < a.fila.length) a.t0 = agora;
+    else st.anim = null;
+    rebuild();
+  }
+  function terminarAnimPb() {
+    const st = pbSt(), a = st.anim;
+    if (!a) return;
+    for (let k = a.k; k < a.fila.length; k++) { registrarPb(a.fila[k]); if (a.rhos) st.rho = a.rhos[k] % (Math.PI * 2); }
+    st.anim = null;
+  }
+  // Sorteia n vezes com rnd() (a semente dos testes): registra os resultados e anima só o de 1 e o de 10.
+  function sortearPb(n) {
+    const st = pbSt();
+    terminarAnimPb();
+    const E = expPb(), av = document.getElementById('pbSortearAviso');
+    av.textContent = ''; av.classList.remove('aviso-erro');
+    if (!E.tot || E.tot <= 0n || !E.casos.length) { av.textContent = '⚠ Sem casos possíveis: ponha pelo menos uma bola, parte ou cartão.'; av.classList.add('aviso-erro'); return; }
+    if (st.sort.n + n > PB_TETO_SORTEIOS) { av.textContent = `⚠ Já são ${fmtBig(BigInt(st.sort.n))} sorteios: o laboratório guarda até ${fmtBig(BigInt(PB_TETO_SORTEIOS))}. Toque em “Zerar os sorteios” para recomeçar.`; av.classList.add('aviso-erro'); return; }
+    const fila = [];
+    for (let k = 0; k < n; k++) fila.push(sortearIndice(E.casos, E.tot, rnd()));
+    let rhos = null;
+    if (st.obj === 'roleta') {
+      const sets = setoresRoleta(E.casos);
+      let atual = st.rho === null ? anguloDaParte(sets, 0, -1) : st.rho;
+      rhos = fila.map((i, k) => { const alvo = anguloDaParte(sets, i, st.sort.n + k); let r = alvo; const voltas = n === 1 ? 4 : 1; while (r < atual + voltas * Math.PI * 2) r += Math.PI * 2; atual = r; return r; });
+    }
+    const anima = (n === 1 || n === 10) && !movimentoReduzido();
+    if (!anima) {
+      fila.forEach(i => registrarPb(i));
+      if (rhos) st.rho = rhos[rhos.length - 1] % (Math.PI * 2);
+      rebuild();
+      return;
+    }
+    st.anim = { fila, k: 0, t0: performance.now(), dur: n === 1 ? PB_DUR[st.obj] : PB_DUR10[st.obj], rapido: n === 10, rhos, rho0: st.rho === null ? anguloDaParte(setoresRoleta(E.casos), 0, -1) : st.rho };
+    rebuild();
+  }
+  function zerarSorteiosPb() { const st = pbSt(); terminarAnimPb(); st.sort = { n: 0, cont: new Map(), ultimos: [] }; rebuild(); }
+
+  // ================= Aba 4: painel =================
+  function nomeObjPb(E) {
+    const st = pbSt();
+    if (st.obj === 'dado') return st.faces === 6 ? 'Dado comum (6 faces)' : `Dado de ${fmtBig(BigInt(st.faces))} faces`;
+    if (st.obj === 'moeda') return 'Moeda';
+    if (st.obj === 'urna') return `Urna com ${fmtBig(E.tot)} bola${E.tot === 1n ? '' : 's'}`;
+    if (st.obj === 'roleta') return E.casos.length && E.casos.iguais ? `Roleta de ${E.casos.length} partes iguais` : E.inteiras ? `Roleta: ${E.casos.length} setores, ${fmtBig(E.tot / ESC)} partes iguais` : `Roleta de ${E.casos.length} setores`;
+    if (st.obj === 'cartoes') return st.cartoes.modo === 'faixa' ? `Números de ${fmtBig(st.cartoes.a)} a ${fmtBig(st.cartoes.b)}` : `${fmtBig(BigInt(E.casos.length))} cartões`;
+    const D = st.dois, nm = P => P.tipo === 'moeda' ? 'moeda' : P.tipo === 'dado' ? (P.faces === 6 ? 'dado' : `dado de ${P.faces} faces`) : `lista de ${P.itens.length} ${P.itens.length === 1 ? 'item' : 'itens'}`;
+    if (mesmaLista(D.A, D.B)) return `2 sorteados de ${D.A.itens.length} ${E.semRepor ? '(sem devolver)' : '(com devolução)'}`;
+    const a = nm(D.A), b = nm(D.B);
+    if (a === b && D.A.tipo !== 'lista') return a === 'moeda' ? 'Duas moedas' : a === 'dado' ? 'Dois dados' : `Dois dados de ${D.A.faces} faces`;
+    return `${a[0].toUpperCase() + a.slice(1)} e ${b}`;
+  }
+  function contaPb(E, revelado) {
+    const st = pbSt(), out = [];
+    const listaCasos = (filtro, max) => {
+      const t = []; let n = 0;
+      E.casos.forEach((c, i) => { if (filtro(i)) { n++; if (t.length < max) t.push(st.obj === 'urna' ? `${c.rot}: ${fmtBig(c.peso)}` : c.rot); } });
+      return t.join(', ') + (n > max ? `, … (mais ${fmtBig(BigInt(n - max))})` : '');
+    };
+    const unid = n => (n === 1n ? E.unid[0] : E.unid[1]);
+    if (st.obj === 'urna') out.push(`Possíveis: as ${fmtBig(E.tot)} bolas (${E.casos.map(c => `${c.rot}: ${fmtBig(c.peso)}`).join('; ')}), todas com a mesma chance.`);
+    else if (st.obj === 'roleta') out.push(E.inteiras ? `Possíveis: as ${fmtBig(E.totN)} partes iguais da roleta (${E.casos.length === Number(E.totN) ? 'cada setor é uma parte' : 'cada setor tem uma ou mais partes'}).` : `A roleta tem tamanho ${fmtEsc(E.tot)}: cada cor vale o tamanho da sua parte.`);
+    else if (st.obj === 'dois') out.push(`Possíveis: ${E.semRepor ? `${E.ca.length} × ${E.cb.length - 1}` : `${E.ca.length} × ${E.cb.length}`} = ${fmtBig(BigInt(E.casos.length))} resultados (1º; 2º), todos com a mesma chance${E.semRepor ? ' (sem devolver: o 2º não pode ser o mesmo do 1º)' : ''}.`);
+    else out.push(`Possíveis: ${E.casos.length <= 12 ? '{' + E.casos.map(c => c.rot).join(', ') + '}' : `${E.casos[0].rot}, ${E.casos[1].rot}, …, ${E.casos[E.casos.length - 1].rot}`}: ${fmtBig(BigInt(E.casos.length))} ${unid(BigInt(E.casos.length))}, com a mesma chance.`);
+    if (!revelado) { out.push(`Evento: ${E.frase}. Favoráveis: ? (a turma conta; depois, toque em Mostrar).`); return out; }
+    if (st.obj === 'dois') out.push(`Evento: ${E.frase}. Favoráveis: ${fmtBig(E.favN)}` + (E.nFav && E.nFav <= 12 ? ` — ${E.casos.filter((c, i) => E.marcas[i]).map(c => c.rot).join(', ')}` : '') + '.');
+    else if (st.obj === 'roleta') out.push(`Evento: ${E.frase}. Favoráveis: ${E.inteiras ? fmtBig(E.favN) + ' ' + unid(E.favN) : 'tamanho ' + fmtEsc(E.fav)}.`);
+    else out.push(`Evento: ${E.frase}. Favoráveis: ${fmtBig(E.favN)}${E.nFav ? ' (' + listaCasos(i => E.marcas[i], 12) + ')' : ''}.`);
+    out.push(`P = favoráveis ÷ possíveis = ${E.P.linha}`);
+    if (E.P.certo) out.push('Evento certo: acontece sempre. P = 1 (100%).');
+    else if (E.P.impossivel) out.push('Evento impossível: nunca acontece. P = 0 (0%).');
+    if (st.ev.nao && E.Pbase) out.push(`Evento contrário: P(${E.nome}) = 1 ${MENOS} P(${E.nomeBase}) = 1 ${MENOS} ${E.Pbase.simples} = ${E.P.simples}.`);
+    return out;
+  }
+  function textoSorteios(E, revelado) {
+    const st = pbSt(), s = st.sort, out = [];
+    if (!s.n) return ['Ainda sem sorteios. Sorteie 1, 10, 100 ou 1.000 vezes: a frequência relativa vai para o gráfico.'];
+    let favs = 0; s.cont.forEach((v, i) => { if (E.marcas[i]) favs += v; });
+    const fr = txtAte2(fracao(100n * BigInt(favs), BigInt(s.n)));
+    out.push(`${fmtBig(BigInt(s.n))} sorteio${s.n === 1 ? '' : 's'}: “${E.nome}” saiu ${fmtBig(BigInt(favs))} ${favs === 1 ? 'vez' : 'vezes'}.`);
+    out.push(`Frequência relativa: ${fmtBig(BigInt(favs))}/${fmtBig(BigInt(s.n))} ${fr.exato ? '=' : '≈'} ${fr.txt}%` + (revelado && E.P ? ` · probabilidade: ${E.P.pct}` : ' · probabilidade: ?'));
+    out.push('Quanto mais sorteios, mais perto a frequência relativa fica da probabilidade (mas não precisa ser igual).');
+    const ult = s.ultimos.slice(-10).map(i => E.casos[i] ? E.casos[i].rot : '?');
+    out.push(`Últimos: ${ult.join(', ')}`);
+    return out;
+  }
+  function textoAposta(E) {
+    const st = pbSt(), A = st.aposta;
+    if (!A) return '';
+    const pa = pctDe(A), fa = fracTexto(A);
+    if (!st.revelado || !E.P) return `A turma apostou <b>${escHtml(fa)}</b> (${escHtml((pa.exato ? '' : '≈ ') + pa.txt)}). Toque em <b>Mostrar a probabilidade</b> para conferir.`;
+    if (fracIgual(A, E.P.f)) return `<div class="resposta">✓ A turma acertou: P(${escHtml(E.nome)}) = ${escHtml(E.P.simples)} (${escHtml(E.P.pct)}).</div>`;
+    const dif = fracao(100n * (A.n * E.P.f.d - E.P.f.n * A.d), A.d * E.P.f.d), d = txtAte2(dif.n < 0n ? fracao(-dif.n, dif.d) : dif);
+    return `A turma apostou <b>${escHtml(fa)}</b> (${escHtml((pa.exato ? '' : '≈ ') + pa.txt)}); a probabilidade é <b>${escHtml(E.P.simples)}</b> (${escHtml(E.P.pct)}). A aposta ficou ${d.exato ? '' : 'cerca de '}${escHtml(d.txt)} ponto${d.txt === '1' ? '' : 's'} percentua${d.txt === '1' ? 'l' : 'is'} ${dif.n > 0n ? 'acima' : 'abaixo'}.`;
+  }
+  function atualizarTextosPb() {
+    const st = pbSt(), d = document, E = expPb(), rev = st.revelado && !!E.P;
+    d.getElementById('pbStatObj').textContent = nomeObjPb(E);
+    d.getElementById('pbStatPossiveis').textContent = E.P ? (st.obj === 'roleta' && !E.inteiras ? 'tamanho ' + fmtEsc(E.tot) : fmtBig(E.totN) + ' ' + (E.totN === 1n ? E.unid[0] : E.unid[1])) : '0';
+    d.getElementById('pbStatFav').textContent = rev ? (E.favTxt ? 'tamanho ' + E.favTxt : fmtBig(E.favN)) : '?';
+    d.getElementById('pbStatP').textContent = rev ? E.P.linha : '?';
+    d.getElementById('pbConta').innerHTML = (E.P ? contaPb(E, rev) : ['Sem casos possíveis: ponha pelo menos uma bola, parte ou cartão.']).map(t => `<div class="linha">${escHtml(t)}</div>`).join('');
+    d.getElementById('pbSorteiosBox').innerHTML = textoSorteios(E, rev).map(t => `<div class="linha">${escHtml(t)}</div>`).join('');
+    const ap = d.getElementById('pbApostaBox'), ta = textoAposta(E);
+    ap.classList.toggle('hidden', !ta); ap.innerHTML = ta;
+    atualizarControlesPb(E);
+    updateShapeNameBanner((st.titulo || nomeObjPb(E)) + ' — evento: ' + E.frase);
+  }
+  // Opções do evento conforme o objeto.
+  function opcoesEvento(E) {
+    const st = pbSt();
+    if (st.obj === 'dois') {
+      const out = [];
+      if (E.numerico) out.push('somaIgual', 'somaMaior', 'somaMenor');
+      out.push('iguais', 'par', 'algum', 'ambos');
+      return out;
+    }
+    if (st.obj === 'dado' || (st.obj === 'cartoes' && E.numerico)) return E.casos.length <= PB_TETO_FICHAS ? PB_NUM_EV : PB_NUM_EV.filter(t => t !== 'escolha');
+    return ['escolha'];
+  }
+  function atualizarControlesPb(E) {
+    const st = pbSt(), d = document, ev = st.ev;
+    d.querySelectorAll('.pb-obj-btn').forEach(b => { const a = b.dataset.obj === st.obj; b.classList.toggle('active', a); b.setAttribute('aria-pressed', a ? 'true' : 'false'); });
+    const grupos = { pbDadoGrupo: 'dado', pbUrnaGrupo: 'urna', pbRoletaGrupo: 'roleta', pbCartoesGrupo: 'cartoes', pbDoisGrupo: 'dois', pbMoedaGrupo: 'moeda' };
+    Object.keys(grupos).forEach(id => d.getElementById(id).classList.toggle('hidden', grupos[id] !== st.obj));
+    d.getElementById('pbComoTitulo').textContent = { dado: 'Como é o dado', moeda: 'A moeda', urna: 'Bolinhas na urna', roleta: 'Partes da roleta', cartoes: 'Cartões ou números', dois: 'Dois de uma vez' }[st.obj];
+    d.getElementById('pbMetaGrupo').classList.toggle('hidden', st.obj !== 'urna');
+    d.querySelectorAll('.pb-face-btn').forEach(b => { const a = +b.dataset.faces === st.faces; b.classList.toggle('active', a); b.setAttribute('aria-pressed', a ? 'true' : 'false'); });
+    const fi = d.getElementById('pbFacesInput');
+    if (!fi.classList.contains('campo-invalido') && d.activeElement !== fi) fi.value = String(st.faces);
+    // evento
+    const ops = opcoesEvento(E), sel = d.getElementById('pbEvTipo');
+    const h = ops.map(t => `<option value="${t}">${escHtml(PB_NOME_EV[t])}</option>`).join('');
+    if (sel._opcoes !== h) { sel.innerHTML = h; sel._opcoes = h; }
+    sel.value = ev.tipo;
+    d.getElementById('pbEvTipoGrupo').classList.toggle('hidden', ops.length <= 1);
+    const comK = PB_COM_K.includes(ev.tipo);
+    d.getElementById('pbEvKGrupo').classList.toggle('hidden', !comK);
+    const ki = d.getElementById('pbEvK');
+    if (comK && !ki.classList.contains('campo-invalido') && d.activeElement !== ki) ki.value = ev.k === null ? '' : fmtEsc(ev.k);
+    const usaX = st.obj === 'dois' && ['par', 'algum', 'ambos'].includes(ev.tipo), usaY = st.obj === 'dois' && ev.tipo === 'par';
+    d.getElementById('pbEvXGrupo').classList.toggle('hidden', !usaX);
+    d.getElementById('pbEvYGrupo').classList.toggle('hidden', !usaY);
+    if (usaX) {
+      const rots = ev.tipo === 'par' ? E.ca.map(c => c.rot) : [...new Set(E.ca.concat(E.cb).map(c => c.rot))];
+      const hx = (ev.tipo === 'par' ? '<option value="">qualquer</option>' : '') + [...new Set(rots)].map(r => `<option value="${escHtml(r)}">${escHtml(r)}</option>`).join('');
+      const sx = d.getElementById('pbEvX'); if (sx._opcoes !== hx) { sx.innerHTML = hx; sx._opcoes = hx; } sx.value = ev.x || '';
+      d.getElementById('pbEvXRot').textContent = ev.tipo === 'par' ? '1º:' : 'Qual:';
+    }
+    if (usaY) {
+      const hy = '<option value="">qualquer</option>' + [...new Set(E.cb.map(c => c.rot))].map(r => `<option value="${escHtml(r)}">${escHtml(r)}</option>`).join('');
+      const sy = d.getElementById('pbEvY'); if (sy._opcoes !== hy) { sy.innerHTML = hy; sy._opcoes = hy; } sy.value = ev.y || '';
+    }
+    const esc = d.getElementById('pbEscolhas');
+    if (ev.tipo === 'escolha') {
+      const gr = []; const vistos = new Set();
+      E.casos.forEach(c => { if (!vistos.has(c.grupo)) { vistos.add(c.grupo); gr.push([c.grupo, c.rot]); } });
+      const he = gr.map(([g, r]) => `<button class="ctrl-btn pb-esc" data-g="${escHtml(g)}" aria-pressed="${ev.esc.includes(g) ? 'true' : 'false'}">${escHtml(r)}</button>`).join('');
+      if (esc._opcoes !== he) { esc.innerHTML = he; esc._opcoes = he; esc.querySelectorAll('.pb-esc').forEach(b => b.addEventListener('click', () => alternarEscolha(b.dataset.g))); }
+      esc.querySelectorAll('.pb-esc').forEach(b => { const a = ev.esc.includes(b.dataset.g); b.classList.toggle('active', a); b.setAttribute('aria-pressed', a ? 'true' : 'false'); });
+      esc.classList.remove('hidden');
+    } else { esc.classList.add('hidden'); }
+    d.getElementById('pbEscolhaDica').classList.toggle('hidden', ev.tipo !== 'escolha');
+    const nao = d.getElementById('pbNaoBtn'); nao.classList.toggle('active', !!ev.nao); nao.setAttribute('aria-pressed', ev.nao ? 'true' : 'false');
+    d.getElementById('pbEvFrase').textContent = 'Evento: ' + E.frase;
+    // apostar, mostrar, sortear
+    const mb = d.getElementById('pbMostrarBtn'); mb.classList.toggle('active', st.revelado); mb.setAttribute('aria-pressed', st.revelado ? 'true' : 'false');
+    d.getElementById('pbEsconderBtn').disabled = !st.revelado;
+    d.getElementById('pbZerarBtn').disabled = !st.sort.n;
+    const semRep = d.getElementById('pbSemReporBtn'); semRep.classList.toggle('active', !!st.dois.semRepor); semRep.setAttribute('aria-pressed', st.dois.semRepor ? 'true' : 'false');
+    ['A', 'B'].forEach(q => {
+      const P = st.dois[q];
+      d.getElementById('pbDois' + q).value = P.tipo;
+      d.getElementById('pbDoisFaces' + q + 'Grupo').classList.toggle('hidden', P.tipo !== 'dado');
+      d.getElementById('pbDoisLista' + q + 'Grupo').classList.toggle('hidden', P.tipo !== 'lista');
+      const fq = d.getElementById('pbDoisFaces' + q); if (!fq.classList.contains('campo-invalido') && d.activeElement !== fq) fq.value = String(P.faces);
+    });
+    // tirar sem devolver e meta (urna)
+    if (st.obj === 'urna') {
+      const ht = st.urna.map((t, i) => `<option value="${i}">${escHtml(t.nome)} (${fmtBig(t.n)})</option>`).join('');
+      ['pbTirarCor', 'pbMetaCor'].forEach(id => { const s = d.getElementById(id); const v = s.value; if (s._opcoes !== ht) { s.innerHTML = ht; s._opcoes = ht; } s.value = v && +v < st.urna.length ? v : '0'; });
+      d.getElementById('pbTirarInfo').textContent = st.tirada;
+      d.getElementById('pbUrnaLinhaBtn').disabled = st.urnaTxt.length >= PB_TETO_TIPOS;
+    }
+    if (st.obj === 'roleta') d.getElementById('pbRoletaLinhaBtn').disabled = st.roletaTxt.length >= PB_TETO_SETORES;
+    const sorteando = !!st.anim;
+    d.querySelectorAll('.pb-sortear-btn').forEach(b => { b.setAttribute('aria-busy', sorteando ? 'true' : 'false'); });
+  }
+
+  // ---------- caixas: urna e roleta (nome e quantidade) ----------
+  function validarLinhasPb(tipo, linhasTxt) {
+    const erros = linhasTxt.map(() => ({ c: '', v: '' })), linhas = [], vistos = new Map();
+    linhasTxt.forEach((l, i) => {
+      const c = String(l.c == null ? '' : l.c).trim();
+      if (!c) erros[i].c = tipo === 'urna' ? 'Digite o nome da cor (ex.: Azul).' : 'Digite o nome da parte (ex.: Verde).';
+      else if ([...c].length > PB_MAX_ROT) erros[i].c = `Use um nome curto (até ${PB_MAX_ROT} letras).`;
+      else if (tipo === 'urna') { const k = c.toLocaleLowerCase('pt-BR'); if (vistos.has(k)) erros[i].c = 'Cor repetida: junte as duas linhas numa só.'; else vistos.set(k, i); }
+      const vt = String(l.v == null ? '' : l.v).trim();
+      const r = vt === '' && tipo === 'roleta' ? { s: ESC } : validarValor(vt);
+      if (r.erro) erros[i].v = tipo === 'urna' ? 'Digite quantas bolas (0, 1, 2, …).' : r.erro;
+      else if (tipo === 'urna' && (r.s < 0n || !inteiroEsc(r.s))) erros[i].v = 'O número de bolas é inteiro e não negativo (0, 1, 2, …).';
+      else if (tipo === 'roleta' && r.s <= 0n) erros[i].v = 'O tamanho de cada parte é maior que 0.';
+      linhas.push(tipo === 'urna' ? { nome: c, n: r.s !== undefined && !r.erro ? r.s / ESC : 0n } : { nome: c, s: r.s });
+    });
+    let ok = erros.every(e => !e.c && !e.v);
+    let geral = '';
+    if (ok && tipo === 'urna' && linhas.reduce((t, l) => t + l.n, 0n) === 0n) { ok = false; geral = 'A urna precisa de pelo menos 1 bola para sortear.'; }
+    return { ok, erros, linhas, geral };
+  }
+  function renderLinhasPb(tipo) {
+    const st = pbSt(), box = document.getElementById(tipo === 'urna' ? 'pbUrna' : 'pbRoleta'), txt = tipo === 'urna' ? st.urnaTxt : st.roletaTxt;
+    const so1 = txt.length <= 1;
+    box.innerHTML = txt.map((l, i) => `<div class="mmm-linha"><input type="text" class="campo pb-c" autocomplete="off" data-i="${i}" value="${escHtml(l.c)}" aria-label="${tipo === 'urna' ? 'Cor' : 'Nome da parte'} da linha ${i + 1}">` +
+      `<input type="text" class="campo pb-v" inputmode="decimal" autocomplete="off" data-i="${i}" value="${escHtml(l.v)}" aria-label="${tipo === 'urna' ? 'Quantas bolas' : 'Tamanho da parte'} na linha ${i + 1}">` +
+      `<button class="mmm-tirar pb-tirar" data-i="${i}" aria-label="Tirar a linha ${i + 1}" title="Tirar esta linha"${so1 ? ' disabled' : ''}>×</button></div>`).join('');
+    const campos = () => [Array.from(box.querySelectorAll('.pb-c')), Array.from(box.querySelectorAll('.pb-v'))];
+    const aplicar = final => {
+      const [cs, vs] = campos();
+      cs.forEach(inp => { txt[+inp.dataset.i].c = inp.value; });
+      vs.forEach(inp => { txt[+inp.dataset.i].v = inp.value; });
+      aplicarLinhasPb(tipo, final, cs, vs);
+    };
+    campos().forEach(lista => lista.forEach(inp => { inp.addEventListener('input', () => aplicar(false)); inp.addEventListener('change', () => aplicar(true)); }));
+    box.querySelectorAll('.pb-tirar').forEach(b => b.addEventListener('click', () => {
+      if (txt.length <= 1) return;
+      txt.splice(parseInt(b.dataset.i, 10), 1);
+      renderLinhasPb(tipo); aplicarLinhasPb(tipo, true);
+    }));
+  }
+  function aplicarLinhasPb(tipo, final, cs, vs) {
+    const st = pbSt(), txt = tipo === 'urna' ? st.urnaTxt : st.roletaTxt, box = document.getElementById(tipo === 'urna' ? 'pbUrna' : 'pbRoleta');
+    cs = cs || Array.from(box.querySelectorAll('.pb-c')); vs = vs || Array.from(box.querySelectorAll('.pb-v'));
+    const r = validarLinhasPb(tipo, txt);
+    [[cs, 'c'], [vs, 'v']].forEach(([lista, k]) => lista.forEach(inp => { const e = r.erros[+inp.dataset.i][k]; if (!e) marcar(inp, ''); else if (final) marcar(inp, e); }));
+    const aviso = document.getElementById(tipo === 'urna' ? 'pbUrnaAviso' : 'pbRoletaAviso');
+    mostrarAvisos(aviso, cs.concat(vs), '');
+    if (r.geral && final) { aviso.textContent = '⚠ ' + r.geral; aviso.classList.add('aviso-erro'); }
+    if (!r.ok) return;
+    if (final) vs.forEach(inp => { const l = r.linhas[+inp.dataset.i]; inp.value = tipo === 'urna' ? fmtBig(l.n) : fmtEsc(l.s); txt[+inp.dataset.i].v = inp.value; });
+    const chave = x => JSON.stringify(x.map(l => [l.nome, String(tipo === 'urna' ? l.n : l.s)]));
+    const velha = tipo === 'urna' ? st.urna : st.roleta;
+    if (chave(r.linhas) !== chave(velha)) {
+      if (tipo === 'urna') st.urna = r.linhas; else st.roleta = r.linhas;
+      // o evento escolhido acompanha a troca de nome de uma cor
+      if (st.ev.tipo === 'escolha') {
+        const antes = velha.map(l => l.nome), agora = r.linhas.map(l => l.nome);
+        st.ev.esc = st.ev.esc.map(x => { const k = antes.indexOf(x); return k >= 0 && agora.length === antes.length ? agora[k] : x; }).filter(x => agora.includes(x));
+        st.ev.esc = [...new Set(st.ev.esc)];
+      }
+      st.tirada = '';
+      manterOuPadrao(); mudouPb(true); limparExemploPb(); rebuildNoQuadro();
+    }
+  }
+  function novaLinhaPb(tipo) {
+    const st = pbSt(), txt = tipo === 'urna' ? st.urnaTxt : st.roletaTxt, teto = tipo === 'urna' ? PB_TETO_TIPOS : PB_TETO_SETORES;
+    const aviso = document.getElementById(tipo === 'urna' ? 'pbUrnaAviso' : 'pbRoletaAviso');
+    if (txt.length >= teto) {
+      aviso.textContent = tipo === 'urna' ? `⚠ A urna tem no máximo ${teto} cores (com mais, as bolinhas e os nomes não cabem).` : `⚠ A roleta tem no máximo ${teto} partes (com mais, cada parte fica mais fina que 15° e os nomes não cabem).`;
+      aviso.classList.add('aviso-erro'); return;
+    }
+    const sugestoes = tipo === 'urna' ? ['Azul', 'Vermelha', 'Verde', 'Amarela', 'Branca', 'Preta', 'Laranja', 'Rosa', 'Roxa', 'Cinza'] : ['Azul', 'Verde', 'Amarela', 'Vermelha', 'Laranja', 'Rosa', 'Roxa', 'Cinza'];
+    const usados = new Set(txt.map(l => String(l.c).trim().toLocaleLowerCase('pt-BR')));
+    const nome = sugestoes.find(s => !usados.has(s.toLocaleLowerCase('pt-BR'))) || (tipo === 'urna' ? 'Cor ' : 'Parte ') + (txt.length + 1);
+    txt.push({ c: nome, v: '1' });
+    renderLinhasPb(tipo); aplicarLinhasPb(tipo, true);
+  }
+  function usarTextoLinhasPb(tipo) {
+    const st = pbSt(), el = document.getElementById(tipo === 'urna' ? 'pbUrnaTexto' : 'pbRoletaTexto'), aviso = document.getElementById(tipo === 'urna' ? 'pbUrnaTextoAviso' : 'pbRoletaTextoAviso');
+    const teto = tipo === 'urna' ? PB_TETO_TIPOS : PB_TETO_SETORES;
+    const itens = lerTabelaTexto(el.value).map(it => (tipo === 'roleta' && it.ruim && !it.v ? { c: it.c, v: '1', v2: null, ruim: false } : it));
+    let erro = '';
+    if (!itens.length) erro = tipo === 'urna' ? 'Escreva as cores e as quantidades, ex.: Azul: 3; Vermelha: 5' : 'Escreva as partes, ex.: Azul; Verde; Azul (partes iguais) ou Azul: 4; Verde: 2';
+    else if (itens.length > teto) erro = tipo === 'urna' ? `No máximo ${teto} cores.` : `No máximo ${teto} partes.`;
+    else if (itens.some(it => it.ruim || it.v2 !== null)) erro = tipo === 'urna' ? 'Use “cor: quantidade”, separados por ponto e vírgula (ex.: Azul: 3; Vermelha: 5).' : 'Use “nome” ou “nome: tamanho”, separados por ponto e vírgula (ex.: Azul: 4; Verde: 2).';
+    let r = null;
+    if (!erro) { r = validarLinhasPb(tipo, itens.map(it => ({ c: it.c, v: it.v }))); if (!r.ok) erro = r.geral || [...new Set([].concat(...r.erros.map(e => [e.c, e.v])).filter(Boolean))].join(' '); }
+    marcar(el, erro); aviso.textContent = erro ? '⚠ ' + erro : ''; aviso.classList.toggle('aviso-erro', !!erro);
+    if (erro) return;
+    const txt = itens.map(it => ({ c: it.c, v: it.v }));
+    if (tipo === 'urna') st.urnaTxt = txt; else st.roletaTxt = txt;
+    renderLinhasPb(tipo); aplicarLinhasPb(tipo, true); rebuild();
+  }
+  function partesIguais() { const st = pbSt(); st.roletaTxt.forEach(l => { l.v = '1'; }); renderLinhasPb('roleta'); aplicarLinhasPb('roleta', true); rebuild(); }
+  function tirarSemDevolver() {
+    const st = pbSt(), i = +document.getElementById('pbTirarCor').value || 0, t = st.urna[i];
+    if (!t || t.n <= 0n) { st.tirada = '⚠ Não há bola dessa cor para tirar.'; atualizarTextosPb(); return; }
+    st.urnaTxt[i].v = fmtBig(t.n - 1n);
+    renderLinhasPb('urna'); aplicarLinhasPb('urna', true);
+    st.tirada = `Tirei 1 bola ${t.nome} e não devolvi: ficam ${fmtBig(pbSt().urna.reduce((s, x) => s + x.n, 0n))} bolas na urna.`;
+    rebuild();
+  }
+  // ---------- dado, cartões, dois de uma vez ----------
+  function lerFaces(txt, max) {
+    const r = validarValor(txt);
+    if (r.erro) return { erro: 'Digite o número de faces (ex.: 6, 12 ou 20).' };
+    if (!inteiroEsc(r.s)) return { erro: 'O número de faces é inteiro (ex.: 6, 12 ou 20).' };
+    const n = r.s / ESC;
+    if (n < 4n) return { erro: 'Um dado tem pelo menos 4 faces (o sólido com menos faces é o tetraedro). Com 2 resultados, use a moeda; com 3, a roleta de 3 partes iguais.' };
+    if (n > BigInt(max)) return { erro: `Use até ${fmtBig(BigInt(max))} faces (com mais, as contas ficariam lentas no celular).` };
+    return { n: Number(n) };
+  }
+  function definirFaces(txt) {
+    const st = pbSt(), inp = document.getElementById('pbFacesInput'), r = lerFaces(txt, PB_TETO_CASOS);
+    marcarCampo(inp, document.getElementById('pbFacesAviso'), r.erro || '', r.n && ![4, 6, 8, 12, 20].includes(r.n) ? `Com ${fmtBig(BigInt(r.n))} faces o desenho é só uma ilustração (os sólidos de faces iguais são os de 4, 6, 8, 12 e 20 faces); as contas valem para os ${fmtBig(BigInt(r.n))} resultados.` : '');
+    if (r.erro) return;
+    if (r.n !== st.faces || st.obj !== 'dado') { st.obj = 'dado'; st.faces = r.n; manterOuPadrao(); mudouPb(true); limparExemploPb(); }
+    rebuild();
+  }
+  function usarFaixa() {
+    const st = pbSt(), ia = document.getElementById('pbDeInput'), ib = document.getElementById('pbAteInput'), aviso = document.getElementById('pbFaixaAviso');
+    const ra = validarValor(ia.value), rb = validarValor(ib.value);
+    let erro = '';
+    if (ra.erro || rb.erro) erro = 'Digite o primeiro e o último número (ex.: de 1 a 20).';
+    else if (!inteiroEsc(ra.s) || !inteiroEsc(rb.s)) erro = 'Use números inteiros nos cartões (ex.: de 1 a 20).';
+    else {
+      const a = ra.s / ESC, b = rb.s / ESC;
+      if (a < -PB_MAX_NUM || b > PB_MAX_NUM || a > PB_MAX_NUM || b < -PB_MAX_NUM) erro = `Use números de ${MENOS}1.000.000 a 1.000.000.`;
+      else if (a > b) erro = `O primeiro número tem de ser menor ou igual ao último (de ${fmtBig(b)} a ${fmtBig(a)}?).`;
+      else if (b - a + 1n > BigInt(PB_TETO_CASOS)) erro = `De ${fmtBig(a)} a ${fmtBig(b)} são ${fmtBig(b - a + 1n)} números: o laboratório conta até ${fmtBig(BigInt(PB_TETO_CASOS))} (com mais, as contas ficariam lentas no celular).`;
+      if (!erro) {
+        [ia, ib].forEach(x => marcar(x, '')); aviso.textContent = ''; aviso.classList.remove('aviso-erro');
+        st.obj = 'cartoes'; st.cartoes = { modo: 'faixa', a, b, itens: [] }; manterOuPadrao(); mudouPb(true); limparExemploPb(); rebuild();
+        return;
+      }
+    }
+    [ia, ib].forEach(x => marcar(x, erro)); aviso.textContent = '⚠ ' + erro; aviso.classList.add('aviso-erro');
+  }
+  function usarCartoes() {
+    const st = pbSt(), el = document.getElementById('pbCartoesTexto'), aviso = document.getElementById('pbCartoesAviso');
+    const r = lerCartoes(el.value);
+    let erro = '';
+    if (r.ruins.length) erro = `Não entendi “${r.ruins[0].slice(0, 16)}”: cada cartão tem até ${PB_MAX_ROT} letras ou um número (ex.: 2; 4; 6 ou P I P O C A).`;
+    else if (r.itens.length < 2) erro = 'Escreva pelo menos 2 cartões, separados por espaço ou ponto e vírgula (ex.: 2; 4; 6 ou P I P O C A).';
+    else if (r.itens.length > PB_TETO_CARTOES) erro = `Escreva até ${PB_TETO_CARTOES} cartões (para mais números, use “de … a …”).`;
+    marcar(el, erro); aviso.textContent = erro ? '⚠ ' + erro : ''; aviso.classList.toggle('aviso-erro', !!erro);
+    if (erro) return;
+    st.obj = 'cartoes'; st.cartoes = { modo: 'lista', a: 0n, b: 0n, itens: r.itens }; manterOuPadrao(); mudouPb(true); limparExemploPb(); rebuild();
+  }
+  function definirParteDois(q, campo, valor) {
+    const st = pbSt(), P = st.dois[q], aviso = document.getElementById('pbDoisAviso');
+    const antes = { tipo: P.tipo, faces: P.faces, itens: P.itens, txt: P.txt };
+    let erro = '';
+    if (campo === 'tipo') { P.tipo = valor; if (valor === 'lista' && !P.itens.length) { P.itens = lerCartoes('A; B; C').itens; P.txt = 'A; B; C'; document.getElementById('pbDoisLista' + q).value = P.txt; } }
+    else if (campo === 'faces') {
+      const r = lerFaces(valor, 1000);
+      marcar(document.getElementById('pbDoisFaces' + q), r.erro || '');
+      if (r.erro) erro = r.erro; else P.faces = r.n;
+    } else if (campo === 'lista') {
+      const r = lerCartoes(valor), inp = document.getElementById('pbDoisLista' + q);
+      if (r.ruins.length) erro = `Não entendi “${r.ruins[0].slice(0, 16)}”: cada item tem até ${PB_MAX_ROT} letras (ex.: Cajá; Goiaba; Maracujá).`;
+      else if (r.itens.length < 1) erro = 'Escreva pelo menos 1 item (ex.: Pastel; Tapioca).';
+      else if (r.itens.length > PB_TETO_LADO) erro = `Use até ${PB_TETO_LADO} itens em cada lista (a tabela desenha até ${PB_TETO_LADO} × ${PB_TETO_LADO}).`;
+      marcar(inp, erro);
+      if (!erro) { P.itens = r.itens; P.txt = valor; }
+    }
+    const tot = partes2(st.dois.A).length * partes2(st.dois.B).length;
+    if (!erro && tot > PB_TETO_CASOS) {
+      erro = `São ${fmtBig(BigInt(tot))} pares: o laboratório conta até ${fmtBig(BigInt(PB_TETO_CASOS))} (com mais, as contas ficariam lentas no celular).`;
+      Object.assign(P, antes); // o experimento fica como estava
+      if (campo === 'faces') marcar(document.getElementById('pbDoisFaces' + q), erro);
+      if (campo === 'tipo') document.getElementById('pbDois' + q).value = P.tipo;
+    }
+    const bloqueia = !!erro; // valor que não serve: nada muda
+    if (!erro && st.dois.semRepor && !mesmaLista(st.dois.A, st.dois.B)) erro = '“Sem devolver” só vale quando o 1º e o 2º saem da mesma urna: use a mesma lista nos dois.';
+    aviso.textContent = erro ? '⚠ ' + erro : ''; aviso.classList.toggle('aviso-erro', bloqueia);
+    if (bloqueia) return;
+    st.obj = 'dois'; manterOuPadrao(); mudouPb(true); limparExemploPb(); rebuild();
+  }
+  function alternarSemRepor() { const st = pbSt(); st.dois.semRepor = !st.dois.semRepor; definirParteDois('A', 'nada'); }
+  // ---------- evento ----------
+  function escolherEvento(tipo) {
+    const st = pbSt(), E = expPb(), ev = st.ev;
+    if (!opcoesEvento(E).includes(tipo)) return;
+    ev.tipo = tipo;
+    if (PB_COM_K.includes(tipo) && ev.k === null) ev.k = tipo.startsWith('soma') ? (E.numerico ? E.ca[0].v + E.cb[E.cb.length - 1].v : null) : (tipo === 'multiplo' || tipo === 'divisor' ? 3n * ESC : E.casos[Math.min(E.casos.length - 1, 2)].v);
+    if (tipo === 'escolha' && !ev.esc.length) ev.esc = E.casos.length ? [E.casos[0].grupo] : [];
+    if (st.obj === 'dois' && ['algum', 'ambos'].includes(tipo) && !ev.x) ev.x = E.ca[0].rot;
+    if (st.obj === 'dois' && tipo === 'par' && ev.x === null && ev.y === null) { ev.x = E.ca[0].rot; ev.y = E.cb[0].rot; }
+    marcar(document.getElementById('pbEvK'), ''); document.getElementById('pbEvAviso').textContent = '';
+    mudouPb(false); limparExemploPb(); rebuild();
+  }
+  function definirK(txt) {
+    const st = pbSt(), inp = document.getElementById('pbEvK'), av = document.getElementById('pbEvAviso');
+    const r = validarValor(txt);
+    let erro = r.erro ? 'Digite o número do evento (ex.: 4).' : '';
+    if (!erro && (st.ev.tipo === 'multiplo' || st.ev.tipo === 'divisor') && (!inteiroEsc(r.s) || r.s === 0n)) erro = st.ev.tipo === 'multiplo' ? 'Múltiplo de um número inteiro diferente de 0 (ex.: múltiplo de 3).' : 'Divisor de um número inteiro diferente de 0 (ex.: divisor de 12).';
+    marcarCampo(inp, av, erro, '');
+    if (erro) return;
+    st.ev.k = r.s; mudouPb(false); limparExemploPb(); rebuild();
+  }
+  function alternarEscolha(gr) {
+    const ev = pbSt().ev;
+    ev.esc = ev.esc.includes(gr) ? ev.esc.filter(x => x !== gr) : ev.esc.concat([gr]);
+    mudouPb(false); limparExemploPb(); rebuild();
+  }
+  function definirXY(qual, v) { const ev = pbSt().ev; ev[qual] = v || null; mudouPb(false); limparExemploPb(); rebuild(); }
+  function alternarNao() { const ev = pbSt().ev; ev.nao = !ev.nao; mudouPb(false); rebuild(); }
+  // ---------- apostar, mostrar ----------
+  function apostarPb() {
+    const st = pbSt(), inp = document.getElementById('pbApostaInput'), av = document.getElementById('pbApostaAviso');
+    const r = lerAposta(inp.value);
+    marcarCampo(inp, av, r.erro || '', r.erro ? '' : 'Aposta guardada. A probabilidade fica escondida até “Mostrar”.');
+    if (r.erro) return;
+    st.aposta = r.f; st.revelado = false; rebuild();
+  }
+  function mostrarPb() { pbSt().revelado = true; rebuild(); }
+  function esconderPb() { const st = pbSt(); st.revelado = false; rebuild(); }
+  // ---------- quantas bolas para chegar a uma probabilidade ----------
+  function calcularMetaPb() {
+    const st = pbSt(), inp = document.getElementById('pbMetaInput'), av = document.getElementById('pbMetaAviso'), btn = document.getElementById('pbMetaUsarBtn');
+    const i = +document.getElementById('pbMetaCor').value || 0, t = st.urna[i];
+    const r = lerAposta(inp.value);
+    st.meta = null; btn.classList.add('hidden');
+    if (r.erro || !t) { marcarCampo(inp, av, r.erro ? r.erro.replace('Digite a aposta', 'Digite a probabilidade desejada') : 'Escolha a cor.', ''); return; }
+    marcar(inp, '');
+    const tot = st.urna.reduce((s, x) => s + x.n, 0n), m = bolasParaMeta(t.n, tot, r.f), alvo = fracTexto(r.f);
+    let txt;
+    if (m.nunca) txt = r.f.n === r.f.d ? `P(${t.nome}) = 1 só se a urna tiver apenas bolas ${t.nome}: tire as outras cores.` : `Não dá para chegar a ${alvo} só acrescentando ou tirando bolas ${t.nome}.`;
+    else if (m.naoExato) {
+      const desc = k => { const f = fracao(t.n + k, tot + k); return `${k >= 0n ? 'com ' + fmtBig(k) + ' a mais' : 'com ' + fmtBig(-k) + ' a menos'}: ${fmtBig(t.n + k)}/${fmtBig(tot + k)} ${(() => { const p = pctDe(f); return (p.exato ? '= ' : '≈ ') + p.txt; })()}`; };
+      txt = `Com bolas inteiras, não dá exatamente ${alvo}: ${desc(m.k1)}; ${desc(m.k2)}.`;
+    } else if (m.k === 0n) txt = `Já está: ${fmtBig(t.n)}/${fmtBig(tot)} = ${alvo}.`;
+    else {
+      const k = m.k, f2 = fracao(t.n + k, tot + k);
+      txt = `${k > 0n ? 'Acrescentar ' + fmtBig(k) : 'Tirar ' + fmtBig(-k)} bola${k === 1n || k === -1n ? '' : 's'} ${t.nome}: fica ${fmtBig(t.n + k)}/${fmtBig(tot + k)} = ${fracTexto(f2)}.`;
+      st.meta = { i, k }; btn.classList.remove('hidden'); btn.textContent = k > 0n ? `+ Pôr ${fmtBig(k)} bola${k === 1n ? '' : 's'} ${t.nome} na urna` : `− Tirar ${fmtBig(-k)} bola${k === -1n ? '' : 's'} ${t.nome} da urna`;
+    }
+    av.textContent = txt; av.classList.toggle('aviso-erro', !!m.nunca);
+  }
+  function usarMetaPb() {
+    const st = pbSt(), m = st.meta;
+    if (!m) return;
+    const t = st.urna[m.i]; st.urnaTxt[m.i].v = fmtBig(t.n + m.k);
+    renderLinhasPb('urna'); aplicarLinhasPb('urna', true);
+    if (st.ev.tipo !== 'escolha' || st.ev.esc.join() !== st.urna[m.i].nome) { st.ev = { tipo: 'escolha', k: null, x: null, y: null, esc: [st.urna[m.i].nome], nao: false }; mudouPb(false); }
+    st.meta = null; document.getElementById('pbMetaUsarBtn').classList.add('hidden');
+    rebuild();
+  }
+  // ---------- trocar de objeto, exemplos ----------
+  function limparExemploPb() { document.getElementById('pbExemplo').value = ''; }
+  function escolherObjeto(obj) {
+    const st = pbSt();
+    if (!PB_OBJS.includes(obj)) return;
+    if (st.obj !== obj) {
+      // urna e roleta que ainda não foram montadas começam com um exemplo simples
+      if (obj === 'urna' && !st.urna.length) { st.urnaTxt = textoLinhas(PB_URNA_PADRAO); st.urna = PB_URNA_PADRAO.map(([c, v]) => ({ nome: c, n: BigInt(v) })); renderLinhasPb('urna'); }
+      if (obj === 'roleta' && !st.roleta.length) { st.roletaTxt = textoLinhas(PB_ROLETA_PADRAO); st.roleta = PB_ROLETA_PADRAO.map(([c, v]) => ({ nome: c, s: escalaDeNumero(v) })); renderLinhasPb('roleta'); }
+      st.obj = obj; st.ev = eventoPadrao(st); st.titulo = ''; document.getElementById('pbTitulo').value = ''; mudouPb(true); limparExemploPb();
+    }
+    rebuild();
+  }
+  const PB_URNA_PADRAO = [['Azul', 4], ['Vermelha', 6]], PB_ROLETA_PADRAO = [['Azul', 1], ['Verde', 1], ['Amarela', 1], ['Vermelha', 1]];
+  function textoLinhas(linhas) { return linhas.map(([c, v]) => ({ c, v: fmtEsc(escalaDeNumero(v)) })); }
+  function carregarPb(cfg) {
+    const st = pbSt(), d = document;
+    terminarAnimPb();
+    st.obj = cfg.obj;
+    if (cfg.faces) st.faces = cfg.faces;
+    if (cfg.urna) { st.urnaTxt = textoLinhas(cfg.urna); st.urna = cfg.urna.map(([c, v]) => ({ nome: c, n: BigInt(v) })); }
+    if (cfg.roleta) { st.roletaTxt = textoLinhas(cfg.roleta); st.roleta = cfg.roleta.map(([c, v]) => ({ nome: c, s: escalaDeNumero(v) })); }
+    if (cfg.faixa) st.cartoes = { modo: 'faixa', a: BigInt(cfg.faixa[0]), b: BigInt(cfg.faixa[1]), itens: [] };
+    if (cfg.lista) st.cartoes = { modo: 'lista', a: 0n, b: 0n, itens: lerCartoes(cfg.lista).itens };
+    if (cfg.obj === 'dois') {
+      const parte = p => ({ tipo: p.tipo, faces: p.faces || 6, itens: p.lista ? lerCartoes(p.lista).itens : [], txt: p.lista || '' });
+      st.dois = { A: parte(cfg.A), B: parte(cfg.B), semRepor: !!cfg.semRepor };
+      ['A', 'B'].forEach(q => { d.getElementById('pbDoisLista' + q).value = st.dois[q].txt; });
+    }
+    const e = cfg.ev || {};
+    st.ev = eventoPadrao(st);
+    if (e.tipo) st.ev.tipo = e.tipo;
+    st.ev.k = e.k !== undefined ? escalaDeNumero(e.k) : (PB_COM_K.includes(st.ev.tipo) ? st.ev.k : null);
+    if (e.esc) st.ev.esc = e.esc.slice();
+    if (e.x !== undefined) st.ev.x = e.x;
+    if (e.y !== undefined) st.ev.y = e.y;
+    st.ev.nao = !!e.nao;
+    st.titulo = cfg.titulo || ''; d.getElementById('pbTitulo').value = st.titulo;
+    st.revelado = !!cfg.revelado; st.aposta = null; st.tirada = ''; st.meta = null;
+    d.getElementById('pbApostaInput').value = ''; d.getElementById('pbMetaUsarBtn').classList.add('hidden');
+    ['pbApostaInput', 'pbEvK', 'pbFacesInput', 'pbDeInput', 'pbAteInput', 'pbCartoesTexto', 'pbUrnaTexto', 'pbRoletaTexto', 'pbMetaInput', 'pbDoisFacesA', 'pbDoisFacesB', 'pbDoisListaA', 'pbDoisListaB'].forEach(id => marcar(d.getElementById(id), ''));
+    ['pbApostaAviso', 'pbEvAviso', 'pbFacesAviso', 'pbFaixaAviso', 'pbCartoesAviso', 'pbUrnaAviso', 'pbRoletaAviso', 'pbUrnaTextoAviso', 'pbRoletaTextoAviso', 'pbMetaAviso', 'pbDoisAviso', 'pbSortearAviso'].forEach(id => { const a = d.getElementById(id); a.textContent = ''; a.classList.remove('aviso-erro'); });
+    if (st.cartoes.modo === 'faixa') { d.getElementById('pbDeInput').value = fmtBig(st.cartoes.a); d.getElementById('pbAteInput').value = fmtBig(st.cartoes.b); }
+    else d.getElementById('pbCartoesTexto').value = st.cartoes.itens.map(i => i.rot).join(' ');
+    mudouPb(true);
+    renderLinhasPb('urna'); renderLinhasPb('roleta');
+    rebuild();
+  }
+  function carregarExemploPb(chave) {
+    const ex = EXEMPLOS_PB[chave];
+    if (!ex) return;
+    carregarPb(ex);
+    document.getElementById('pbExemplo').value = chave;
+  }
+  function sortearUrnaPb() {
+    const st = pbSt(), k = 2 + Math.floor(rnd() * 3), cores = ['Azul', 'Vermelha', 'Verde', 'Amarela', 'Branca'];
+    st.urnaTxt = cores.slice(0, k).map(c => ({ c, v: String(1 + Math.floor(rnd() * 9)) }));
+    renderLinhasPb('urna'); aplicarLinhasPb('urna', true); rebuild();
+  }
+  // ---------- modo aula ----------
+  function aulaPb(cfg) { carregarPb(Object.assign({ revelado: false }, cfg)); limparExemploPb(); }
+  function aulaMostrarPb(op) {
+    const st = pbSt();
+    op = op || {};
+    if (op.ev) { Object.assign(st.ev, op.ev); if (op.ev.k !== undefined) st.ev.k = escalaDeNumero(op.ev.k); mudouPb(false); }
+    if (op.sortear) { terminarAnimPb(); for (let k = 0; k < op.sortear; k++) registrarPb(sortearIndice(expPb().casos, expPb().tot, rnd())); }
+    st.revelado = true;
+    rebuild();
+  }
+
+  // ---------- ligações dos controles da aba 4 ----------
+  {
+    const d = document, on = (id, ev, f) => d.getElementById(id).addEventListener(ev, f);
+    d.querySelectorAll('.pb-obj-btn').forEach(b => b.addEventListener('click', () => escolherObjeto(b.dataset.obj)));
+    on('pbExemplo', 'change', () => carregarExemploPb(d.getElementById('pbExemplo').value));
+    on('pbTitulo', 'input', () => { pbSt().titulo = d.getElementById('pbTitulo').value.trim().slice(0, 60); atualizarTextosPb(); });
+    d.querySelectorAll('.pb-face-btn').forEach(b => b.addEventListener('click', () => { d.getElementById('pbFacesInput').value = b.dataset.faces; definirFaces(b.dataset.faces); }));
+    on('pbFacesInput', 'change', () => definirFaces(d.getElementById('pbFacesInput').value));
+    on('pbUrnaLinhaBtn', 'click', () => novaLinhaPb('urna'));
+    on('pbUrnaSortearBtn', 'click', sortearUrnaPb);
+    on('pbUrnaTextoBtn', 'click', () => usarTextoLinhasPb('urna'));
+    on('pbTirarBtn', 'click', tirarSemDevolver);
+    on('pbRoletaLinhaBtn', 'click', () => novaLinhaPb('roleta'));
+    on('pbRoletaIguaisBtn', 'click', partesIguais);
+    on('pbRoletaTextoBtn', 'click', () => usarTextoLinhasPb('roleta'));
+    on('pbFaixaBtn', 'click', usarFaixa);
+    on('pbCartoesBtn', 'click', usarCartoes);
+    ['A', 'B'].forEach(q => {
+      on('pbDois' + q, 'change', () => definirParteDois(q, 'tipo', d.getElementById('pbDois' + q).value));
+      on('pbDoisFaces' + q, 'change', () => definirParteDois(q, 'faces', d.getElementById('pbDoisFaces' + q).value));
+      on('pbDoisLista' + q, 'change', () => definirParteDois(q, 'lista', d.getElementById('pbDoisLista' + q).value));
+    });
+    on('pbSemReporBtn', 'click', alternarSemRepor);
+    on('pbEvTipo', 'change', () => escolherEvento(d.getElementById('pbEvTipo').value));
+    on('pbEvK', 'change', () => definirK(d.getElementById('pbEvK').value));
+    on('pbEvK', 'keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); definirK(d.getElementById('pbEvK').value); } });
+    on('pbEvX', 'change', () => definirXY('x', d.getElementById('pbEvX').value));
+    on('pbEvY', 'change', () => definirXY('y', d.getElementById('pbEvY').value));
+    on('pbNaoBtn', 'click', alternarNao);
+    on('pbApostarBtn', 'click', apostarPb);
+    on('pbApostaInput', 'keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apostarPb(); } });
+    on('pbMostrarBtn', 'click', mostrarPb);
+    on('pbEsconderBtn', 'click', esconderPb);
+    d.querySelectorAll('.pb-sortear-btn').forEach(b => b.addEventListener('click', () => sortearPb(+b.dataset.n)));
+    on('pbZerarBtn', 'click', zerarSorteiosPb);
+    on('pbMetaBtn', 'click', calcularMetaPb);
+    on('pbMetaUsarBtn', 'click', usarMetaPb);
+  }
+
   function rebuild() {
     rebuildPendente = false;
     scene.remove(planeGroup);
     liberar(planeGroup);
     limparCacheRotulosSeGrande();
     planeGroup = new THREE.Group();
-    planeGroup.add(state.tab === 'tg' ? buildTg() : state.tab === 'lg' ? buildLg() : buildMmm());
+    planeGroup.add(state.tab === 'tg' ? buildTg() : state.tab === 'lg' ? buildLg() : state.tab === 'pb' ? buildPb() : buildMmm());
     scene.add(planeGroup);
     pedirRender();
   }
@@ -4151,13 +5701,16 @@
   // ================= Abas, endereço #aba= e Praticar =================
   const SUBTITULOS = { mmm: 'Média, moda e mediana — nivele as barras, ponha em ordem e ache o que mais se repete',
     tg: 'Tabela ↔ Gráfico — a mesma tabela em colunas, barras, linhas, setores e pictograma',
-    lg: 'Ler gráficos e tabelas — linha-guia, diferença, total, porcentagem, maior e menor, subiu ou caiu' };
+    lg: 'Ler gráficos e tabelas — linha-guia, diferença, total, porcentagem, maior e menor, subiu ou caiu',
+    pb: 'Probabilidade — casos favoráveis ÷ casos possíveis, com dado, moeda, urna, roleta e sorteios' };
   const DICAS = { mmm: 'Mude os valores no painel · toque em Nivelar (média), Ordenar (mediana) ou Moda',
     tg: 'Mude a tabela no painel · escolha o tipo de gráfico · 🧩 Qual gráfico é este?',
-    lg: 'Escolha uma ferramenta de leitura · toque nas colunas, pontos ou células · 🎲 Pergunta de leitura' };
+    lg: 'Escolha uma ferramenta de leitura · toque nas colunas, pontos ou células · 🎲 Pergunta de leitura',
+    pb: 'Escolha o objeto e o evento · a turma aposta · Mostrar · Sortear 1, 10, 100 ou 1.000' };
   const ROTULO_CENA = { mmm: 'Gráfico de colunas dos dados. As medidas aparecem no painel de resultados.',
     tg: 'Gráfico feito com a tabela do painel. A tabela, as porcentagens e as contas aparecem no painel de resultados.',
-    lg: 'Tabela ou gráfico feito com a tabela do painel. A leitura de cada ferramenta aparece embaixo da figura; as contas, no painel de resultados.' };
+    lg: 'Tabela ou gráfico feito com a tabela do painel. A leitura de cada ferramenta aparece embaixo da figura; as contas, no painel de resultados.',
+    pb: 'Objeto do sorteio (dado, moeda, urna, roleta ou cartões), o espaço amostral, a probabilidade e o gráfico da frequência relativa dos sorteios. As contas aparecem no painel de resultados.' };
   const DICA_VISTA = {
     '2d': ' · arraste o vazio para deslizar · pinça ou roda do mouse para zoom' + (Lab.toque ? '' : ' · V: ver em 3D'),
     '3d': ' · arraste o vazio para girar a câmera · pinça ou roda do mouse para zoom' + (Lab.toque ? '' : ' · V: ver em 2D'),
@@ -4167,7 +5720,7 @@
     document.getElementById('hintText').innerHTML = '<span class="dot"></span> ' + dica;
     document.getElementById('hintGaveta').textContent = dica;
   }
-  const NOMES_ABA = { mmm: 'Média, moda e mediana', tg: 'Tabela ↔ Gráfico', lg: 'Ler gráficos e tabelas' };
+  const NOMES_ABA = { mmm: 'Média, moda e mediana', tg: 'Tabela ↔ Gráfico', lg: 'Ler gráficos e tabelas', pb: 'Probabilidade' };
   function abaDoSlug(slug) {
     if (!slug) return null;
     if (NOMES_ABA[slug]) return slug;
@@ -4185,8 +5738,8 @@
     if (btn) btn.click();
   }
   window.addEventListener('hashchange', abrirAbaDoEndereco);
-  const PRATICAR = { mmm: ['9P1'], tg: ['9P2'], lg: ['9P3'] };
-  const TITULOS_LISTA = { '9P1': 'Média, moda e mediana', '9P2': 'Tabelas e gráficos', '9P3': 'Problemas com tabelas e gráficos' };
+  const PRATICAR = { mmm: ['9P1'], tg: ['9P2'], lg: ['9P3'], pb: ['9P4'] };
+  const TITULOS_LISTA = { '9P1': 'Média, moda e mediana', '9P2': 'Tabelas e gráficos', '9P3': 'Problemas com tabelas e gráficos', '9P4': 'Probabilidade' };
   const QUESTOES_POR_LISTA = 25;
   document.querySelectorAll('.praticar').forEach(bloco => {
     const lista = PRATICAR[bloco.dataset.praticar] || [];
@@ -4196,7 +5749,7 @@
   });
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      terminarAnimacao(); terminarAnimTg();
+      terminarAnimacao(); terminarAnimTg(); terminarAnimPb();
       state.tab = btn.dataset.tab;
       renderer.domElement.setAttribute('aria-label', ROTULO_CENA[state.tab]);
       document.querySelectorAll('.tab-btn').forEach(b => { b.classList.toggle('active', b === btn); b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
@@ -4249,8 +5802,18 @@
     medirTopo();
     aplicarProjecao();
   }
-  controlsToggle.addEventListener('click', () => setControlsCollapsed(!controlsPanel.classList.contains('panel-collapsed')));
-  statsToggle.addEventListener('click', () => setStatsCollapsed(!statsPanel.classList.contains('panel-collapsed')));
+  // Fase 6c: no celular, abrir os Resultados recolhe a gaveta (e abrir a gaveta fecha os Resultados): com os
+  // dois abertos não sobrava faixa para a figura e o cartão cobria a cena.
+  controlsToggle.addEventListener('click', () => {
+    const abrir = controlsPanel.classList.contains('panel-collapsed');
+    if (abrir && telaEstreita.matches && !statsPanel.classList.contains('panel-collapsed')) setStatsCollapsed(true);
+    setControlsCollapsed(!abrir);
+  });
+  statsToggle.addEventListener('click', () => {
+    const abrir = statsPanel.classList.contains('panel-collapsed');
+    if (abrir && telaEstreita.matches && !controlsPanel.classList.contains('panel-collapsed')) setControlsCollapsed(true);
+    setStatsCollapsed(!abrir);
+  });
   function aoMudarLargura() {
     document.body.classList.toggle('gaveta-fechada', controlsPanel.classList.contains('panel-collapsed') && telaEstreita.matches);
     textosDosBotoesPainel();
@@ -4384,6 +5947,7 @@
     if (vista.anim) passoAnimacaoVista(performance.now());
     animarMmm(performance.now()); // nivelar e ordenar
     animarTg(performance.now());  // colunas crescendo / setores abrindo
+    moverObjPb(performance.now()); // sorteio de 1 (e de 10): o dado rola, a moeda gira, a roleta roda
     if (controls.enabled) controls.update(); // com amortecimento, dispara 'change' enquanto se move
     if (precisaRender) {
       precisaRender = false;
@@ -4542,6 +6106,48 @@
         resposta: 'Subiu 20%: de R$ 5,00 para R$ 6,00 subiu R$ 1,00, e 1 ÷ 5 = 0,2.',
         porque: 'A porcentagem compara o aumento com o preço do começo (R$ 5,00). Dividir 1 por 6 daria ≈ 16,7%, que está errado.' },
     ],
+    'probabilidade': [
+      { id: 'pb-primo-dado',
+        pergunta: 'Um dado comum vai ser lançado. Qual é a probabilidade de sair um <b>número primo</b>?',
+        alternativas: ['1/6', '2/3', '1/2', '1/3'],
+        correta: 2,
+        preparar() { aulaPb({ titulo: 'Dado comum', obj: 'dado', faces: 6, ev: { tipo: 'primo' } }); },
+        fazer() { aulaMostrarPb(); return 'Mostrei a probabilidade: os números primos acendem em verde no espaço amostral.'; },
+        resposta: '1/2: são 3 primos (2, 3 e 5) em 6 faces, e 3/6 = 1/2.',
+        porque: 'O 1 não é primo: um número primo tem exatamente dois divisores, e o 1 só tem um.' },
+      { id: 'pb-urna-padroeiro',
+        pergunta: 'Na festa do padroeiro, em Coreaú, a urna do bingo tem <b>4 bolinhas verdes, 6 amarelas e 10 brancas</b>. Tirando uma sem olhar, qual é a chance de sair <b>amarela</b>?',
+        alternativas: ['30%', '6%', '≈ 33,3%', '60%'],
+        correta: 0,
+        preparar() { aulaPb({ titulo: 'Urna do bingo da festa do padroeiro', obj: 'urna', urna: [['Verde', 4], ['Amarela', 6], ['Branca', 10]], ev: { tipo: 'escolha', esc: ['Amarela'] } }); },
+        fazer() { aulaMostrarPb(); return 'Mostrei a probabilidade: as bolinhas amarelas ficam acesas e as outras apagam.'; },
+        resposta: '30%: 6 amarelas em 20 bolinhas, e 6/20 = 3/10 = 0,3.',
+        porque: 'Os casos possíveis são as 4 + 6 + 10 = 20 bolinhas, e não as 3 cores: cada bolinha tem a mesma chance.' },
+      { id: 'pb-soma-10',
+        pergunta: 'Dois dados comuns são lançados juntos. Qual é a probabilidade de a <b>soma ser 10</b>?',
+        alternativas: ['1/11', '1/18', '10/36', '1/12'],
+        correta: 3,
+        preparar() { aulaPb({ titulo: 'Dois dados', obj: 'dois', A: { tipo: 'dado', faces: 6 }, B: { tipo: 'dado', faces: 6 }, ev: { tipo: 'somaIgual', k: 10 } }); },
+        fazer() { aulaMostrarPb(); return 'Acendi na tabela 6 × 6 as casas em que a soma dá 10.'; },
+        resposta: '1/12: (4; 6), (5; 5) e (6; 4) são 3 dos 36 pares, e 3/36 = 1/12.',
+        porque: '(4; 6) e (6; 4) são resultados diferentes. E as somas de 2 a 12 não têm a mesma chance: por isso 1/11 está errado.' },
+      { id: 'pb-roleta-contrario',
+        pergunta: 'Uma roleta tem <b>8 partes iguais</b>: 3 azuis, 3 verdes e 2 amarelas. Qual é a probabilidade de a seta <b>não</b> parar no azul?',
+        alternativas: ['3/8', '5/8', '3/5', '1/2'],
+        correta: 1,
+        preparar() { aulaPb({ titulo: 'Roleta de 8 partes iguais', obj: 'roleta', roleta: [['Azul', 1], ['Verde', 1], ['Amarela', 1], ['Azul', 1], ['Verde', 1], ['Azul', 1], ['Amarela', 1], ['Verde', 1]], ev: { tipo: 'escolha', esc: ['Azul'], nao: true } }); },
+        fazer() { aulaMostrarPb(); return 'Mostrei o evento contrário: as partes que não são azuis ficam acesas.'; },
+        resposta: '5/8: são 5 partes que não são azuis, e 1 − 3/8 = 5/8.',
+        porque: '“Não parar no azul” é o evento contrário de “parar no azul”: as duas probabilidades somam 1.' },
+      { id: 'pb-mil-lancamentos',
+        pergunta: 'Um dado comum vai ser lançado <b>1.000 vezes</b>. A frequência relativa do <b>6</b> deve ficar perto de quanto?',
+        alternativas: ['Perto de 6%', 'Perto de 50%', 'Perto de 16,7%', 'Perto de 60%'],
+        correta: 2,
+        preparar() { aulaPb({ titulo: 'Dado comum: 1.000 lançamentos', obj: 'dado', faces: 6, ev: { tipo: 'igual', k: 6 } }); },
+        fazer() { aulaMostrarPb({ sortear: 1000 }); return 'Sorteei 1.000 vezes: o gráfico mostra a frequência de cada face e, em amarelo, a probabilidade.'; },
+        resposta: 'Perto de 16,7%: a probabilidade do 6 é 1/6 ≈ 16,7%, e com 1.000 lançamentos a frequência fica perto dela.',
+        porque: 'Quanto mais lançamentos, mais perto a frequência fica da probabilidade, mas quase nunca fica exatamente igual.' },
+    ],
   };
 
   // Painéis: no modo aula, recolhidos (o professor ainda abre pelo botão); ao sair, como estavam.
@@ -4576,7 +6182,12 @@
     lg: { state: state.lg, grafLg, dadosLg, refs: () => refsLg, EXEMPLOS_LG, carregarTabelaLg, carregarExemploLg, escolherTipoLg, escolherFerramenta, definirGuia, moverGuia, tocarCelula, definirMult, definirPctTotal,
       definirPassoLg, definirValeLg, alternarLg, mudarColunasLg, novaPerguntaLg, escolherPerguntaLg, revelarPerguntaLg, fecharPerguntaLg, aulaLg, aulaFerramenta, celulaTocada, valorDaGuia, celulaNoMundo,
       calcPct, calcDois, difGrupos, resumoLg, LG_TETO_LINHAS, LG_TETO_SERIES, LG_TIPOS, LG_FERR,
-      puras: { lerTabelaTextoN, validarTabelaN, contarGuia, variacoesLg, tendenciaLg, proximosNomes, pctLg, vezesPalavras, alternativasLg, gerarPerguntaLg, ferramentaServe } } };
+      puras: { lerTabelaTextoN, validarTabelaN, contarGuia, variacoesLg, tendenciaLg, proximosNomes, pctLg, vezesPalavras, alternativasLg, gerarPerguntaLg, ferramentaServe } },
+    pb: { state: state.pb, expPb, refs: () => refsPb, EXEMPLOS_PB, carregarPb, carregarExemploPb, escolherObjeto, definirFaces, usarFaixa, usarCartoes, definirParteDois, alternarSemRepor,
+      escolherEvento, definirK, alternarEscolha, definirXY, alternarNao, apostarPb, mostrarPb, esconderPb, sortearPb, zerarSorteiosPb, terminarAnimPb, calcularMetaPb, usarMetaPb,
+      tirarSemDevolver, partesIguais, novaLinhaPb, usarTextoLinhasPb, aulaPb, aulaMostrarPb, setoresRoleta,
+      PB_TETO_CASOS, PB_TETO_FICHAS, PB_TETO_BOLAS, PB_TETO_TIPOS, PB_TETO_SETORES, PB_TETO_CARTOES, PB_TETO_LADO, PB_TETO_BARRAS, PB_TETO_SORTEIOS,
+      puras: { casosDado, casosUrna, casosRoleta, casosCartoes, casosDois, serveCaso, contarPb, textoP, lerAposta, bolasParaMeta, sortearIndice, categoriasPb, eixoPct, lerCartoes, nomeCurtoEv, fraseEv, ehPrimo } } };
 
   // ---------------- Início ----------------
   if (telaEstreita.matches) setStatsCollapsed(true);          // no celular os resultados começam fechados
@@ -4607,7 +6218,7 @@
     roTopo.observe(topbar);
     roTopo.observe(statsToggle);
     // celular: a pílula e os botões sobre a cena mudam de altura (texto, letra do modo aula)
-    ['shapeNameBanner', 'vistaBar', 'annotateToolbar'].forEach(id => roTopo.observe(document.getElementById(id)));
+    ['shapeNameBanner', 'vistaBar', 'annotateToolbar', 'stats'].forEach(id => roTopo.observe(document.getElementById(id))); // Fase 6c: o cartão dos Resultados também (celular)
   }
   window.addEventListener('resize', () => { medirTopo(); aplicarProjecao(); });
   window.addEventListener('orientationchange', () => setTimeout(() => { medirTopo(); aplicarProjecao(); resizeAnnotateCanvas(); }, 250));
@@ -4617,6 +6228,7 @@
   carregarExemplo('cajus');
   carregarExemploTg('frutas');
   carregarExemploLg('chuva');
+  carregarExemploPb('dado');
   atualizarBarraVista();
   abrirAbaDoEndereco(); // dados.html#aba=media-moda-e-mediana abre direto na aba pedida
   animate();

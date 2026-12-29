@@ -2084,7 +2084,7 @@
   anos: [6, 7, 8, 9],
   eixo: 'Probabilidade e estatística',
   descritores: ['9P4'],
-  lab: null,
+  lab: { pagina: 'dados.html', aba: 'Probabilidade' },
   objetivo: 'Calcular a probabilidade de um evento como a razão entre casos favoráveis e casos possíveis (dados, moedas, urnas, roletas e sorteios), descrevendo o espaço amostral, reconhecendo eventos certos e impossíveis e expressando o resultado como fração, decimal ou porcentagem.',
   questoes: [
     {

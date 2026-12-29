@@ -408,6 +408,24 @@
   #lgStatTipo, #lgStatTotal, #lgStatEscala { text-align: right; max-width: 64%; font-size: 12px; }
   #lgResultado .linha b { color: var(--yellow); }
   #lgResultado .certo { color: #b9f3d6; }
+
+  /* ---------- Dados e Chance · Probabilidade (Fase 6c) ---------- */
+  .pb-objs .ctrl-btn { flex: 1 1 45%; padding: 9px 8px; }
+  .pb-faces .ctrl-btn { flex: 1 1 14%; padding: 8px 0; font-family: 'JetBrains Mono', monospace; }
+  .pb-sortear .ctrl-btn { flex: 1 1 20%; padding: 9px 6px; }
+  .pb-escolhas { margin-top: 6px; }
+  .pb-escolhas .ctrl-btn { flex: 0 1 auto; padding: 7px 10px; }
+  #pbStatObj, #pbStatPossiveis, #pbStatFav, #pbStatP { text-align: right; max-width: 64%; font-size: 12px; }
+
+  /* ---------- Barra de abas no celular (Fase 6c): as 4 abas cabem em 360 px, cada uma com o código do
+     descritor e um nome curto em duas linhas (o nome inteiro continua sendo o nome do botão para o leitor de tela) ---------- */
+  .tab-curto { display: none; }
+  @media (max-width: 900px) {
+    .tabbar { gap: 6px; }
+    .tab-btn, html body.modo-aula .topbar .tab-btn { font-size: 0; padding: 6px 8px; line-height: 1.15; text-align: center; }
+    .tab-curto { display: block; font-size: 12.5px; }
+    .tab-curto small { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: 0.3px; opacity: 0.85; }
+  }
 </style>
 <link rel="stylesheet" href="css/aula.css?v=2026-12-fase5a">
 </head><body>
@@ -444,9 +462,10 @@
     </div>
   </div>
   <div class="tabbar">
-    <button class="tab-btn active" data-tab="mmm" aria-pressed="true">Média, moda e mediana</button>
-    <button class="tab-btn" data-tab="tg" aria-pressed="false">Tabela ↔ Gráfico</button>
-    <button class="tab-btn" data-tab="lg" aria-pressed="false">Ler gráficos e tabelas</button>
+    <button class="tab-btn active" data-tab="mmm" aria-pressed="true">Média, moda e mediana<span class="tab-curto" aria-hidden="true"><small>9P1</small>Média</span></button>
+    <button class="tab-btn" data-tab="tg" aria-pressed="false">Tabela ↔ Gráfico<span class="tab-curto" aria-hidden="true"><small>9P2</small>Tabela</span></button>
+    <button class="tab-btn" data-tab="lg" aria-pressed="false">Ler gráficos e tabelas<span class="tab-curto" aria-hidden="true"><small>9P3</small>Leitura</span></button>
+    <button class="tab-btn" data-tab="pb" aria-pressed="false">Probabilidade<span class="tab-curto" aria-hidden="true"><small>9P4</small>Probabilidade</span></button>
   </div>
   <div class="hint" id="hintText"><span class="dot"></span> Edite os valores no painel e toque em Nivelar, Ordenar ou Moda</div>
 </div>
@@ -859,6 +878,205 @@
 
     <div class="group praticar" data-praticar="lg"></div>
   </div>
+
+  <div class="tabpanel hidden" data-tab="pb">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Objeto</div>
+      <div class="mmm-acoes pb-objs" role="group" aria-label="Objeto do sorteio">
+        <button class="ctrl-btn pb-obj-btn active" data-obj="dado" aria-pressed="true">🎲 Dado</button>
+        <button class="ctrl-btn pb-obj-btn" data-obj="moeda" aria-pressed="false">🪙 Moeda</button>
+        <button class="ctrl-btn pb-obj-btn" data-obj="urna" aria-pressed="false">🔵 Urna com bolinhas</button>
+        <button class="ctrl-btn pb-obj-btn" data-obj="roleta" aria-pressed="false">🎡 Roleta</button>
+        <button class="ctrl-btn pb-obj-btn" data-obj="cartoes" aria-pressed="false">🃏 Cartões e números</button>
+        <button class="ctrl-btn pb-obj-btn" data-obj="dois" aria-pressed="false">🎲🎲 Dois de uma vez</button>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <label class="row-label" for="pbExemplo">Exemplo pronto</label>
+        <select id="pbExemplo" class="campo">
+          <option value="">— escolha um exemplo —</option>
+          <option value="dado">Dado comum: sair número par</option>
+          <option value="dado20">Dado de 20 faces: sair múltiplo de 4</option>
+          <option value="certo">Dado comum: sair menor que 10 (evento certo)</option>
+          <option value="impossivel">Dado comum: sair o 0 (evento impossível)</option>
+          <option value="moeda">Moeda: sair coroa</option>
+          <option value="urna">Urna da festa do padroeiro: bola amarela</option>
+          <option value="turma">Sorteio do representante da turma</option>
+          <option value="roleta">Roleta de 6 partes iguais: parar no verde</option>
+          <option value="roletaDif">Roleta com partes de tamanhos diferentes</option>
+          <option value="rifa">Rifa beneficente da quermesse (1 a 100)</option>
+          <option value="cajuina">Cartões com as letras de CAJUÍNA</option>
+          <option value="doisDados">Dois dados: soma 6 (tabela 6 × 6)</option>
+          <option value="moedaDado">Moeda e dado: coroa e 5</option>
+          <option value="quadrilha">Par da quadrilha: 2 de 4 amigos (sem repetir)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="row-label" for="pbTitulo">Título</label>
+        <input type="text" id="pbTitulo" class="campo" autocomplete="off" maxlength="60" placeholder="ex.: Bingo da quermesse">
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">2</span> <span id="pbComoTitulo">Como é o dado</span></div>
+      <div id="pbDadoGrupo">
+        <div class="mmm-acoes pb-faces" role="group" aria-label="Número de faces do dado">
+          <button class="ctrl-btn pb-face-btn" data-faces="4" aria-label="Dado de 4 faces" aria-pressed="false">4</button>
+          <button class="ctrl-btn pb-face-btn active" data-faces="6" aria-label="Dado de 6 faces" aria-pressed="true">6</button>
+          <button class="ctrl-btn pb-face-btn" data-faces="8" aria-label="Dado de 8 faces" aria-pressed="false">8</button>
+          <button class="ctrl-btn pb-face-btn" data-faces="10" aria-label="Dado de 10 faces" aria-pressed="false">10</button>
+          <button class="ctrl-btn pb-face-btn" data-faces="12" aria-label="Dado de 12 faces" aria-pressed="false">12</button>
+          <button class="ctrl-btn pb-face-btn" data-faces="20" aria-label="Dado de 20 faces" aria-pressed="false">20</button>
+        </div>
+        <div class="lg-par">
+          <label for="pbFacesInput">Faces (qualquer número):</label>
+          <input type="text" id="pbFacesInput" class="campo" inputmode="numeric" autocomplete="off" placeholder="ex.: 6">
+        </div>
+        <div class="aviso" id="pbFacesAviso" aria-live="polite"></div>
+      </div>
+      <div id="pbMoedaGrupo" class="hidden">
+        <div class="mmm-dica">Dois lados, cara e coroa, com a mesma chance. Em “Dois de uma vez” dá para lançar duas moedas ou moeda e dado.</div>
+      </div>
+      <div id="pbUrnaGrupo" class="hidden">
+        <div class="mmm-cab" aria-hidden="true"><span>Cor (ou nome)</span><span>Quantas bolas</span><span></span></div>
+        <div id="pbUrna"></div>
+        <div class="aviso" id="pbUrnaAviso" aria-live="polite"></div>
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button class="ctrl-btn" id="pbUrnaLinhaBtn" style="flex:1;">+ cor</button>
+          <button class="ctrl-btn" id="pbUrnaSortearBtn" style="flex:1;">🎲 Sortear quantidades</button>
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <label class="row-label" for="pbUrnaTexto">Digitar tudo (cor: quantidade; …)</label>
+          <textarea id="pbUrnaTexto" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: Azul: 3; Vermelha: 5"></textarea>
+        </div>
+        <button class="ctrl-btn" id="pbUrnaTextoBtn" style="width:100%; margin-top:8px;">Usar esta urna</button>
+        <div class="aviso" id="pbUrnaTextoAviso" aria-live="polite"></div>
+        <div class="lg-par" style="margin-top:10px;">
+          <label for="pbTirarCor">Tirar 1 bola sem devolver:</label>
+          <select id="pbTirarCor" class="campo"></select>
+          <button class="ctrl-btn" id="pbTirarBtn" aria-label="Tirar uma bola dessa cor sem devolver">Tirar</button>
+        </div>
+        <div class="mmm-dica" id="pbTirarInfo"></div>
+      </div>
+      <div id="pbRoletaGrupo" class="hidden">
+        <div class="mmm-cab" aria-hidden="true"><span>Cor (ou nome)</span><span>Tamanho (partes)</span><span></span></div>
+        <div id="pbRoleta"></div>
+        <div class="aviso" id="pbRoletaAviso" aria-live="polite"></div>
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button class="ctrl-btn" id="pbRoletaLinhaBtn" style="flex:1;">+ parte</button>
+          <button class="ctrl-btn" id="pbRoletaIguaisBtn" style="flex:1;">◔ Partes iguais</button>
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <label class="row-label" for="pbRoletaTexto">Digitar tudo (cor; cor; … ou cor: tamanho)</label>
+          <textarea id="pbRoletaTexto" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: Azul; Verde; Azul  ou  Azul: 4; Verde: 2"></textarea>
+        </div>
+        <button class="ctrl-btn" id="pbRoletaTextoBtn" style="width:100%; margin-top:8px;">Usar esta roleta</button>
+        <div class="aviso" id="pbRoletaTextoAviso" aria-live="polite"></div>
+        <div class="mmm-dica">A mesma cor pode aparecer em várias partes. O ângulo de cada parte é o tamanho dela ÷ o total × 360°.</div>
+      </div>
+      <div id="pbCartoesGrupo" class="hidden">
+        <div class="lg-par">
+          <label for="pbDeInput">Números de</label>
+          <input type="text" id="pbDeInput" class="campo" inputmode="numeric" autocomplete="off" placeholder="1">
+          <label for="pbAteInput" style="flex:0 0 auto;">a</label>
+          <input type="text" id="pbAteInput" class="campo" inputmode="numeric" autocomplete="off" placeholder="20">
+          <button class="ctrl-btn" id="pbFaixaBtn">Usar</button>
+        </div>
+        <div class="aviso" id="pbFaixaAviso" aria-live="polite"></div>
+        <div class="row" style="margin-top:12px;">
+          <label class="row-label" for="pbCartoesTexto">Ou escreva os cartões (separe com ; ou espaço)</label>
+          <textarea id="pbCartoesTexto" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: 2; 4; 6; 8  ou  P I P O C A"></textarea>
+        </div>
+        <button class="ctrl-btn" id="pbCartoesBtn" style="width:100%; margin-top:8px;">Usar estes cartões</button>
+        <div class="aviso" id="pbCartoesAviso" aria-live="polite"></div>
+      </div>
+      <div id="pbDoisGrupo" class="hidden">
+        <div class="lg-par">
+          <label for="pbDoisA">1º:</label>
+          <select id="pbDoisA" class="campo"><option value="moeda">Moeda</option><option value="dado">Dado</option><option value="lista">Lista (cartões, nomes…)</option></select>
+        </div>
+        <div class="lg-par" id="pbDoisFacesAGrupo"><label for="pbDoisFacesA">Faces do 1º dado:</label><input type="text" id="pbDoisFacesA" class="campo" inputmode="numeric" autocomplete="off" placeholder="6"></div>
+        <div class="lg-par" id="pbDoisListaAGrupo"><label for="pbDoisListaA">Itens do 1º:</label><input type="text" id="pbDoisListaA" class="campo" autocomplete="off" placeholder="ex.: Cajá; Goiaba"></div>
+        <div class="lg-par">
+          <label for="pbDoisB">2º:</label>
+          <select id="pbDoisB" class="campo"><option value="moeda">Moeda</option><option value="dado">Dado</option><option value="lista">Lista (cartões, nomes…)</option></select>
+        </div>
+        <div class="lg-par" id="pbDoisFacesBGrupo"><label for="pbDoisFacesB">Faces do 2º dado:</label><input type="text" id="pbDoisFacesB" class="campo" inputmode="numeric" autocomplete="off" placeholder="6"></div>
+        <div class="lg-par" id="pbDoisListaBGrupo"><label for="pbDoisListaB">Itens do 2º:</label><input type="text" id="pbDoisListaB" class="campo" autocomplete="off" placeholder="ex.: Pastel; Tapioca"></div>
+        <button class="ctrl-btn" id="pbSemReporBtn" style="width:100%; margin-top:8px;" aria-pressed="false">↷ Sem devolver (o 2º sai da mesma urna)</button>
+        <div class="aviso" id="pbDoisAviso" aria-live="polite"></div>
+        <div class="mmm-dica">A tabela mostra todos os pares (1º; 2º). Com dois dados são 6 × 6 = 36.</div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">3</span> Evento</div>
+      <div class="lg-par" id="pbEvTipoGrupo">
+        <label for="pbEvTipo">Evento:</label>
+        <select id="pbEvTipo" class="campo"></select>
+      </div>
+      <div class="lg-par hidden" id="pbEvKGrupo">
+        <label for="pbEvK">Número:</label>
+        <input type="text" id="pbEvK" class="campo" inputmode="decimal" autocomplete="off" placeholder="ex.: 4">
+      </div>
+      <div class="lg-par hidden" id="pbEvXGrupo">
+        <label for="pbEvX" id="pbEvXRot">1º:</label>
+        <select id="pbEvX" class="campo"></select>
+      </div>
+      <div class="lg-par hidden" id="pbEvYGrupo">
+        <label for="pbEvY">2º:</label>
+        <select id="pbEvY" class="campo"></select>
+      </div>
+      <div class="mmm-dica" id="pbEscolhaDica">Toque nos casos que contam como favoráveis (pode ser mais de um):</div>
+      <div id="pbEscolhas" class="mmm-acoes pb-escolhas" role="group" aria-label="Casos favoráveis"></div>
+      <button class="ctrl-btn" id="pbNaoBtn" style="width:100%; margin-top:8px;" aria-pressed="false">¬ Evento contrário (não acontecer)</button>
+      <div class="aviso" id="pbEvAviso" aria-live="polite"></div>
+      <div class="mmm-dica" id="pbEvFrase"></div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">4</span> Apostar e mostrar</div>
+      <div class="lg-par">
+        <label for="pbApostaInput">Aposta da turma:</label>
+        <input type="text" id="pbApostaInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="ex.: 1/2, 0,5 ou 50%">
+        <button class="ctrl-btn" id="pbApostarBtn">Apostar</button>
+      </div>
+      <div class="aviso" id="pbApostaAviso" aria-live="polite"></div>
+      <div class="mmm-acoes" style="margin-top:8px;">
+        <button class="ctrl-btn btn-verde" id="pbMostrarBtn" aria-pressed="false">✔ Mostrar a probabilidade</button>
+        <button class="ctrl-btn" id="pbEsconderBtn">🙈 Esconder</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">5</span> Sortear</div>
+      <div class="mmm-acoes pb-sortear" role="group" aria-label="Quantos sorteios">
+        <button class="ctrl-btn btn-verde pb-sortear-btn" data-n="1" aria-label="Sortear 1 vez">Sortear 1</button>
+        <button class="ctrl-btn btn-verde pb-sortear-btn" data-n="10" aria-label="Sortear 10 vezes">10</button>
+        <button class="ctrl-btn btn-verde pb-sortear-btn" data-n="100" aria-label="Sortear 100 vezes">100</button>
+        <button class="ctrl-btn btn-verde pb-sortear-btn" data-n="1000" aria-label="Sortear 1.000 vezes">1.000</button>
+      </div>
+      <button class="ctrl-btn" id="pbZerarBtn" style="width:100%; margin-top:8px;">↺ Zerar os sorteios</button>
+      <div class="aviso" id="pbSortearAviso" aria-live="polite"></div>
+      <div class="mmm-dica">Os sorteios se somam. O 3D anima o sorteio de 1 (e, rápido, o de 10); 100 e 1.000 vão direto para o gráfico. Quanto mais sorteios, mais perto a frequência relativa fica da probabilidade.</div>
+    </div>
+
+    <div class="group" id="pbMetaGrupo">
+      <div class="group-title"><span class="num">6</span> Quantas bolas para chegar a…</div>
+      <div class="lg-par">
+        <label for="pbMetaCor">Bolas:</label>
+        <select id="pbMetaCor" class="campo"></select>
+      </div>
+      <div class="lg-par">
+        <label for="pbMetaInput">Probabilidade desejada:</label>
+        <input type="text" id="pbMetaInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="ex.: 1/2">
+        <button class="ctrl-btn" id="pbMetaBtn">Calcular</button>
+      </div>
+      <div class="aviso" id="pbMetaAviso" aria-live="polite"></div>
+      <button class="ctrl-btn hidden" id="pbMetaUsarBtn" style="width:100%; margin-top:8px;">+ Pôr essas bolas na urna</button>
+    </div>
+
+    <div class="group praticar" data-praticar="pb"></div>
+  </div>
 </div>
 
 <div id="stats">
@@ -888,6 +1106,16 @@
     <div class="formula-box" id="lgResultado"></div>
     <div class="discrepante hidden" id="lgPerguntaBox" aria-live="polite"></div>
   </div>
+  <div class="statspanel hidden" data-tab="pb">
+    <h2><span class="ico">◆</span> Probabilidade</h2>
+    <div class="stat-line"><span class="lab">Objeto</span><span class="num" id="pbStatObj">—</span></div>
+    <div class="stat-line"><span class="lab">Casos possíveis</span><span class="num" id="pbStatPossiveis">—</span></div>
+    <div class="stat-line"><span class="lab">Casos favoráveis</span><span class="num green" id="pbStatFav">?</span></div>
+    <div class="stat-line"><span class="lab">Probabilidade</span><span class="num yellow" id="pbStatP">?</span></div>
+    <div class="formula-box" id="pbConta"></div>
+    <div class="formula-box" id="pbSorteiosBox"></div>
+    <div class="discrepante hidden" id="pbApostaBox" aria-live="polite"></div>
+  </div>
 </div>
 
 <div id="shapeNameBanner"></div>
@@ -896,5 +1124,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase5a"></script>
 <script src="js/comum.js?v=2026-12-fase5a"></script>
 <script src="js/aula.js?v=2026-12-fase5a"></script>
-<script src="js/dados.js?v=2026-12-fase6b"></script>
+<script src="js/dados.js?v=2026-12-fase6c"></script>
 </body></html>

@@ -2699,6 +2699,7 @@
     const el = document.getElementById('shapeNameBanner');
     if (!el || !el.getBoundingClientRect || el.classList.contains('hidden-banner')) return null;
     const rc = container.getBoundingClientRect(), antes = el.textContent;
+    if (letreiroRecolhido()) return null; // 29/12: recolhido no "ⓘ" da barra da gaveta, não ocupa a cena
     let u = null;
     (textos && textos.length ? textos : [null]).forEach(t => {
       if (t !== null) el.textContent = t;
@@ -3047,7 +3048,10 @@
   function baseDoLetreiro(F, h) { return F.bBotoes - F.t - 8 >= h ? F.bBotoes : F.b; }
   function manterLetreiroNaTela(voltarAoLugar) {
     const el = document.getElementById('shapeNameBanner');
-    if (!letreiroArrastado(el)) return;
+    if (letreiroArrastado(el)) posicionarArrastado(el, voltarAoLugar);
+    conferirApertoLetreiro(); // 29/12: sem lugar livre dos botões, ele se recolhe no "ⓘ"
+  }
+  function posicionarArrastado(el, voltarAoLugar) {
     if (voltarAoLugar) { soltarLetreiro(el); return; }
     const W = window.innerWidth, r = el.getBoundingClientRect();
     if (r.width > W - 8) { soltarLetreiro(el); return; }
@@ -3057,6 +3061,47 @@
     if (Math.abs(x - r.left) > 0.5) el.style.left = x + 'px';
     if (Math.abs(y - r.top) > 0.5) el.style.top = y + 'px';
   }
+  // ---- Letreiro recolhido no "ⓘ" (29/12) ----
+  // No celular pequeno (360×740, 375×667), no modo aula e com a gaveta aberta, a cena fica com 52–81
+  // px de altura e os botões da vista (#viewBar, 44 px) e a caneta (#annotateToolbar, 76 px) ocupam
+  // quase toda ela: o letreiro (29 a 49 px) não cabe acima deles (sobram ~20 px), nem entre eles
+  // (sobram ~12–37 px de largura). Encolher a letra até caber deixaria ~13 px de altura (ilegível na
+  // sala), e tirar da cena os botões da vista ou a caneta mexeria no que já foi aprovado.
+  // Então, com a gaveta aberta e só quando o letreiro (arrastado ou no lugar de sempre) encostaria
+  // (< 4 px) nos botões ou ficaria atrás das barras de baixo, ele se recolhe (invisível, com o mesmo
+  // tamanho, para saber quando volta a caber) e aparece o botão "ⓘ" na barra da gaveta, ao lado do
+  // ▾. Tocar no "ⓘ" recolhe a gaveta: a cena cresce e o letreiro volta inteiro, no lugar dele. Fechar
+  // a gaveta, desligar o modo aula ou girar a tela também o trazem de volta sozinho. Com a gaveta
+  // aberta, a equação e os dados estão no painel, à vista.
+  // (funções, não constantes: o letreiro pode ser atualizado antes desta parte do arquivo rodar)
+  function letreiroMiniEl() { return document.getElementById('letreiroMini'); }
+  function separados4(a, b) { return a.right + 4 <= b.left + 0.5 || b.right + 4 <= a.left + 0.5 || a.bottom + 4 <= b.top + 0.5 || b.bottom + 4 <= a.top + 0.5; }
+  function letreiroRecolhido() {
+    const el = document.getElementById('shapeNameBanner'), mini = letreiroMiniEl();
+    return !!(el && el.classList.contains('letreiro-recolhido') && mini && !mini.classList.contains('hidden'));
+  }
+  function conferirApertoLetreiro() {
+    const el = document.getElementById('shapeNameBanner'), mini = letreiroMiniEl();
+    if (!el || !mini) return;
+    let recolher = false;
+    if (window.innerWidth <= 900 && !document.body.classList.contains('drawer-collapsed') && !el.classList.contains('hidden-banner') && el.textContent) {
+      const r = el.getBoundingClientRect();
+      if (r && r.width > 0 && r.height > 0) {
+        const F = faixaDoLetreiro(r.left, r.right);
+        const toca = ['viewBar', 'annotateToolbar'].some(id => { const o = retVisivel(document.getElementById(id)); return o && !separados4(r, o); });
+        recolher = toca || r.bottom > F.b - 4 + 0.5;
+      }
+    }
+    const antes = letreiroRecolhido();
+    el.classList.toggle('letreiro-recolhido', recolher);
+    mini.classList.toggle('hidden', !recolher);
+    if (antes !== recolher) conferirReservaLetreiro(); // a piscina reenquadra sem (ou com) o letreiro
+  }
+  if (letreiroMiniEl()) letreiroMiniEl().addEventListener('click', () => {
+    setDrawer(drawerView, true); // a cena cresce e o letreiro volta inteiro
+    const bt = document.getElementById('drawerCollapseBtn');
+    if (bt && bt.focus) bt.focus(); // o "ⓘ" sumiu: o foco vai para o ▴ (abrir a gaveta), ao lado
+  });
   // Escuta (28/12 b): além da cena mudar de tamanho, o letreiro arrastado volta para dentro quando a
   // gaveta abre/fecha, o modo aula liga/desliga, a barra da aula, a da gaveta, os botões da vista ou a
   // caneta mudam. A classe do <body> muda junto com a gaveta e o modo aula: ela é ouvida na hora

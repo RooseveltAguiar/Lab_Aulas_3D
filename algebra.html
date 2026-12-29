@@ -158,6 +158,11 @@
   }
   #shapeNameBanner:active { cursor: grabbing; }
   #shapeNameBanner.hidden-banner { opacity: 0; }
+  /* 29/12: celular pequeno no modo aula com a gaveta aberta: os botões da vista e a caneta ocupam
+     quase toda a altura da cena e não sobra lugar (nem de 44 px) para o letreiro sem encostar neles.
+     Ele se recolhe (invisível, mas com o mesmo tamanho, para o JS saber quando volta a caber) e o
+     botão "ⓘ" aparece na barra da gaveta; tocar nele recolhe a gaveta e o letreiro volta inteiro. */
+  #shapeNameBanner.letreiro-recolhido { visibility: hidden; pointer-events: none; }
 
   /* O painel começa ABAIXO do cabeçalho (--header-h é a altura real dele, medida no JS) e rola
      dentro de si: nada do cabeçalho fica por cima dos botões do painel. */
@@ -432,6 +437,10 @@
     }
     .drawer-btn.active { background: var(--red-strong); border-color: var(--red-strong); color: #fff; }
     .drawer-btn.drawer-collapse { flex: 0 0 48px; font-size: 18px; }
+    .drawer-btn.drawer-info {
+      flex: 0 0 44px; padding: 0; font-family: 'Fraunces', serif; font-size: 20px; line-height: 1;
+      background: rgba(253,249,241,0.95); border-color: rgba(253,249,241,0.95); color: #0a1c3a;
+    }
 
     #controls, #stats {
       position: fixed; left: 0; right: 0; bottom: 0; top: auto;
@@ -493,7 +502,7 @@
   /* ---------- Modo aula (Fase 2; o geral está em css/aula.css) ---------- */
   /* No passo 1 o letreiro some: em algumas atividades ele já mostraria a resposta
      (fatoração, valor numérico, tempo das torneiras). */
-  body.modo-aula.aula-passo-1 #shapeNameBanner { visibility: hidden; }
+  body.modo-aula.aula-passo-1 #shapeNameBanner, body.modo-aula.aula-passo-1 #letreiroMini { visibility: hidden; }
   @media (min-width: 901px) {
     body.modo-aula #viewBar { top: calc(var(--header-h) + var(--aula-cartao-h) + 58px); }
   }
@@ -551,6 +560,7 @@
 <div id="drawerBar" role="group" aria-label="Painéis">
   <button type="button" class="drawer-btn active" id="drawerControlsBtn" aria-pressed="true" aria-controls="controls">⚙️ Controles</button>
   <button type="button" class="drawer-btn" id="drawerStatsBtn" aria-pressed="false" aria-controls="stats">📊 Resultados</button>
+  <button type="button" class="drawer-btn drawer-info hidden" id="letreiroMini" aria-label="Mostrar o letreiro (recolhe a gaveta)" title="Mostrar o letreiro (recolhe a gaveta)">ⓘ</button>
   <button type="button" class="drawer-btn drawer-collapse" id="drawerCollapseBtn" aria-expanded="true" aria-label="Recolher a gaveta">▾</button>
 </div>
 
@@ -903,6 +913,6 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/algebra.js?v=2026-12-fase6b"></script>
+<script src="js/algebra.js?v=2026-12-fase6c"></script>
 </body>
 </html>

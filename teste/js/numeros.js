@@ -65,7 +65,7 @@
   // e a pílula (8 px abaixo do topo da cena); embaixo, "Ver em 3D"/"Vista padrão" e a caneta (12 px acima da
   // base). A figura é enquadrada entre essas duas faixas (como no Dados e Chance, Fase 6c). Nas outras
   // abas a faixa é a cena inteira (y0 = 0, y1 = H): o enquadramento delas não muda.
-  const FOLGA_BOTOES = 6, MIN_LIVRE = 80;
+  const FOLGA_BOTOES = 6, MIN_LIVRE = 80, MIN_LIVRE_PILULA = 140;
   function comPilula() {
     const banner = document.getElementById('shapeNameBanner');
     return !!(banner && banner.textContent && !banner.classList.contains('hidden-banner'));
@@ -99,7 +99,10 @@
     const topoPilula = banner && banner.classList.contains('pilula-larga') ? 8 + alto('statsToggle', 44) + 6 : 8;
     const cima = Math.max(soBotao, comBanner ? topoPilula + (banner.offsetHeight || 30) + FOLGA_BOTOES : 0);
     const baixo = 12 + Math.max(alto('vistaBar', 44), alto('annotateToolbar', 58)) + FOLGA_BOTOES;
-    if (H - cima - baixo >= MIN_LIVRE) return { y0: cima, y1: H - baixo };
+    // Fase 7c2: a pílula só fica se sobrar uma faixa de pelo menos MIN_LIVRE_PILULA px para a figura; abaixo disso
+    // (ex.: modo aula com a gaveta recolhida em 375×667, faixa de 85 px com a pílula longa) ela sai e a faixa
+    // ganha a altura dela, para o letreiro (com a mesma conta) caber com letra de 15 px.
+    if (H - cima - baixo >= (comBanner ? MIN_LIVRE_PILULA : MIN_LIVRE)) return { y0: cima, y1: H - baixo };
     // Fase 7b: sem lugar para a pílula acima da figura (cena muito baixa, ex.: modo aula com a gaveta aberta),
     // a pílula sai (classe .pilula-sem-lugar): o letreiro amarelo da cena já traz a mesma conta, inteiro.
     if (H - soBotao - baixo >= MIN_LIVRE) return { y0: soBotao, y1: H - baixo, semPilula: comBanner };
@@ -428,8 +431,9 @@
     return true;
   }
   // O letreiro amarelo da potência e raiz se recolhe no "ⓘ" quando a cena está apertada.
+  // Fase 7c2: em qualquer ferramenta da aba, quando a letra não chega ao mínimo com a gaveta aberta (buildNaturaisGroup).
   function letreiroRecolhido() {
-    return document.body.classList.contains('cena-apertada') && state.tab === 'naturais' && !!state.naturais && state.naturais.mode === 'potencia';
+    return telaEstreita.matches && state.tab === 'naturais' && !!state.naturais && !!state.naturais.texto && state.naturais.texto.recolher && !document.body.classList.contains('gaveta-fechada');
   }
   function atualizarLetreiroMini() {
     const mini = document.getElementById('letreiroMini'), rec = letreiroRecolhido();
@@ -499,19 +503,59 @@
   }
 
   // ---------------- Text sprite helper ----------------
-  function makeTextSprite(text, { color = '#fdf9f1', bg = 'rgba(10,28,58,0.85)', fontSize = 54, bold = true, scale = 1 } = {}) {
+  // Fase 7c2 (aba Números naturais): os rótulos são sprites com tamanho em unidades do mundo; com figura grande
+  // ou texto longo (que alarga a caixa a enquadrar), ficavam com 3 a 8 px de letra no celular. Durante a montagem
+  // da cena dessa aba (natTexto.ativo), cada rótulo tem um piso de altura de letra (natTexto.piso, em unidades do
+  // mundo, calculado da câmera de verdade em buildNaturaisGroup) e quebra em linhas mais largas que a área livre
+  // (natTexto.linhaMax). Com natTexto.recolher, os rótulos não aparecem (vão para o "ⓘ"). Fora dessa aba nada muda.
+  // nivel (op.nivel do rótulo): 0 = essencial (letreiro, contas), 1 e 2 = complementares (também estão nos
+  // Resultados); com corte = c, os de nível ≥ c saem da cena quando não há lugar para todos com a letra mínima.
+  // estica: na vista 3D padrão (câmera de cima), distâncias em y encolhem na tela (× cos da elevação) e os rótulos
+  // não: rótulos empilhados em y se afastam 1 ÷ cos a mais (montarNaturais põe o valor da ferramenta).
+  const natTexto = { ativo: false, piso: 0, linhaMax: Infinity, gap: 0, recolher: false, corte: Infinity, niveis: new Set(), estica: 1 };
+  let ctxRotulos = null; // canvas só para medir texto (criado na primeira vez)
+  function ctxMedirRotulo(font) { if (!ctxRotulos) ctxRotulos = document.createElement('canvas').getContext('2d'); ctxRotulos.font = font; return ctxRotulos; }
+  function letraMundo(fontSize, scale) { return 0.336 * scale * fontSize / Math.ceil(fontSize + 28); }
+  function quebrarNaLargura(ctx, linha, maxW) { // quebra gulosa nos espaços; maxW em px do canvas
+    if (ctx.measureText(linha).width <= maxW) return [linha];
+    const out = []; let atual = '';
+    linha.split(' ').forEach(p => {
+      const t = atual ? atual + ' ' + p : p;
+      if (atual && ctx.measureText(t).width > maxW) { out.push(atual); atual = p; } else atual = t;
+    });
+    if (atual) out.push(atual);
+    return out;
+  }
+  // Linhas e escala de um rótulo (o ctx já com a fonte do rótulo).
+  function ajusteRotulo(ctx, text, fontSize, scale, semQuebra) {
+    let linhas = String(text).split('\n');
+    if (!natTexto.ativo) return { linhas, scale };
+    const lm = letraMundo(fontSize, scale);
+    const s = natTexto.piso > lm ? scale * natTexto.piso / lm : scale;
+    if (!semQuebra && isFinite(natTexto.linhaMax)) {
+      const maxW = natTexto.linhaMax / (0.336 * s / Math.ceil(fontSize + 28)) - 44;
+      if (maxW > fontSize * 2) linhas = [].concat(...linhas.map(l => quebrarNaLargura(ctx, l, maxW)));
+    }
+    return { linhas, scale: s };
+  }
+  const ENTRELINHA = 1.2;
+  function alturaCanvasRotulo(fontSize, n) { return Math.ceil(fontSize + (n - 1) * Math.round(fontSize * ENTRELINHA) + 28); }
+  function makeTextSprite(text, { color = '#fdf9f1', bg = 'rgba(10,28,58,0.85)', fontSize = 54, bold = true, scale = 1, semQuebra = false, nivel = 0 } = {}) {
     text = String(text);
-    const key = text + '|' + color + '|' + bg + '|' + fontSize + '|' + bold;
+    const font = (bold ? 'bold ' : '') + fontSize + 'px Manrope, sans-serif';
+    let aj = { linhas: text.split('\n'), scale };
+    if (natTexto.ativo) aj = ajusteRotulo(ctxMedirRotulo(font), text, fontSize, scale, semQuebra);
+    const linhasT = aj.linhas;
+    const key = linhasT.join('\n') + '|' + color + '|' + bg + '|' + fontSize + '|' + bold;
     let entry = cacheRotulos.get(key);
     if (!entry) {
       const canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d');
-      const font = (bold ? 'bold ' : '') + fontSize + 'px Manrope, sans-serif';
       ctx.font = font;
-      const padX = 22, padY = 14;
-      const textW = ctx.measureText(text).width;
+      const padX = 22, lh = Math.round(fontSize * ENTRELINHA);
+      const textW = Math.max(...linhasT.map(l => ctx.measureText(l).width));
       canvas.width = Math.ceil(textW + padX * 2);
-      canvas.height = Math.ceil(fontSize + padY * 2);
+      canvas.height = alturaCanvasRotulo(fontSize, linhasT.length);
       ctx.font = font;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'center';
@@ -527,18 +571,24 @@
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = color;
-      ctx.fillText(text, w / 2, h / 2 + 1);
+      linhasT.forEach((l, i) => ctx.fillText(l, w / 2, 14 + fontSize / 2 + i * lh + 1));
       const texture = new THREE.CanvasTexture(canvas);
       texture.minFilter = THREE.LinearFilter;
       const mat = compartilhar(new THREE.SpriteMaterial({ map: texture, depthTest: false, depthWrite: false }));
-      entry = { mat, aspect: canvas.width / canvas.height };
+      entry = { mat, aspect: canvas.width / canvas.height, h: canvas.height };
       cacheRotulos.set(key, entry);
     }
     const sprite = new THREE.Sprite(entry.mat);
-    const baseScale = 0.012 * scale * 28;
+    // altura no mundo: 0,336 × escala para uma linha (como antes); mais linhas, proporcionalmente mais alto
+    if (natTexto.ativo) natTexto.niveis.add(nivel);
+    const fora = natTexto.ativo && (natTexto.recolher || nivel >= natTexto.corte);
+    const baseScale = 0.012 * aj.scale * 28 * entry.h / Math.ceil(fontSize + 28) * (fora ? 1e-3 : 1);
     sprite.scale.set(entry.aspect * baseScale, baseScale, 1);
     sprite.renderOrder = 999;
     sprite.userData.texto = text; // o texto do rótulo (lido pelos testes em node)
+    sprite.userData.fracLetra = fontSize / entry.h; // altura da letra ÷ altura do rótulo (Fase 7c2)
+    sprite.userData.linhas = linhasT.length;
+    if (fora) { sprite.visible = false; sprite.userData.recolhido = true; }
     return sprite;
   }
 
@@ -633,9 +683,21 @@
     }
   }
   // Largura (unidades do mundo) que um rótulo de makeTextSprite terá: para dar espaço a números longos.
-  function larguraRotuloMundo(text, fontSize, scale) {
+  function larguraRotuloMundo(text, fontSize, scale, nivel) {
+    if (natTexto.ativo && (natTexto.recolher || (nivel || 0) >= natTexto.corte)) return 0; // (Fase 7c2) rótulo fora da cena
     ctxMedida.font = 'bold ' + fontSize + 'px Manrope, sans-serif';
-    return (Math.ceil(ctxMedida.measureText(String(text)).width + 44) / Math.ceil(fontSize + 28)) * 0.012 * scale * 28;
+    if (!natTexto.ativo) return (Math.ceil(ctxMedida.measureText(String(text)).width + 44) / Math.ceil(fontSize + 28)) * 0.012 * scale * 28;
+    // Fase 7c2: na aba Números naturais, com o piso de letra e a quebra em linhas (como makeTextSprite)
+    const ctx = ctxMedirRotulo('bold ' + fontSize + 'px Manrope, sans-serif'), aj = ajusteRotulo(ctx, text, fontSize, scale);
+    const w = Math.max(...aj.linhas.map(l => ctx.measureText(l).width));
+    return (Math.ceil(w + 44) / alturaCanvasRotulo(fontSize, aj.linhas.length)) * 0.012 * aj.scale * 28 * alturaCanvasRotulo(fontSize, aj.linhas.length) / Math.ceil(fontSize + 28) * (natTexto.recolher ? 1e-3 : 1);
+  }
+  // Fase 7c2: altura (unidades do mundo) do rótulo de makeTextSprite, com o piso e a quebra da aba Números naturais.
+  function alturaRotuloMundo(text, fontSize, scale, nivel) {
+    if (!natTexto.ativo) return 0.336 * scale;
+    if (natTexto.recolher || (nivel || 0) >= natTexto.corte) return 0;
+    const aj = ajusteRotulo(ctxMedirRotulo('bold ' + fontSize + 'px Manrope, sans-serif'), text, fontSize, scale);
+    return 0.336 * aj.scale * alturaCanvasRotulo(fontSize, aj.linhas.length) / Math.ceil(fontSize + 28) * (natTexto.recolher ? 1e-3 : 1);
   }
 
   function updateShapeNameBanner(text) {
@@ -2981,6 +3043,32 @@
     posicionarCamera(centro.x + d.x * dist, centro.y + d.y * dist, centro.z + d.z * dist, centro.x, centro.y, centro.z);
   }
   function rot(g, texto, x, y, z, op) { const s = makeTextSprite(texto, Object.assign({}, ROT_NAT, op || {})); s.position.set(x, y, z); g.add(s); return s; }
+  // Fase 7c2: folga (unidades do mundo) entre um rótulo e a figura ou outro rótulo: a de antes ou ~8 px de tela.
+  function folgaNat(min) { return Math.max(min, natTexto.gap); }
+  // Caixa (plano de frente) que envolve a figura e todos os rótulos visíveis do grupo.
+  function caixaComRotulos(g, caixa, margem) {
+    const m = margem === undefined ? 0.1 : margem;
+    g.updateMatrixWorld(true);
+    const p = new THREE.Vector3(), sc = new THREE.Vector3();
+    g.traverse(o => {
+      if (!o.isSprite || !o.visible) return;
+      p.setFromMatrixPosition(o.matrixWorld); sc.setFromMatrixScale(o.matrixWorld);
+      caixa.x0 = Math.min(caixa.x0, p.x - sc.x / 2 - m); caixa.x1 = Math.max(caixa.x1, p.x + sc.x / 2 + m);
+      caixa.y0 = Math.min(caixa.y0, p.y - sc.y / 2 - m); caixa.y1 = Math.max(caixa.y1, p.y + sc.y / 2 + m);
+    });
+    return caixa;
+  }
+  // Linhas de texto empilhadas de cima para baixo a partir de yTopo (centradas em x); devolve a base da última.
+  function pilhaNat(g, linhas, x, yTopo, z, opDe, folga) {
+    let y = yTopo;
+    const e = natTexto.ativo ? natTexto.estica : 1;
+    linhas.forEach((t, i) => {
+      const s = rot(g, t, x, 0, z, opDe(i));
+      s.position.y = y - s.scale.y * e / 2;
+      y -= s.scale.y * e + (s.visible ? folga : 0);
+    });
+    return y;
+  }
   function quebrarTexto(t, max) { // linhas de até `max` letras, quebrando nos espaços
     const out = []; let atual = '';
     String(t).split(' ').forEach(p => { if (atual && (atual + ' ' + p).length > max) { out.push(atual); atual = p; } else atual = atual ? atual + ' ' + p : p; });
@@ -3068,22 +3156,47 @@
       linhas(g, l, COR_CAIXA_ESC, 0.9);
     }
     // rótulos: colunas na frente, filas do lado, camadas em pé
-    const r1 = rot(g, `${fmtInt(co)} ${co === 1 ? 'coluna' : 'colunas'}`, 0, 0.05, prof / 2 + 0.75);
-    const r2 = rot(g, `${fmtInt(f)} ${f === 1 ? 'fila' : 'filas'}`, 0, 0.05, 0);
-    r2.position.set(-larg / 2 - 0.35 - r2.scale.x / 2, 0.05, 0);
-    const r3 = rot(g, `${fmtInt(k)} ${k === 1 ? 'camada' : 'camadas'}`, 0, alt / 2, prof / 2);
-    r3.position.set(larg / 2 + 0.35 + r3.scale.x / 2, Math.max(alt / 2, 0.3), prof / 2);
-    const total = rot(g, c.texto + (c.total === 1 ? ' caixa' : ' caixas'), 0, alt + 0.9, -prof / 2 - 0.7, ROT_DESTAQUE);
+    // (Fase 7c2: as distâncias contam o tamanho de cada rótulo, que cresce no celular para a letra ficar legível)
+    const r1 = rot(g, `${fmtInt(co)} ${co === 1 ? 'coluna' : 'colunas'}`, 0, 0.05, 0, { nivel: 2 });
+    r1.position.z = prof / 2 + folgaNat(0.53) + r1.scale.y / 2;
+    const r2 = rot(g, `${fmtInt(f)} ${f === 1 ? 'fila' : 'filas'}`, 0, 0.05, 0, { nivel: 2 });
+    r2.position.set(-larg / 2 - folgaNat(0.35) - r2.scale.x / 2, 0.05, 0);
+    const r3 = rot(g, `${fmtInt(k)} ${k === 1 ? 'camada' : 'camadas'}`, 0, alt / 2, prof / 2, { nivel: 2 });
+    // (Fase 7c2) em pé no canto da frente, acima do rótulo das colunas (na vista 3D, rótulos grandes se encostavam)
+    r3.position.set(larg / 2 + folgaNat(0.35) + r3.scale.x / 2, Math.max(alt / 2, 0.3, r1.visible ? 0.05 + r1.scale.y / 2 + folgaNat(0.1) + r3.scale.y / 2 : 0), Math.min(prof / 2, Math.max(0, prof / 2 - r3.scale.y / 2)));
+    // (Fase 7c2) "filas" e "colunas" não se encostam: na vista de cima (2D) as filas recuam; na 3D padrão, sobem
+    const d3 = DIR_3D_NAT.clone().normalize(), up = new THREE.Vector3(0, 1, 0).addScaledVector(d3, -d3.y).normalize(), dir3 = new THREE.Vector3().crossVectors(up, d3).normalize();
+    const naTela = (x, y, z) => x * up.x + y * up.y + z * up.z, naTelaX = (x, y, z) => x * dir3.x + y * dir3.y + z * dir3.z;
+    if (r1.visible && r2.visible) {
+      if (r2.position.x + r2.scale.x / 2 > -r1.scale.x / 2 - folgaNat(0.1)) r2.position.z = Math.min(r2.position.z, r1.position.z - (r1.scale.y + r2.scale.y) / 2 - folgaNat(0.1));
+      const p1 = r1.position, p2 = r2.position;
+      if (naTelaX(p2.x, p2.y, p2.z) + r2.scale.x / 2 > naTelaX(p1.x, p1.y, p1.z) - r1.scale.x / 2 - folgaNat(0.1)) {
+        const precisa = naTela(p1.x, p1.y, p1.z) + r1.scale.y / 2 + folgaNat(0.1) + r2.scale.y / 2;
+        if (naTela(p2.x, p2.y, p2.z) < precisa) p2.y += (precisa - naTela(p2.x, p2.y, p2.z)) / up.y;
+      }
+    }
+    const total = rot(g, c.texto + (c.total === 1 ? ' caixa' : ' caixas'), 0, alt + 0.9, 0, ROT_DESTAQUE);
+    total.position.z = -prof / 2 - folgaNat(0.48) - total.scale.y / 2;
+    { // (Fase 7c2) na vista 3D padrão, a base do total fica acima da pilha e dos rótulos do lado (na tela)
+      let teto = Math.max(naTela(-larg / 2, alt, -prof / 2), naTela(larg / 2, alt, -prof / 2));
+      [r2, r3].forEach(r => { if (r.visible) teto = Math.max(teto, naTela(r.position.x, r.position.y, r.position.z) + r.scale.y / 2); });
+      const precisa = teto + folgaNat(0.1) + total.scale.y / 2;
+      total.position.y = Math.max(alt + 0.9, (precisa - total.position.z * up.z) / up.y);
+    }
     total.userData.totalArranjo = c.total;
     let reduz = null;
-    if (!c.desenha) reduz = rot(g, 'desenho reduzido: a pilha em escala, sem as caixas uma a uma', 0, alt + 1.75, -prof / 2 - 1.5, ROT_AVISO_NAT);
-    const meiaX = Math.max(larg / 2 + 0.45 + Math.max(r2.scale.x, r3.scale.x), total.scale.x / 2 + 0.2, reduz ? reduz.scale.x / 2 + 0.2 : 0);
-    const z0 = -prof / 2 - (reduz ? 1.9 : 1.1), z1 = prof / 2 + 1.1;
+    if (!c.desenha) {
+      reduz = rot(g, 'desenho reduzido: a pilha em escala, sem as caixas uma a uma', 0, 0, 0, Object.assign({ nivel: 1 }, ROT_AVISO_NAT));
+      const fz = folgaNat(0.36);
+      reduz.position.set(0, total.position.y + total.scale.y / 2 + fz + reduz.scale.y / 2, total.position.z - total.scale.y / 2 - fz - reduz.scale.y / 2);
+    }
+    const meiaX = Math.max(larg / 2 + 0.45 + Math.max(r2.scale.x, r3.scale.x), r1.scale.x / 2 + 0.2, total.scale.x / 2 + 0.2, reduz ? reduz.scale.x / 2 + 0.2 : 0);
+    const z0 = (reduz ? reduz.position.z - reduz.scale.y / 2 : total.position.z - total.scale.y / 2) - 0.2, z1 = r1.position.z + r1.scale.y / 2 + 0.15;
     vista.caixaCima = { cx: 0, cz: (z0 + z1) / 2, meiaX, meiaZ: (z1 - z0) / 2 + 0.3 };
     const chave = 'arranjo|' + [nx, nz, ny, c.desenha].join(',');
     if (natSt().chaveQuadro !== chave) {
       natSt().chaveQuadro = chave;
-      const topo = alt + (c.desenha ? 1.3 : 2.2);
+      const topo = (reduz ? reduz.position.y + reduz.scale.y / 2 : total.position.y + total.scale.y / 2) + 0.15;
       vista.caixaFrente = null;
       enquadrarEsfera(new THREE.Vector3(0, topo / 2, (z0 + z1) / 2), Math.hypot(meiaX, topo / 2 + 0.4, (z1 - z0) / 2 + 0.3), DIR_3D_NAT);
     }
@@ -3131,7 +3244,9 @@
       caixa = { x0: -larg / 2 - 0.3, x1: larg / 2 + 0.3, y0: -0.75, y1: alt + 1.4 };
       if (N > TETO_ITENS) reduzidos.push(`desenho reduzido: mostro ${fmtInt(TETO_ITENS)} dos ${fmtInt(N)} itens`);
       const r = rot(g, `${fmtInt(N)} ${N === 1 ? 'item' : 'itens'} · ${st.como === 'grupos' ? `entre ${fmtInt(c)} grupos` : `caixas de ${fmtInt(c)}`}`, 0, alt + 0.8, 0.3, ROT_DESTAQUE);
+      r.position.y = alt + folgaNat(0.55) + r.scale.y / 2;
       caixa.x0 = Math.min(caixa.x0, -r.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, r.scale.x / 2 + 0.1);
+      caixa.y1 = Math.max(caixa.y1, r.position.y + r.scale.y / 2 + 0.15);
       updateShapeNameBanner(`${fmtInt(N)} ÷ ${fmtInt(c)} = ?`);
     } else {
       const nCaixas = rp.caixasDesenho;
@@ -3141,37 +3256,48 @@
       // quais caixas desenhar: todas, ou as primeiras, "…" e as 2 últimas
       let lista = Array.from({ length: nCaixas }, (_, i) => i);
       if (nCaixas > TETO_CAIXAS_REP) { lista = lista.slice(0, TETO_CAIXAS_REP - 3).concat([null], [nCaixas - 2, nCaixas - 1]); reduzidos.push(`desenho reduzido: ${fmtInt(nCaixas)} caixas; mostro as primeiras e as últimas`); }
-      const t = tamanhoCaixa(cap, comItens), passoX = t.w + 0.45, passoY = t.h + 0.95;
+      // Fase 7c2: o espaço entre as caixas conta o tamanho dos rótulos (o número dentro da caixa e o "r de c" embaixo)
+      const t = tamanhoCaixa(cap, comItens);
+      const hRot = alturaRotuloMundo(`${fmtInt(c)} de ${fmtInt(c)}`, ROT_NAT.fontSize, ROT_NAT.scale, 1);
+      const wNum = comItens ? 0 : larguraRotuloMundo(fmtInt(Math.max(c, rp.q)), 44, 1.3, 1);
+      const passoX = Math.max(t.w, wNum) + folgaNat(0.45), passoY = t.h + Math.max(0.95, 0.1 + folgaNat(0.13) + hRot + folgaNat(0.3));
       const porLinha = Math.max(1, Math.min(lista.length, Math.ceil(Math.sqrt(lista.length * passoY / passoX * 1.6))));
       const linhasN = Math.ceil(lista.length / porLinha);
       lista.forEach((idx, s) => {
         const col = s % porLinha, lin = Math.floor(s / porLinha);
         const cx = (col - (porLinha - 1) / 2) * passoX, cy = (linhasN - 1 - lin) * passoY;
-        if (idx === null) { rot(fig, '…', cx, cy + t.h / 2, 0.3, { fontSize: 60, scale: 1.5 }); return; }
+        if (idx === null) { rot(fig, '…', cx, cy + t.h / 2, 0.3, { fontSize: 60, scale: 1.5, nivel: 1 }); return; }
         const ultima = idx === nCaixas - 1, n = st.como === 'grupos' ? rp.q : (ultima && rp.r ? rp.r : c);
         const caixaG = montarCaixaRep(cx, cy, cap, n, comItens, posItens, posVazios, ultima && rp.r && st.como === 'caixas' ? 0xe0a35c : COR_CAIXA);
         caixaG.userData.caixaRep = { indice: idx, itens: n, cheia: n === cap };
         fig.add(caixaG);
         natRefs.caixas.push(caixaG);
-        if (!comItens) rot(caixaG, fmtInt(n), 0, t.h / 2, 0.3, { fontSize: 44, scale: 1.3 });
-        if (ultima && rp.r && st.como === 'caixas') rot(fig, `${fmtInt(rp.r)} de ${fmtInt(c)}`, cx, cy - 0.45, 0.3, { color: '#3a2900', bg: 'rgba(255,169,77,0.97)' });
+        if (!comItens) rot(caixaG, fmtInt(n), 0, t.h / 2, 0.3, { fontSize: 44, scale: 1.3, nivel: 1 });
+        if (ultima && rp.r && st.como === 'caixas') { const rr = rot(fig, `${fmtInt(rp.r)} de ${fmtInt(c)}`, cx, cy - 0.45, 0.3, { color: '#3a2900', bg: 'rgba(255,169,77,0.97)', nivel: 1 }); rr.position.y = cy - 0.1 - folgaNat(0.13) - rr.scale.y / 2;
+          // (Fase 7c2) com desenho reduzido, os avisos vão logo abaixo das caixas: o "r de c" fica à direita da última caixa
+          if (reduzidos.length) rr.position.set(cx + Math.max(t.w, wNum) / 2 + folgaNat(0.2) + rr.scale.x / 2, cy + Math.max(t.h / 2, t.h - rr.scale.y / 2), 0.3); }
       });
       const larg = porLinha * passoX, alt = linhasN * passoY;
+      let topoCaixas = (linhasN - 1) * passoY + t.h;
       caixa = { x0: -larg / 2, x1: larg / 2, y0: -0.8, y1: alt + 0.6 };
       // os que sobram (repartir entre grupos): soltos, à direita
       if (st.como === 'grupos' && rp.r) {
         const n = Math.min(rp.r, TETO_ITENS), cols = Math.max(1, Math.ceil(Math.sqrt(n)));
         const x0 = larg / 2 + 0.6;
         for (let s = 0; s < n; s++) posSoltos.push({ x: x0 + (s % cols) * ITEM_D + ITEM_R, y: ITEM_R + Math.floor(s / cols) * ITEM_D, z: 0 });
-        const rr = rot(g, `${rp.r === 1 ? 'sobra 1' : 'sobram ' + fmtInt(rp.r)}`, x0 + cols * ITEM_D / 2, Math.ceil(n / cols) * ITEM_D + 0.5, 0.3, { color: '#3a2900', bg: 'rgba(255,169,77,0.97)' });
+        const rr = rot(g, `${rp.r === 1 ? 'sobra 1' : 'sobram ' + fmtInt(rp.r)}`, x0 + cols * ITEM_D / 2, Math.ceil(n / cols) * ITEM_D + 0.5, 0.3, { color: '#3a2900', bg: 'rgba(255,169,77,0.97)', nivel: 1 });
+        rr.position.set(x0 + Math.max(cols * ITEM_D, rr.scale.x) / 2, Math.ceil(n / cols) * ITEM_D + folgaNat(0.28) + rr.scale.y / 2, 0.3);
+        if (rr.visible) topoCaixas = Math.max(topoCaixas, rr.position.y + rr.scale.y / 2 + 0.05); // o resumo vai acima dele
         caixa.x1 = Math.max(caixa.x1, x0 + Math.max(cols * ITEM_D, rr.scale.x) + 0.2);
       }
       const resumo = st.como === 'grupos'
         ? `${fmtInt(c)} ${c === 1 ? 'grupo' : 'grupos'} de ${fmtInt(rp.q)}` + (rp.r ? ` · ${rp.r === 1 ? 'sobra 1' : 'sobram ' + fmtInt(rp.r)}` : '')
         : (rp.r ? `${fmtInt(rp.q)} ${rp.q === 1 ? 'caixa cheia' : 'caixas cheias'} + 1 com ${fmtInt(rp.r)}` : `${fmtInt(rp.q)} ${rp.q === 1 ? 'caixa cheia' : 'caixas cheias'}`);
       const r = rot(g, resumo, 0, alt + 0.15, 0.3, ROT_DESTAQUE);
+      r.position.y = Math.max(alt + 0.15, topoCaixas + folgaNat(0.85) + r.scale.y / 2);
       r.userData.resumoRepartir = resumo;
       caixa.x0 = Math.min(caixa.x0, -r.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, r.scale.x / 2 + 0.1);
+      caixa.y1 = Math.max(caixa.y1, r.position.y + r.scale.y / 2 + 0.1);
       updateShapeNameBanner(rp.divisao);
     }
     const itens = posItens.concat(posSoltos);
@@ -3190,8 +3316,22 @@
       m.instanceMatrix.needsUpdate = true; m.frustumCulled = false; m.userData.vazios = posVazios.length;
       fig.add(m);
     }
-    reduzidos.forEach((t, i) => { const s = rot(g, t, 0, caixa.y0 - 0.25 - i * 0.6, 0.3, ROT_AVISO_NAT); caixa.x0 = Math.min(caixa.x0, -s.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, s.scale.x / 2 + 0.1); });
-    caixa.y0 -= reduzidos.length * 0.6;
+    // avisos de desenho reduzido, empilhados embaixo (Fase 7c2: cada um com a sua altura)
+    if (reduzidos.length) { // (abaixo também do "r de c" da última caixa, que cresce com a letra)
+      // (e, na vista 3D padrão, abaixo deles também na tela: vista de cima e um pouco da direita, um rótulo à direita
+      // aparece mais baixo; conta feita com a direção da câmera)
+      const fr = folgaNat(0.21);
+      const d3 = DIR_3D_NAT.clone().normalize(), up = new THREE.Vector3(0, 1, 0).addScaledVector(d3, -d3.y).normalize();
+      let baseTela = Infinity;
+      g.updateMatrixWorld(true);
+      let hMax = 0;
+      g.traverse(o => { if (o.isSprite && o.visible) { const p = new THREE.Vector3().setFromMatrixPosition(o.matrixWorld), sc = new THREE.Vector3().setFromMatrixScale(o.matrixWorld); baseTela = Math.min(baseTela, p.dot(up) - sc.y / 2); hMax = Math.max(hMax, sc.y); } });
+      // (+ 40% da altura do rótulo: a perspectiva baixa ainda mais o que está na ponta direita)
+      const base3D = isFinite(baseTela) ? (baseTela - fr - 0.4 * hMax - 0.3 * up.z) / up.y + 0.06 : Infinity;
+      const base = Math.min(caixa.y0, caixaComRotulos(g, { x0: 0, x1: 0, y0: caixa.y0, y1: 0 }, 0).y0 - fr + 0.06, base3D);
+      caixa.y0 = pilhaNat(g, reduzidos, 0, base - 0.06, 0.3, () => Object.assign({ nivel: 1 }, ROT_AVISO_NAT), fr) + fr - 0.16;
+    }
+    caixaComRotulos(g, caixa);
     const chave = 'rep|' + st.embalado + '|' + N + '|' + c + '|' + st.como;
     if (natSt().chaveQuadro !== chave) { natSt().chaveQuadro = chave; enquadrarNat(caixa, DIR_3D_NAT, 1.08, 1.12); }
     return rp;
@@ -3231,15 +3371,26 @@
   }
   function animacoesNaturais(agora) { if (state.tab === 'naturais' && natAnim) animarEmbalagem(agora); }
 
+  // Fase 7c2: aviso no lugar da figura (aba Números naturais): linhas empilhadas pela altura de cada uma (o
+  // avisoNaCena comum usa um passo fixo, que não serve quando a letra cresce no celular) e enquadradas na área livre.
+  function avisoNat(g, linhas, enquadrar) {
+    const op = k => { const e = estiloLinhaAviso(k); return { color: k === 0 ? '#3a2900' : '#ffffff', bg: k === 0 ? 'rgba(255,217,61,0.97)' : 'rgba(22,58,114,0.94)', fontSize: e.fontSize, bold: true, scale: e.scale, nivel: k === 0 && linhas.length > 1 ? 1 : 0 }; };
+    // o título e, embaixo, a explicação num rótulo só (em linhas): mais baixo que um rótulo por linha
+    const blocos = linhas.length > 1 ? [linhas[0], linhas.slice(1).join(isFinite(natTexto.linhaMax) ? ' ' : '\n')] : linhas; // (com a quebra pela largura da tela, o texto corre inteiro)
+    const base = pilhaNat(g, blocos, 0, 1.2 + 0.168, 0.5, op, folgaNat(0.95 - 0.336 * 0.44));
+    const caixa = caixaComRotulos(g, { x0: -0.5, x1: 0.5, y0: base, y1: 1.2 }, 0.3);
+    if (enquadrar) enquadrarNat(caixa, DIR_PLANO, 1.06, 1.3);
+  }
   // ---- Cena: modelo de barras (2D de frente) ----
-  const BARRA_L = 12, BARRA_H = 1, BARRA_DY = 2.3;
+  const BARRA_L = 12, BARRA_H0 = 1, BARRA_DY = 2.3; // BARRA_H0: espessura da barra (Fase 7c2: cresce com a letra)
   function buildBarras(g) {
     const b = natSt().barras, av = avaliarBarras();
     if (!av.modelo) {
       const linhasAviso = ['Confira os números do painel'].concat(quebrarTexto(av.erroModelo || Object.values(av.erros)[0], 46));
-      avisoNaCena(g, linhasAviso, 'frente');
       const chave = 'barras-aviso|' + linhasAviso.join('|');
-      if (natSt().chaveQuadro !== chave) { natSt().chaveQuadro = chave; vista.caixaFrente = null; enquadrarAvisoNaCena(linhasAviso, 'frente'); }
+      const novo = natSt().chaveQuadro !== chave;
+      natSt().chaveQuadro = chave;
+      avisoNat(g, linhasAviso, novo);
       updateShapeNameBanner('');
       return av;
     }
@@ -3261,14 +3412,30 @@
     }
     const comprimentos = linhasB.map(l => l.segs.reduce((s, x) => s + x.v, 0));
     const maxC = Math.max(1, ...comprimentos), k = BARRA_L / maxC;
-    const yTopo = (linhasB.length - 1) * BARRA_DY / 2;
-    let xMax = x0 + BARRA_L, xMin = x0;
+    // Fase 7c2: rótulos que não cabem na barra sobem (em 2 alturas alternadas); as distâncias contam o tamanho
+    // deles (no celular a letra cresce) e a distância entre as barras abre para caber.
+    const opPedido = { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 40, scale: 1.25 }, opSeg = { color: '#0a1c3a', bg: 'rgba(253,249,241,0.92)', fontSize: 36, scale: 1.1 };
+    const hSeg = Math.max(alturaRotuloMundo('0', opPedido.fontSize, opPedido.scale), alturaRotuloMundo('0', opSeg.fontSize, opSeg.scale));
+    // a barra engrossa para o número caber dentro dela quando a letra cresce (o comprimento continua o valor)
+    const BARRA_H = Math.max(BARRA_H0, hSeg / 0.9 + 0.02);
+    const hNome = alturaRotuloMundo('Maior', 36, 1.15, 2);
+    const es = natTexto.ativo ? natTexto.estica : 1;
+    const baseSobe = Math.max(0, hNome / 2 - BARRA_H / 2) * es + folgaNat(0.17) + hSeg * es / 2, passoSobe = Math.max(0.5, hSeg * es + folgaNat(0.08));
+    const cabeDentro = (txt, op, w) => larguraRotuloMundo(txt, op.fontSize, op.scale) <= w - 0.1 && alturaRotuloMundo(txt, op.fontSize, op.scale) <= BARRA_H * 0.92;
+    // quanto cada linha de barras ocupa acima do centro dela (os números que não cabem na barra sobem) e abaixo:
+    // a distância entre as barras abre só o necessário
+    const kL = BARRA_L / Math.max(1, ...linhasB.map(q => q.segs.reduce((a, b) => a + b.v, 0)));
+    const meiaNome = Math.max(BARRA_H / 2, hNome * es / 2);
+    const acimaDe = l => l.segs.reduce((m, sg, si) => sg.txt && !cabeDentro(sg.txt, sg.pedido ? opPedido : opSeg, sg.v * kL) ? Math.max(m, BARRA_H / 2 + baseSobe + (si % 2) * passoSobe + hSeg * es / 2) : m, meiaNome);
+    const dy = Math.max(BARRA_DY, meiaNome + Math.max(meiaNome, ...linhasB.slice(1).map(acimaDe)) + folgaNat(0.21));
+    const yTopo = (linhasB.length - 1) * dy / 2;
+    let xMax = x0 + BARRA_L, xMin = x0, topoSobe = -Infinity;
     const bordas = [];
     linhasB.forEach((l, li) => {
-      const y = yTopo - li * BARRA_DY;
+      const y = yTopo - li * dy;
       let x = x0;
-      const nomeS = rot(g, l.nome, 0, y, 0.05, { fontSize: 36, scale: 1.15 });
-      nomeS.position.x = x0 - 0.3 - nomeS.scale.x / 2; xMin = Math.min(xMin, x0 - 0.4 - nomeS.scale.x);
+      const nomeS = rot(g, l.nome, 0, y, 0.05, { fontSize: 36, scale: 1.15, nivel: 2 });
+      nomeS.position.x = x0 - folgaNat(0.3) - nomeS.scale.x / 2; xMin = Math.min(xMin, nomeS.position.x - nomeS.scale.x / 2 - 0.1);
       l.segs.forEach((s, si) => {
         const w = s.v * k;
         if (w > 1e-9) {
@@ -3280,40 +3447,48 @@
             x + w, y + BARRA_H / 2, 0.01, x, y + BARRA_H / 2, 0.01, x, y + BARRA_H / 2, 0.01, x, y - BARRA_H / 2, 0.01);
         }
         if (s.txt) {
-          const op = s.pedido ? { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 40, scale: 1.25 } : { color: '#0a1c3a', bg: 'rgba(253,249,241,0.92)', fontSize: 36, scale: 1.1 };
-          const lw = larguraRotuloMundo(s.txt, op.fontSize, op.scale);
-          const dentro = lw <= w - 0.1;
-          rot(g, s.txt, x + w / 2, dentro ? y : y + BARRA_H / 2 + 0.38 + (si % 2) * 0.5, 0.06, op).userData.textoBarra = { linha: li, i: si };
+          const op = s.pedido ? opPedido : opSeg;
+          const dentro = cabeDentro(s.txt, op, w);
+          const ys = dentro ? y : y + BARRA_H / 2 + baseSobe + (si % 2) * passoSobe;
+          if (!dentro && li === 0) topoSobe = Math.max(topoSobe, ys + hSeg / 2);
+          rot(g, s.txt, x + w / 2, ys, 0.06, op).userData.textoBarra = { linha: li, i: si };
         }
         x += w;
       });
       if (l.total !== undefined) {
         const tt = rot(g, '= ' + l.total, 0, y, 0.05, l.total === '?' ? { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 40, scale: 1.25 } : { fontSize: 38, scale: 1.2 });
-        tt.position.x = x + 0.3 + tt.scale.x / 2; xMax = Math.max(xMax, x + 0.4 + tt.scale.x);
+        tt.position.x = x + folgaNat(0.3) + tt.scale.x / 2; xMax = Math.max(xMax, tt.position.x + tt.scale.x / 2 + 0.1);
       }
     });
     linhas(g, bordas, 0x0a1c3a, 0.9);
     // chave (colchete) do todo / do total, em cima
     let yCima = yTopo + BARRA_H / 2;
     const chaveTopo = (xa, xb, texto, ehPedido) => {
-      const yc = yTopo + BARRA_H / 2 + 0.35 + (linhasB[0].segs.some(s => s.txt && larguraRotuloMundo(s.txt, 40, 1.25) > s.v * k - 0.1) ? 0.9 : 0);
+      const yc = Math.max(yTopo + BARRA_H / 2 + 0.35, topoSobe + folgaNat(0.16));
       linhas(g, [xa, yc - 0.2, 0, xa, yc, 0, xa, yc, 0, xb, yc, 0, xb, yc, 0, xb, yc - 0.2, 0], 0xffd93d, 1);
       const s = rot(g, texto, (xa + xb) / 2, yc + 0.5, 0.05, ehPedido ? { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 42, scale: 1.3 } : { fontSize: 40, scale: 1.25 });
-      yCima = yc + 0.5 + s.scale.y / 2;
+      s.position.y = yc + folgaNat(0.28) + s.scale.y / 2;
+      yCima = s.position.y + s.scale.y / 2;
       return s;
     };
     if (b.tipo === 'partes') chaveTopo(x0, x0 + m.todo * k, 'Todo: ' + txtV(m.todo, pedido === 'todo'), pedido === 'todo');
     const totalPedido = pedido === 'total' || pedido === 'unidadeT';
     if (b.tipo !== 'partes' && totalPedido) {
       // total dos dois: colchete à direita, abrangendo as duas barras
-      const xr = xMax + 0.3, ya = yTopo + BARRA_H / 2, yb = yTopo - BARRA_DY - BARRA_H / 2;
+      const xr = xMax + 0.3, ya = yTopo + BARRA_H / 2, yb = yTopo - dy - BARRA_H / 2;
       linhas(g, [xr - 0.2, ya, 0, xr, ya, 0, xr, ya, 0, xr, yb, 0, xr, yb, 0, xr - 0.2, yb, 0], 0xffd93d, 1);
       const s = rot(g, 'Total: ' + txtV(m.total, pedido === 'total'), 0, (ya + yb) / 2, 0.05, pedido === 'total' ? { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 42, scale: 1.3 } : { fontSize: 40, scale: 1.25 });
-      s.position.x = xr + 0.25 + s.scale.x / 2; xMax = xr + 0.35 + s.scale.x;
+      s.position.x = xr + folgaNat(0.25) + s.scale.x / 2; xMax = s.position.x + s.scale.x / 2 + 0.1;
     }
-    const yBaixo = yTopo - (linhasB.length - 1) * BARRA_DY - BARRA_H / 2 - 0.6;
-    if (rev) { const s = rot(g, `${m.nomeResposta[0].toUpperCase() + m.nomeResposta.slice(1)} = ${fmtInt(m.resposta)}`, (xMin + xMax) / 2, yBaixo - 0.35, 0.05, ROT_DESTAQUE); s.userData.respostaBarras = m.resposta; xMin = Math.min(xMin, (xMin + xMax) / 2 - s.scale.x / 2); }
-    const caixa = { x0: xMin - 0.2, x1: xMax + 0.2, y0: yBaixo - (rev ? 1.0 : 0.2), y1: yCima + 0.2 };
+    let baseBarras = yTopo - (linhasB.length - 1) * dy - BARRA_H / 2;
+    if (rev) baseBarras = Math.min(baseBarras, caixaComRotulos(g, { x0: 0, x1: 0, y0: baseBarras, y1: 0 }, 0).y0); // abaixo dos nomes e do "= …"
+    let yBaixo = baseBarras - 0.6;
+    if (rev) {
+      const s = rot(g, `${m.nomeResposta[0].toUpperCase() + m.nomeResposta.slice(1)} = ${fmtInt(m.resposta)}`, (xMin + xMax) / 2, yBaixo - 0.35, 0.05, ROT_DESTAQUE);
+      s.position.y = baseBarras - folgaNat(0.7) - s.scale.y / 2; yBaixo = s.position.y + 0.35 - 0.65;
+      s.userData.respostaBarras = m.resposta; xMin = Math.min(xMin, (xMin + xMax) / 2 - s.scale.x / 2);
+    }
+    const caixa = caixaComRotulos(g, { x0: xMin - 0.2, x1: xMax + 0.2, y0: yBaixo - (rev ? 0.35 : 0.2), y1: yCima + 0.2 });
     const chave = 'barras|' + b.tipo + '|' + linhasB.length + '|' + [caixa.x0, caixa.x1, caixa.y0, caixa.y1].map(v => v.toFixed(1)).join(',');
     if (natSt().chaveQuadro !== chave) { natSt().chaveQuadro = chave; enquadrarNat(caixa, DIR_PLANO, 1.06, 1.3); }
     updateShapeNameBanner(`${m.nomeResposta[0].toUpperCase() + m.nomeResposta.slice(1)} = ${rev ? fmtInt(m.resposta) : '?'}`);
@@ -3324,30 +3499,43 @@
   // ---- Cena: expressão passo a passo (2D) ----
   const EXPR_DY = 1.15;
   // Uma linha de texto em pedaços (a conta da vez em destaque); devolve a largura.
+  // Fase 7c2: a escala sobe até o piso de letra da aba (no celular) e, se a linha passar da largura da área livre,
+  // ela continua embaixo (quebra entre as palavras; a conta da vez nunca se parte). Devolve a largura, o número de
+  // linhas na tela, a escala usada e a altura de uma linha.
   function linhaExpr(g, pedacos, x, y, op, destaqueOp, marcar) {
     pedacos = pedacos.reduce((l, p) => { const u = l[l.length - 1]; if (u && u.d === p.d) u.txt += p.txt; else l.push({ txt: p.txt, d: p.d }); return l; }, []);
-    const base = 0.012 * op.scale * 28, alto = Math.ceil(op.fontSize + 28);
-    ctxMedida.font = 'bold ' + op.fontSize + 'px Manrope, sans-serif';
-    let cursor = x;
+    const ctx = natTexto.ativo ? ctxMedirRotulo('bold ' + op.fontSize + 'px Manrope, sans-serif') : (ctxMedida.font = 'bold ' + op.fontSize + 'px Manrope, sans-serif', ctxMedida);
+    const esc = natTexto.ativo ? ajusteRotulo(ctx, '', op.fontSize, op.scale, true).scale : op.scale;
+    const opE = Object.assign({}, op, { scale: esc, semQuebra: true });
+    const base = 0.012 * esc * 28, alto = Math.ceil(op.fontSize + 28);
+    const larguraDe = t => Math.ceil(ctx.measureText(t).width) / alto * base;
+    const total = pedacos.reduce((soma, p) => soma + larguraDe(p.txt), 0);
+    const max = natTexto.ativo && isFinite(natTexto.linhaMax) ? natTexto.linhaMax - 44 / alto * base : Infinity;
+    // passou da largura: as partes sem destaque se separam nas palavras (os espaços ficam no fim de cada uma)
+    if (total > max) pedacos = [].concat(...pedacos.map(p => p.d ? [p] : p.txt.split(' ').map((t, i, l) => ({ txt: i < l.length - 1 ? t + ' ' : t, d: false })).filter(q => q.txt)));
+    const passoLinha = Math.max(base * 1.15, base + folgaNat(0.06));
+    let cursor = x, yl = y, larg = 0, linhasN = 1;
     pedacos.forEach(p => {
-      const tw = Math.ceil(ctxMedida.measureText(p.txt).width) / alto * base;
-      const s = makeTextSprite(p.txt, Object.assign({}, op, p.d ? destaqueOp : { bg: 'rgba(0,0,0,0)' }));
-      s.position.set(cursor + tw / 2, y, p.d ? 0.04 : 0.06);
+      const tw = larguraDe(p.txt);
+      if (cursor > x && cursor + tw > x + max) { cursor = x; yl -= passoLinha; linhasN++; if (!p.d && p.txt.trim() === '') return; }
+      const s = makeTextSprite(p.txt, Object.assign({}, opE, p.d ? destaqueOp : { bg: 'rgba(0,0,0,0)' }));
+      s.position.set(cursor + tw / 2, yl, p.d ? 0.04 : 0.06);
       s.renderOrder = p.d ? 997 : 999;
       if (p.d && marcar) s.userData.destaque = p.txt.trim();
       s.userData.linhaExpr = true;
       g.add(s);
       cursor += tw;
+      larg = Math.max(larg, cursor - x);
     });
-    return cursor - x;
+    return { largura: larg, linhas: linhasN, altura: base, passo: passoLinha, yFim: yl };
   }
   function buildExpressao(g) {
     const st = natSt().expr, e = exprAtual();
     if (e.erroLeitura) {
       const l = ['Expressão com problema'].concat(quebrarTexto(e.erroLeitura, 44));
-      avisoNaCena(g, l, 'frente');
-      const chave = 'expr-aviso|' + l.join('|');
-      if (natSt().chaveQuadro !== chave) { natSt().chaveQuadro = chave; vista.caixaFrente = null; enquadrarAvisoNaCena(l, 'frente'); }
+      const chave = 'expr-aviso|' + l.join('|'), novo = natSt().chaveQuadro !== chave;
+      natSt().chaveQuadro = chave;
+      avisoNat(g, l, novo);
       updateShapeNameBanner('');
       return e;
     }
@@ -3361,41 +3549,61 @@
       if (p) linhasE.push({ pedacos: prefixo.concat(p.antes), conta: i ? e.passos[i - 1].conta : '', erro: p.erro && i === passo ? p.erro : '' });
       else linhasE.push({ pedacos: [{ txt: '= ' + fmtInt(e.valor), d: false }], conta: e.passos[i - 1].conta, final: true });
     }
-    const mostrar = linhasE.slice(-7), cortadas = linhasE.length - mostrar.length;
-    let xMax = 0, y = 0;
+    // (Fase 7c2) sem lugar para todas com a letra mínima (corte), ficam só as últimas 4 ou 2 linhas
+    const maxLinhas = natTexto.ativo && natTexto.corte <= 1 ? 2 : natTexto.ativo && natTexto.corte <= 2 ? 4 : 7;
+    const mostrar = linhasE.slice(-maxLinhas), cortadas = linhasE.length - mostrar.length;
+    let xMax = 0;
     const x0 = 0;
-    if (cortadas) { rot(g, `(${cortadas} ${cortadas === 1 ? 'linha' : 'linhas'} acima)`, x0 + 2, y + 0.9, 0.05, { color: '#a9b7d1', bg: 'rgba(10,28,58,0.6)', fontSize: 32, scale: 0.9 }); }
+    // Fase 7c2: cada linha desce o passo de antes ou, se as letras cresceram (celular), o bastante para não encostar
+    let yc = 0, hc = 0, topo = 0.9;
+    const descer = (h, passoAntigo) => { if (hc) yc -= Math.max(passoAntigo, (hc + h) / 2 * natTexto.estica + folgaNat(0.3)); hc = h; return yc; };
+    const opConta = { color: '#3a2900', bg: 'rgba(62,207,142,0.92)', fontSize: 34, scale: 1.0, nivel: 1 };
+    let passoAntes = 0;
     mostrar.forEach((l, j) => {
       const atual = j === mostrar.length - 1;
       const op = atual ? (l.final ? Object.assign({}, atualOp, { color: '#3ecf8e' }) : atualOp) : antigoOp;
-      const larg = linhaExpr(g, l.pedacos, x0, y, op, atual ? (l.erro ? destaqueErro : destaque) : { color: '#a9b7d1', bg: 'rgba(0,0,0,0)' }, atual);
-      let xm = x0 + larg;
-      if (l.conta) { const s = rot(g, l.conta, 0, y, 0.05, { color: '#3a2900', bg: 'rgba(62,207,142,0.92)', fontSize: 34, scale: 1.0 }); s.position.x = xm + 0.5 + s.scale.x / 2; s.userData.contaPasso = l.conta; xm += 0.6 + s.scale.x; }
+      const hLinha = 0.336 * (natTexto.ativo ? ajusteRotulo(ctxMedirRotulo('bold ' + op.fontSize + 'px Manrope, sans-serif'), '', op.fontSize, op.scale, true).scale : op.scale);
+      const y = descer(hLinha, passoAntes);
+      const r = linhaExpr(g, l.pedacos, x0, y, op, atual ? (l.erro ? destaqueErro : destaque) : { color: '#a9b7d1', bg: 'rgba(0,0,0,0)' }, atual);
+      if (j === 0) topo = y + r.altura / 2 + 0.6;
+      yc = r.yFim;
+      let xm = x0 + r.largura, xFim = x0 + (r.linhas > 1 ? 0 : r.largura);
+      if (l.conta) {
+        const s = rot(g, l.conta, 0, yc, 0.05, opConta);
+        if (xFim + 0.5 + s.scale.x > x0 + (natTexto.ativo ? natTexto.linhaMax : Infinity)) { // não cabe ao lado: vai para a linha de baixo
+          s.position.set(x0 + s.scale.x / 2, descer(s.scale.y, s.scale.y + folgaNat(0.2)), 0.05); xm = Math.max(xm, x0 + s.scale.x);
+        } else { s.position.x = xFim + 0.5 + s.scale.x / 2; xm = Math.max(xm, xFim + 0.6 + s.scale.x); }
+        s.userData.contaPasso = l.conta;
+      }
       xMax = Math.max(xMax, xm);
-      y -= atual ? EXPR_DY * 1.25 : EXPR_DY;
+      passoAntes = atual ? EXPR_DY * 1.25 : EXPR_DY;
     });
+    if (cortadas) {
+      const s = rot(g, `(${cortadas} ${cortadas === 1 ? 'linha' : 'linhas'} acima)`, x0 + 2, topo, 0.05, { color: '#a9b7d1', bg: 'rgba(10,28,58,0.6)', fontSize: 32, scale: 0.9, nivel: 1 });
+      s.position.set(Math.max(x0 + 2, x0 + s.scale.x / 2), Math.max(topo, topo - 0.6 + s.scale.y / 2 + folgaNat(0.1)), 0.05);
+    }
     // por quê / erro da etapa / erro comum, embaixo
     const ultima = mostrar[mostrar.length - 1], pAtual = e.passos[passo];
     const notas = [];
     if (ultima.erro) notas.push({ t: ultima.erro, op: ROT_AVISO_NAT });
-    else if (pAtual) notas.push({ t: pAtual.porque, op: { color: '#0a1c3a', bg: 'rgba(255,217,61,0.92)', fontSize: 34, scale: 1.0 } });
+    else if (pAtual) notas.push({ t: pAtual.porque, op: { color: '#0a1c3a', bg: 'rgba(255,217,61,0.92)', fontSize: 34, scale: 1.0, nivel: 1 } });
     if (st.erroComum) {
       const c = e.comum;
       const t = !c.mistura ? 'Esta expressão não mistura + ou − com × ou ÷: da esquerda para a direita já é a ordem certa.'
         : !c.ok ? 'Da esquerda para a direita (errado), a conta nem daria um número.'
           : `Da esquerda para a direita (errado): ${c.texto}${e.valor !== null && c.num === e.valor && c.den === 1 ? ' (por acaso, igual)' : ''}`;
-      notas.push({ t, op: { color: '#ffffff', bg: 'rgba(160,40,32,0.95)', fontSize: 34, scale: 1.0 }, comum: true });
+      notas.push({ t, op: { color: '#ffffff', bg: 'rgba(160,40,32,0.95)', fontSize: 34, scale: 1.0, nivel: 1 }, comum: true }); // (também nos Resultados)
     }
-    notas.forEach(n => {
-      quebrarTexto(n.t, 52).forEach(linha => {
-        const s = rot(g, linha, 0, y, 0.05, n.op);
-        s.position.x = x0 + s.scale.x / 2; if (n.comum) s.userData.erroComum = true;
-        xMax = Math.max(xMax, x0 + s.scale.x);
-        y -= 0.62;
-      });
-      y -= 0.15;
+    // (Fase 7c2) cada nota é um rótulo só, em linhas de até 52 letras (antes, um rótulo por linha: mais alto)
+    notas.forEach((n, ni) => {
+      const s = rot(g, isFinite(natTexto.linhaMax) ? n.t : quebrarTexto(n.t, 52).join('\n'), 0, 0, 0.05, n.op);
+      if (!s.visible) return;
+      s.position.set(x0 + s.scale.x / 2, descer(s.scale.y, ni === 0 ? passoAntes : 0.77), 0.05);
+      if (n.comum) s.userData.erroComum = true;
+      xMax = Math.max(xMax, x0 + s.scale.x);
     });
-    const caixa = { x0: x0 - 0.4, x1: xMax + 0.4, y0: y - 0.1, y1: (cortadas ? 1.4 : 0.9) };
+    const y = yc - hc / 2 - 0.1 + 0.168 - 0.62;
+    const caixa = caixaComRotulos(g, { x0: x0 - 0.4, x1: xMax + 0.4, y0: y - 0.1, y1: cortadas ? topo + 0.5 : topo });
     const chave = 'expr|' + st.texto + '|' + passo + '|' + st.erroComum;
     if (natSt().chaveQuadro !== chave) { natSt().chaveQuadro = chave; enquadrarNat(caixa, DIR_PLANO, 1.06, 1.3); }
     updateShapeNameBanner(e.original + ' = ' + (passo >= e.passos.length && e.valor !== null ? fmtInt(e.valor) : '?'));
@@ -3407,6 +3615,12 @@
     const st = natSt().pot;
     // pilula: o resumo na pílula do topo (Fase 7b); o letreiro amarelo da cena (titulo) traz a conta inteira.
     let caixa, titulo, pilula, plano3D = st.sub === 'cubo';
+    // Fase 7c2: no celular com a área livre mais larga que alta (gaveta aberta), o letreiro e o rótulo de baixo
+    // (sobra/falta ou desenho reduzido) vão numa coluna à direita da figura, em vez de empilhados acima e abaixo
+    // dela (empilhados, a figura ficava com uns 40 px de altura para a letra caber com 15 px).
+    const rg = ultimaRegiao, aoLado = natTexto.ativo && !natTexto.recolher && telaEstreita.matches && isFinite(natTexto.linhaMax) && (rg.x1 - rg.x0) > 1.5 * (rg.y1 - rg.y0);
+    const coluna = []; // { texto, op } na coluna à direita (aoLado)
+    let fig = null;    // extensão da figura (para a coluna): { x0, x1, y0, y1 }
     if (st.sub === 'raiz') {
       const r = contaRaiz(st.N), s = r.s;
       titulo = r.texto;
@@ -3427,17 +3641,24 @@
         arestasCubos(g, verdes.concat(extras), tam, 0x0a1c3a, 0.6);
         if (faltam.length) { arestasCubos(g, faltam, tam, 0xfdf9f1, 0.45); g.children[g.children.length - 1].userData.blocos = { tipo: 'falta', n: faltam.length }; }
         const w = lado * u;
-        if (s) { rot(g, `lado ${fmtInt(s)}`, -cx + (s - 1) * u / 2, -0.45, 0.3); }
-        caixa = { x0: -w / 2 - 0.2, x1: w / 2 + 0.2, y0: -0.9, y1: w + 0.9 };
-        if (!r.exata) {
-          const t1 = rot(g, `${r.sobra === 1 ? 'sobra 1' : 'sobram ' + fmtInt(r.sobra)} · para o lado ${fmtInt(s + 1)} ${r.falta === 1 ? 'falta 1' : 'faltam ' + fmtInt(r.falta)}`, 0, -1.2, 0.3, { color: '#3a2900', bg: 'rgba(255,169,77,0.97)', fontSize: 36, scale: 1.1 });
-          caixa.y0 = -1.6; caixa.x0 = Math.min(caixa.x0, -t1.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, t1.scale.x / 2 + 0.1);
+        // Fase 7c2: "lado s" e "sobra… faltam…" embaixo, cada um logo abaixo do outro (pela altura de cada um)
+        let base = 0;
+        const e = natTexto.ativo ? natTexto.estica : 1;
+        if (s) { const t0 = rot(g, `lado ${fmtInt(s)}`, -cx + (s - 1) * u / 2, -0.45, 0.5, { nivel: 2 }); t0.position.y = -folgaNat(0.23) - t0.scale.y * e / 2; base = t0.position.y - t0.scale.y * e / 2; }
+        caixa = { x0: -w / 2 - 0.2, x1: w / 2 + 0.2, y0: Math.min(-0.9, base - 0.23), y1: w + 0.9 };
+        fig = { x0: -w / 2, x1: w / 2, y0: 0, y1: w };
+        const txtSobra = `${r.sobra === 1 ? 'sobra 1' : 'sobram ' + fmtInt(r.sobra)} · para o lado ${fmtInt(s + 1)} ${r.falta === 1 ? 'falta 1' : 'faltam ' + fmtInt(r.falta)}`;
+        const opSobra = { color: '#3a2900', bg: 'rgba(255,169,77,0.97)', fontSize: 36, scale: 1.1, nivel: 1 };
+        if (!r.exata && aoLado) coluna.push({ texto: txtSobra, op: opSobra });
+        else if (!r.exata) {
+          const t1 = rot(g, txtSobra, 0, -1.2, 0.5, opSobra); // (na frente dos blocos: na vista 3D, de cima, fica abaixo deles)
+          t1.position.y = base - folgaNat(0.35) - t1.scale.y * e / 2;
+          caixa.y0 = Math.min(-1.6, t1.position.y - t1.scale.y / 2 - 0.22); caixa.x0 = Math.min(caixa.x0, -t1.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, t1.scale.x / 2 + 0.1);
         }
       } else {
         const t = st.N === 0 ? ['√0 = 0: nenhum bloco'] : ['desenho reduzido: o quadrado teria mais de ' + fmtInt(TETO_QUADRADO) + ' blocos de lado', r.exata ? `lado ${fmtInt(s)}` : `entre ${fmtInt(s)} e ${fmtInt(s + 1)}`];
-        t.forEach((x, i) => rot(g, x, 0, 1.2 - i * 0.8, 0.3, i ? ROT_NAT : ROT_AVISO_NAT));
-        const larg = Math.max(...t.map((x, i) => larguraRotuloMundo(x, i ? 40 : 36, i ? 1.3 : 1.15)));
-        caixa = { x0: -larg / 2 - 0.2, x1: larg / 2 + 0.2, y0: 0, y1: 2.2 };
+        const fim = pilhaNat(g, t, 0, 1.2 + 0.193, 0.3, i => Object.assign({ nivel: st.N === 0 ? 0 : 1 }, i ? ROT_NAT : ROT_AVISO_NAT), folgaNat(0.8 - 0.41));
+        caixa = caixaComRotulos(g, { x0: -0.5, x1: 0.5, y0: Math.min(0, fim), y1: 2.2 }, 0.2);
       }
     } else {
       const e = st.sub === 'cubo' ? 3 : 2, c = contaPotencia(st.n, e), n = st.n;
@@ -3457,52 +3678,189 @@
           const l = [];
           for (let j = 1; j < 10; j++) { const x = -w / 2 + j * u, z = (e === 3 ? w : tam) / 2 + 0.01; l.push(x, 0, z, x, w, z, -w / 2, j * u, z, w / 2, j * u, z); }
           linhas(g, l, 0x0a1c3a, 0.6);
-          rot(g, `desenho reduzido: lado ${fmtInt(n)} passa de ${fmtInt(e === 3 ? TETO_CUBO : TETO_QUADRADO)} blocos`, 0, -1.25, 0.6, ROT_AVISO_NAT);
         }
+        // Fase 7c2: os rótulos das arestas e o aviso de desenho reduzido se afastam da figura pelo tamanho de cada um
         const zf = e === 3 ? w / 2 + 0.05 : 0.6;
-        rot(g, `${fmtInt(n)}`, 0, -0.45, zf);
-        rot(g, `${fmtInt(n)}`, -w / 2 - 0.55, w / 2, zf);
-        if (e === 3) rot(g, `${fmtInt(n)}`, w / 2 + 0.55, 0.2, 0);
-        caixa = { x0: -w / 2 - 1.1, x1: w / 2 + (e === 3 ? 1.1 : 0.4), y0: c.desenha ? -0.9 : -1.7, y1: w + 0.9 };
-        if (!c.desenha) { const lw = larguraRotuloMundo(`desenho reduzido: lado ${fmtInt(n)} passa de ${fmtInt(e === 3 ? TETO_CUBO : TETO_QUADRADO)} blocos`, 36, 1.15) / 2 + 0.1; caixa.x0 = Math.min(caixa.x0, -lw); caixa.x1 = Math.max(caixa.x1, lw); }
+        const e3 = natTexto.ativo ? natTexto.estica : 1;
+        const rb = rot(g, `${fmtInt(n)}`, 0, -0.45, zf, { nivel: 2 }); rb.position.y = -folgaNat(0.23) - rb.scale.y * e3 / 2;
+        const re = rot(g, `${fmtInt(n)}`, -w / 2 - 0.55, w / 2, zf, { nivel: 2 }); re.position.x = -w / 2 - folgaNat(0.3) - re.scale.x / 2;
+        let rd = null;
+        if (e === 3) { rd = rot(g, `${fmtInt(n)}`, w / 2 + 0.55, 0.2, 0, { nivel: 2 }); rd.position.x = w / 2 + folgaNat(0.3) + rd.scale.x / 2; }
+        caixa = { x0: Math.min(-w / 2 - 1.1, re.position.x - re.scale.x / 2 - 0.1), x1: Math.max(w / 2 + (e === 3 ? 1.1 : 0.4), rd ? rd.position.x + rd.scale.x / 2 + 0.1 : 0), y0: Math.min(c.desenha ? -0.9 : -1.7, rb.position.y - rb.scale.y / 2 - 0.22), y1: w + 0.9 };
+        fig = { x0: re.position.x - re.scale.x / 2, x1: rd ? rd.position.x + rd.scale.x / 2 : w / 2, y0: 0, y1: w };
+        const txtRed = `desenho reduzido: lado ${fmtInt(n)} passa de ${fmtInt(e === 3 ? TETO_CUBO : TETO_QUADRADO)} blocos`;
+        const opRed = Object.assign({ nivel: 1 }, ROT_AVISO_NAT);
+        if (!c.desenha && aoLado) coluna.push({ texto: txtRed, op: opRed });
+        else if (!c.desenha) {
+          const av = rot(g, txtRed, 0, -1.25, zf, opRed); // (Fase 7c2) no mesmo plano do rótulo de baixo: na vista 3D não sobe por cima dele
+          av.position.y = Math.min(-1.25, rb.position.y - (rb.scale.y + av.scale.y) * e3 / 2 - folgaNat(0.18));
+          caixa.y0 = Math.min(caixa.y0, av.position.y - av.scale.y / 2 - 0.25); caixa.x0 = Math.min(caixa.x0, -av.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, av.scale.x / 2 + 0.1);
+        }
       } else {
         const t = c.erro ? quebrarTexto(c.erro, 44) : [`0${sobrescrito(e)} = 0: nenhum bloco`];
-        t.forEach((x, i) => rot(g, x, 0, 1.2 - i * 0.8, 0.3, c.erro ? ROT_AVISO_NAT : ROT_NAT));
-        const larg = Math.max(...t.map(x => larguraRotuloMundo(x, c.erro ? 36 : 40, c.erro ? 1.15 : 1.3)));
-        caixa = { x0: -larg / 2 - 0.2, x1: larg / 2 + 0.2, y0: 1.2 - t.length * 0.8, y1: 2 };
+        // (Fase 7c2) o aviso repete o letreiro: é complementar (sai primeiro se não houver lugar)
+        const fim = pilhaNat(g, t, 0, 1.2 + (c.erro ? 0.193 : 0.218), 0.3, () => Object.assign({ nivel: c.erro ? 1 : 0 }, c.erro ? ROT_AVISO_NAT : ROT_NAT), folgaNat(0.8 - 0.437));
+        caixa = caixaComRotulos(g, { x0: -0.5, x1: 0.5, y0: Math.min(1.0, fim), y1: 2 }, 0.2);
         plano3D = false;
       }
     }
     // Fase 7c: cena apertada (modo aula com a gaveta aberta no celular): o letreiro se recolhe no "ⓘ" da faixa
     // da gaveta e a figura fica com a cena toda; a conta continua na pílula (quando cabe) e nos Resultados.
-    const recolhido = letreiroRecolhido();
-    if (!recolhido) {
+    // Fase 7c2: o letreiro fica acima da figura (a base dele a ~0,85 do alto dela, ou mais se a letra cresceu) e,
+    // longo ou no celular, quebra em linhas; recolhido (natTexto.recolher), vai para o "ⓘ".
+    const recolhido = natTexto.recolher;
+    if (aoLado && fig) {
+      // coluna ao lado da figura: o letreiro em cima e o outro rótulo embaixo, centrada na altura da figura
+      const fc = folgaNat(0.4), lm = natTexto.linhaMax;
+      natTexto.linhaMax = Math.max(lm * 0.4, lm - (fig.x1 - fig.x0) - 3 * fc);
+      // (vista 3D: a câmera olha o centro da caixa, à direita da figura, e vê as faces da direita dos blocos, que avançam
+      // na tela: a coluna se afasta mais 15% da largura da figura; no cubo, visto de cima e da direita, ela fica no plano
+      // da face de trás, 0,7 × aresta e 3 folgas além do cubo, que é onde a face da direita termina na tela)
+      const wc = Math.min(st.n, TETO_CUBO) * Math.min(1, 6 / Math.min(Math.max(st.n, 1), TETO_CUBO)) || 6;
+      const xc = fig.x1 + (plano3D ? fc * 3 + 0.7 * wc : fc * 1.5 + 0.15 * (fig.x1 - fig.x0)), zc = plano3D ? -wc / 2 : 0.5;
+      const itens = [{ texto: titulo, op: ROT_DESTAQUE, titulo: true }].concat(coluna).map(it => { const sp = rot(g, it.texto, 0, 0, zc, it.op); if (it.titulo) sp.userData.tituloPot = titulo; return sp; });
+      natTexto.linhaMax = lm;
+      const e = natTexto.estica, alto = itens.reduce((h, sp) => h + sp.scale.y * e, 0) + fc * (itens.length - 1);
+      let y = (fig.y0 + fig.y1) / 2 + alto / 2;
+      itens.forEach(sp => { sp.position.set(xc + sp.scale.x / 2, y - sp.scale.y * e / 2, zc); y -= sp.scale.y * e + fc; });
+      caixaComRotulos(g, caixa);
+    } else {
+      const topoFig = caixa.y1 - 0.9;
       const tt = rot(g, titulo, 0, caixa.y1 + 0.2, plano3D ? 0 : 0.3, ROT_DESTAQUE);
+      // (Fase 7c2) na vista 3D padrão, de cima, a aresta de trás do alto da figura sobe na tela: a base do letreiro fica
+      // acima dela com a folga (conta feita com a direção da câmera; na vista 2D vale a folga de antes)
+      const dirL = (plano3D ? DIR_CUBO : DIR_PLANO).clone().normalize(), upL = new THREE.Vector3(0, 1, 0).addScaledVector(dirL, -dirL.y).normalize();
+      const zTras = fig ? (plano3D ? -(fig.y1 - fig.y0) / 2 : -0.5) : tt.position.z;
+      const y3D = (topoFig * upL.y + zTras * upL.z + tt.scale.y / 2 + Math.max(0.15 * tt.scale.y, 0.6 * natTexto.gap) - tt.position.z * upL.z) / upL.y;
+      tt.position.y = Math.max(caixa.y1 + 0.2, topoFig + folgaNat(0.85) + tt.scale.y / 2, fig ? y3D : -Infinity);
       tt.userData.tituloPot = titulo;
-      caixa.y1 += 0.2 + tt.scale.y / 2 + 0.15;
-      caixa.x0 = Math.min(caixa.x0, -tt.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, tt.scale.x / 2 + 0.1);
+      if (!recolhido) {
+        caixa.y1 = tt.position.y + tt.scale.y / 2 + 0.15;
+        caixa.x0 = Math.min(caixa.x0, -tt.scale.x / 2 - 0.1); caixa.x1 = Math.max(caixa.x1, tt.scale.x / 2 + 0.1);
+      }
     }
+    if (!plano3D) caixaComRotulos(g, caixa);
     const chave = 'pot|' + st.sub + '|' + (st.sub === 'raiz' ? st.N : st.n) + '|' + caixa.x0.toFixed(2) + '|' + recolhido;
     if (natSt().chaveQuadro !== chave) {
       natSt().chaveQuadro = chave;
       if (plano3D) { // cubo: a esfera que envolve o cubo e os rótulos
         const w = Math.min(st.n, TETO_CUBO) * Math.min(1, 6 / Math.min(Math.max(st.n, 1), TETO_CUBO)) || 1;
-        enquadrarEsfera(new THREE.Vector3((caixa.x0 + caixa.x1) / 2, (caixa.y0 + caixa.y1) / 2, 0), Math.hypot((caixa.x1 - caixa.x0) / 2, (caixa.y1 - caixa.y0) / 2, w / 2), new THREE.Vector3(0.55, 0.5, 0.75));
+        enquadrarEsfera(new THREE.Vector3((caixa.x0 + caixa.x1) / 2, (caixa.y0 + caixa.y1) / 2, 0), Math.hypot((caixa.x1 - caixa.x0) / 2, (caixa.y1 - caixa.y0) / 2, w / 2), DIR_CUBO);
         vista.caixaFrente = { cx: (caixa.x0 + caixa.x1) / 2, cy: (caixa.y0 + caixa.y1) / 2, meiaX: (caixa.x1 - caixa.x0) / 2 * 1.08, meiaY: (caixa.y1 - caixa.y0) / 2 * 1.08 };
       } else enquadrarNat(caixa, DIR_PLANO, 1.06, 1.3);
     }
     updateShapeNameBanner(pilula);
   }
 
-  function buildNaturaisGroup() {
-    const g = new THREE.Group(), m = natSt().mode;
-    natRefs = null;
-    atualizarLetreiroMini(); // Fase 7c: o "ⓘ" só existe na potência e raiz (com a cena apertada)
-    if (m === 'caixas') { if (caixasSt().sub === 'arranjo') buildArranjo(g); else buildRepartir(g); }
-    else if (m === 'barras') buildBarras(g);
-    else if (m === 'expressao') buildExpressao(g);
-    else buildPotencia(g);
+  // Fase 7c2: altura da letra dos rótulos NA TELA, nas duas vistas padrão da ferramenta: a 2D (ortográfica, com a
+  // escala de pose2D) e a 3D (perspectiva da pose, pela profundidade de cada rótulo). Devolve a menor letra (px), a
+  // menor escala (px por unidade do mundo) entre os rótulos e a escala da vista 2D.
+  const LETRA_MIN = 15; // px de tela (a especificação pede pelo menos 14 no celular)
+  function letraNaTelaNat(g) {
+    const r = ultimaRegiao, tan = tanMeioFov();
+    const hl = Math.max(1, r.y1 - r.y0), asp = Math.max(0.2, (r.x1 - r.x0) / hl);
+    let meia;
+    if (planoNaturais() === 'cima' && vista.caixaCima) { const c = vista.caixaCima; meia = Math.max(c.meiaZ, c.meiaX / asp) * 1.12 * (r.H / hl); }
+    else if (planoNaturais() !== 'cima' && vista.caixaFrente) { const f = vista.caixaFrente; meia = Math.max(f.meiaY, f.meiaX / asp) * (r.H / hl); }
+    else meia = pose.off.length() * tan;
+    const k2 = r.H / (2 * Math.max(1e-6, meia));
+    const olho = pose.alvo.clone().add(pose.off), frente = pose.off.clone().normalize().negate();
+    const p = new THREE.Vector3(), sc = new THREE.Vector3();
+    let letra = Infinity, k = Infinity, n = 0;
+    g.updateMatrixWorld(true);
+    g.traverse(o => {
+      if (!o.isSprite || !o.visible || !o.userData.fracLetra) return;
+      p.setFromMatrixPosition(o.matrixWorld); sc.setFromMatrixScale(o.matrixWorld);
+      const prof = Math.max(1e-3, p.sub(olho).dot(frente));
+      const ko = Math.min(k2, r.H / (2 * tan * prof));
+      letra = Math.min(letra, sc.y * o.userData.fracLetra * ko); k = Math.min(k, ko); n++;
+    });
+    return { letra, k: n ? k : k2, k2, n };
+  }
+  // (só com os rótulos aumentados: no tamanho original as folgas de antes já bastam e a figura não encolhe)
+  const esticaDe = d => { const n = d.clone().normalize(); return natTexto.piso > 0 ? 1.03 / Math.sqrt(Math.max(0.2, 1 - n.y * n.y)) : 1; };
+  const DIR_CUBO = new THREE.Vector3(0.55, 0.5, 0.75);
+  function montarNaturais(g) {
+    const m = natSt().mode;
+    natTexto.estica = esticaDe(m === 'caixas' ? DIR_3D_NAT : m === 'potencia' && natSt().pot.sub === 'cubo' ? DIR_CUBO : DIR_PLANO);
+    natTexto.ativo = true;
+    try {
+      if (m === 'caixas') { if (caixasSt().sub === 'arranjo') buildArranjo(g); else buildRepartir(g); }
+      else if (m === 'barras') buildBarras(g);
+      else if (m === 'expressao') buildExpressao(g);
+      else buildPotencia(g);
+    } finally { natTexto.ativo = false; }
+    // rótulos fora da cena (recolhidos no "ⓘ" ou complementares sem lugar): saem do grupo de vez
+    const fora = [];
+    g.traverse(o => { if (o.isSprite && o.userData.recolhido) fora.push(o); });
+    fora.forEach(o => o.parent.remove(o));
     if (natQuadroNovo) refinarQuadro3D(g);
+  }
+  // Fase 7c2: quando a figura é (re)enquadrada, os rótulos ganham um piso de letra e quebram em linhas até a menor
+  // letra na tela (vistas 2D e 3D padrão) ficar com LETRA_MIN px; a figura continua inteira na área livre (o
+  // enquadramento conta os rótulos). Se nem assim couber (cena baixa: modo aula com a gaveta aberta no celular), os
+  // rótulos se recolhem no "ⓘ" da faixa da gaveta (tocar nele recolhe a gaveta) em vez de ficarem ilegíveis.
+  function buildNaturaisGroup() {
+    const st = natSt();
+    natRefs = null;
+    const tx = st.texto || (st.texto = { piso: 0, linhaMax: Infinity, gap: 0, recolher: false, corte: Infinity });
+    Object.assign(natTexto, { piso: tx.piso, linhaMax: tx.linhaMax, gap: tx.gap, recolher: tx.recolher, corte: tx.corte });
+    const chave0 = st.chaveQuadro;
+    let g = new THREE.Group();
+    montarNaturais(g);
+    if (st.chaveQuadro !== chave0) {
+      const refazer = () => { liberar(g); terminarAnimacoesNaturais(); st.chaveQuadro = ''; natRefs = null; g = new THREE.Group(); natTexto.niveis = new Set(); montarNaturais(g); };
+      const larg = Math.max(1, ultimaRegiao.x1 - ultimaRegiao.x0);
+      // A letra na tela L cresce com o piso p (em unidades do mundo) e satura (os rótulos maiores afastam a câmera):
+      // o primeiro passo põe p = alvo ÷ k; os seguintes acertam p pela secante de L(p). Devolve se chegou ao mínimo.
+      const alvo = LETRA_MIN * 1.03;
+      const ajustar = () => {
+        let melhor = null, ok = true, ant = null;
+        for (let i = 0; i < 6; i++) {
+          const med = letraNaTelaNat(g);
+          if (!med.n) return true;
+          ok = med.letra >= LETRA_MIN - 0.05;
+          const pAtual = med.letra / med.k; // letra (mundo) do menor rótulo
+          if (!ok && (!melhor || med.letra > melhor.letra)) melhor = { letra: med.letra, piso: natTexto.piso, linhaMax: natTexto.linhaMax, gap: natTexto.gap };
+          let piso = alvo / med.k;
+          if (ant && med.letra > ant.letra + 0.05 && pAtual > ant.p + 1e-9) {
+            piso = pAtual + (alvo - med.letra) * (pAtual - ant.p) / (med.letra - ant.letra);
+            // modelo da secante: 1/k = b + s·p, então L(p) = p ÷ (b + s·p) nunca passa de 1/s
+            const s1 = (1 / med.k - 1 / ant.k) / (pAtual - ant.p);
+            if (!ok && s1 > 0 && 1 / s1 < LETRA_MIN * 0.97) break;
+          } else if (ant && !ok) break; // a letra não cresce mais com o piso: não cabe (fica a melhor tentativa)
+          piso = Math.max(piso, 0) || 0;
+          if (ant) piso = Math.min(piso, pAtual * 3);
+          const linhaMax = larg * 0.88 / med.k2, gap = 8 / med.k;
+          const igual = Math.abs(piso - natTexto.piso) <= 0.04 * piso && Math.abs(linhaMax - natTexto.linhaMax) <= 0.04 * linhaMax;
+          if (ok && (igual || i > 0 || !natTexto.piso)) return true; // (do tamanho original já cabe: fica)
+          if (i === 5) break;
+          ant = { p: pAtual, letra: med.letra, k: med.k };
+          Object.assign(natTexto, { piso, linhaMax, gap });
+          refazer();
+        }
+        if (ok) return true;
+        if (melhor && (melhor.piso !== natTexto.piso || melhor.linhaMax !== natTexto.linhaMax)) { Object.assign(natTexto, { piso: melhor.piso, linhaMax: melhor.linhaMax, gap: melhor.gap }); refazer(); }
+        return false;
+      };
+      // cada enquadramento recomeça do tamanho original dos rótulos (o resultado não depende do que veio antes)
+      const nominal = corte => { Object.assign(natTexto, { piso: 0, linhaMax: Infinity, gap: 0, recolher: false, corte }); refazer(); };
+      const apertada = document.body.classList.contains('cena-apertada');
+      if (apertada) { // cena mais baixa que os próprios botões (Fase 7c): os rótulos vão direto para o "ⓘ"
+        if (!natTexto.recolher || natTexto.piso || isFinite(natTexto.linhaMax)) { Object.assign(natTexto, { piso: 0, linhaMax: Infinity, gap: 0, recolher: true, corte: Infinity }); refazer(); }
+      } else if (natTexto.piso || isFinite(natTexto.linhaMax) || natTexto.recolher || isFinite(natTexto.corte)) nominal(Infinity);
+      let ok = apertada || ajustar();
+      // não coube: tira da cena os rótulos complementares (nível 2, depois 1; eles estão nos Resultados)
+      for (const corte of [2, 1]) {
+        if (ok) break;
+        if (![...natTexto.niveis].some(n => n >= corte)) continue;
+        nominal(corte); ok = ajustar();
+      }
+      // nem o essencial cabe com a gaveta aberta no celular: os rótulos vão para o "ⓘ" (tocar nele recolhe a gaveta)
+      if (!ok && telaEstreita.matches && !document.body.classList.contains('gaveta-fechada')) { Object.assign(natTexto, { recolher: true, corte: Infinity }); refazer(); }
+      Object.assign(tx, { piso: natTexto.piso, linhaMax: natTexto.linhaMax, gap: natTexto.gap, recolher: natTexto.recolher, corte: natTexto.corte });
+    }
+    atualizarLetreiroMini(); // Fase 7c: o "ⓘ" aparece com os rótulos recolhidos
     atualizarTextosNaturais();
     // A pílula do topo mudou de texto (e de altura): a faixa livre muda (no celular e, Fase 7b, na tela larga).
     const f = regiaoLivre();

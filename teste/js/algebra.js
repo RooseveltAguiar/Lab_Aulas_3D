@@ -107,6 +107,29 @@
     return cEscuro >= cBranco ? '#0a1c3a' : '#ffffff';
   }
 
+  // ---------------- Estado compartilhado (Fase 7c, 2ª correção) ----------------
+  // Toda variável `let` lida ou escrita por funções que podem rodar durante a inicialização fica AQUI, antes de
+  // qualquer código que rode na hora. No navegador (30/12, teste/algebra.html da 401add2) o setDrawer() do meio do
+  // arquivo chamava manterLetreiroNaTela → conferirApertoLetreiro → seqLetreiroSemLugar, que lia `seqUltima` antes da
+  // linha dela (zona morta temporal): ReferenceError, a inicialização parava e, depois, o ResizeObserver, os
+  // controles da câmera e as abas esbarravam em `needsRender` e `reframePending`, que nunca chegaram a existir.
+  // O teste revisao/testes-hub/tdz.js confere isso (estático em todos os js do site e carregando a página).
+  // Laço de desenho sob demanda (veja frame()): pedido de quadro, "algo mudou", reconstrução pendente, reenquadrar.
+  let rafId = null, needsRender = true, pendingRebuild = false;
+  let reframePending = false;
+  // Arraste (pointerdown/move/up): o que está sendo arrastado.
+  let dragMode = null; // 'lineHandle' | 'freePoint' | null
+  let dragLineId = null, dragHandleIndex = -1, dragPointId = null, dragOtherRoot = null;
+  let dragPuzzleKind = null, dragPieceId = null;
+  let dragObjId = null;
+  let dragU = null;    // x da alça de inclinação/abertura, guardado no começo do arraste
+  let dragPropF = null; // escala da cena da proporção direta, parada durante o arraste
+  // Sequências: última análise (painel, letreiro, testes) e caixa (no mundo) do que foi desenhado (vista 2D e 3D).
+  let seqUltima = null;
+  let seqLayout = null;
+  // Altura do cabeçalho já aplicada em --header-h (syncHeaderHeight) e o quadro pedido para medi-la de novo.
+  let lastHeaderH = -1, headerRaf = 0;
+
   // ---------------- Scene setup ----------------
   const container = document.getElementById('scene-container');
   const scene = new THREE.Scene();
@@ -3110,7 +3133,6 @@
   // ▾. Tocar no "ⓘ" recolhe a gaveta: a cena cresce e o letreiro volta inteiro, no lugar dele. Fechar
   // a gaveta, desligar o modo aula ou girar a tela também o trazem de volta sozinho. Com a gaveta
   // aberta, a equação e os dados estão no painel, à vista.
-  // (funções, não constantes: o letreiro pode ser atualizado antes desta parte do arquivo rodar)
   function letreiroMiniEl() { return document.getElementById('letreiroMini'); }
   function separados4(a, b) { return a.right + 4 <= b.left + 0.5 || b.right + 4 <= a.left + 0.5 || a.bottom + 4 <= b.top + 0.5 || b.bottom + 4 <= a.top + 0.5; }
   function letreiroRecolhido() {
@@ -4132,18 +4154,14 @@
   drawerControlsBtn.addEventListener('click', () => { drawerView = 'controls'; setDrawer(drawerView, false); });
   drawerStatsBtn.addEventListener('click', () => { drawerView = 'stats'; setDrawer(drawerView, false); });
   drawerCollapseBtn.addEventListener('click', () => setDrawer(drawerView, !document.body.classList.contains('drawer-collapsed')));
-  setDrawer('controls', false);
+  // (a gaveta começa em Controles, aberta: setDrawer('controls', false) no Init, no fim do arquivo — ela confere o
+  // letreiro, que monta a figura das Sequências: só pode rodar depois de tudo declarado)
 
   // ---------------- Drag interactions ----------------
   const raycaster = new THREE.Raycaster();
   const pointerNDC = new THREE.Vector2();
   const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  let dragMode = null; // 'lineHandle' | 'freePoint' | null
-  let dragLineId = null, dragHandleIndex = -1, dragPointId = null, dragOtherRoot = null;
-  let dragPuzzleKind = null, dragPieceId = null;
-  let dragObjId = null;
-  let dragU = null;    // x da alça de inclinação/abertura, guardado no começo do arraste
-  let dragPropF = null; // escala da cena da proporção direta, parada durante o arraste
+  // (o estado do arraste — dragMode, dragLineId, …, dragPropF — fica no bloco de estado, no começo do arquivo)
   const dragHitPoint = new THREE.Vector3();
   const dragOffset = new THREE.Vector3();
   let lastPieceTap = null;
@@ -4482,12 +4500,11 @@
   // Só desenha quando algo mudou (needsRender) ou enquanto há animação: câmera com inércia,
   // alturas se ajustando na proporção direta, piscina enchendo. Parado, não gasta nada.
   // Reconstruções pedidas por arraste/controles são agrupadas: no máximo 1 por quadro.
-  let rafId = null, needsRender = true, pendingRebuild = false;
+  // (rafId, needsRender e pendingRebuild ficam no bloco de estado, no começo do arquivo)
   function schedule() { if (rafId === null && !document.hidden) rafId = requestAnimationFrame(frame); }
   function requestRender() { needsRender = true; schedule(); }
   function scheduleRebuild() { pendingRebuild = true; schedule(); }
-  // Reconstrói e reenquadra a câmera na atividade (troca de aba/tipo).
-  let reframePending = false;
+  // Reconstrói e reenquadra a câmera na atividade (troca de aba/tipo). (reframePending: bloco de estado)
   function scheduleReframe() { reframePending = true; pieceNote = null; scheduleRebuild(); }
   function flushRebuild() { if (pendingRebuild) { pendingRebuild = false; rebuild(); } }
 
@@ -4948,8 +4965,7 @@
     const termoN = sq.invalida ? NaN : sq.termo(n);
     return { st, sq, n, dif, exprs, testes, comp, termoN, red: st.fonte === 'figura' && n > SEQ_FIG[st.fig].teto };
   }
-  let seqUltima = null; // última análise (painel, testes)
-  let seqLayout = null; // caixa (no mundo) do que foi desenhado: vista 2D e enquadramento 3D
+  // (seqUltima e seqLayout ficam no bloco de estado, no começo do arquivo)
 
   // ---- Desenho ----
   const SEQ_GEO = {
@@ -5045,8 +5061,8 @@
   const SEQ_ROTULO_MIN = 10;
   function seqMontarLayout(A, areas) {
     if (!areas) {
-      try { conferirApertoLetreiro(); areas = areasSeq(seqBaseLivre()); } catch (e) { areas = null; } // (antes do fim do arquivo rodar)
-      if (!areas || !areas.length) areas = [typeof freeRect === 'function' ? freeRect() : { w: 1366, h: 768, l: 0, r: 0, t: 0, b: 0 }];
+      conferirApertoLetreiro(); areas = areasSeq(seqBaseLivre());
+      if (!areas || !areas.length) areas = [freeRect()];
     }
     let melhor = null;
     areas.forEach(f => { const m = seqLayoutNaArea(A, f); if (!melhor || seqPior(melhor, m) || (!seqPior(m, melhor) && m.figPx > melhor.figPx * (1 + 1e-9))) melhor = m; });
@@ -5758,7 +5774,7 @@
   // --header-h = altura real do cabeçalho (o painel esquerdo, os resultados e, no celular, a cena
   // começam logo abaixo dele). Mesmo cuidado do ResizeObserver acima: agenda para o próximo
   // quadro e só muda a variável se a altura mudou.
-  let lastHeaderH = -1, headerRaf = 0;
+  // (lastHeaderH e headerRaf ficam no bloco de estado, no começo do arquivo)
   function syncHeaderHeight() {
     const hh = Math.ceil(topbarEl.offsetHeight);
     if (hh === lastHeaderH) return;
@@ -6143,6 +6159,8 @@
   window.__algebra = { state, PERGUNTAS_AULA, seq: SEQ_API };
 
   // ---------------- Init ----------------
+  // Daqui para baixo tudo já está declarado: a carga que monta a cena e confere o letreiro começa aqui.
+  setDrawer('controls', false);
   syncLinePanelToSelection();
   syncSeqUI();
   updateHint();

@@ -83,7 +83,10 @@
     const bc = document.body.classList, resNaGaveta = bc.contains('modo-aula') && !bc.contains('gaveta-fechada');
     const soBotao = resNaGaveta ? FOLGA_BOTOES : 8 + alto('statsToggle', 44) + FOLGA_BOTOES;
     const cima = Math.max(soBotao, comBanner ? 8 + (banner.offsetHeight || 30) + FOLGA_BOTOES : 0);
-    const baixo = 12 + Math.max(alto('vistaBar', 44), alto('annotateToolbar', 58)) + FOLGA_BOTOES;
+    // Fase 7c (2ª correção): com a cena apertada, "Ver em 3D"/"Vista padrão" e a caneta saem da vista (nada
+    // embaixo); com só a barra da vista fora (caneta ligada numa cena baixa), embaixo fica só a caneta.
+    const baixo = bc.contains('cena-apertada') ? FOLGA_BOTOES
+      : 12 + (bc.contains('vista-apertada') ? alto('annotateToolbar', 58) : Math.max(alto('vistaBar', 44), alto('annotateToolbar', 58))) + FOLGA_BOTOES;
     const MIN_LIVRE = 80; // px: menos que isso, a figura ficaria pequena demais
     // Fase 6c: com os Resultados abertos no celular, o cartão fica 8 px abaixo do botão e da pílula, com
     // altura máxima que deixa uma faixa para a figura; a figura é enquadrada embaixo dele (antes o cartão
@@ -619,7 +622,9 @@
   function longe4(a, b) { return a.right + 4 <= b.left + 0.5 || b.right + 4 <= a.left + 0.5 || a.bottom + 4 <= b.top + 0.5 || b.bottom + 4 <= a.top + 0.5; }
   function botoesDaCenaCel(baseCena) {
     const out = [], cn = document.getElementById('annotateToolbar'), vb = document.getElementById('vistaBar');
-    if (vb && !vb.classList.contains('hidden')) {
+    const bc = document.body.classList;
+    if (bc.contains('cena-apertada')) return out; // fora da vista (Fase 7c, 2ª correção)
+    if (vb && !vb.classList.contains('hidden') && !bc.contains('vista-apertada')) {
       const q = vb.getBoundingClientRect(), h = vb.offsetHeight || (q.bottom - q.top);
       const b = baseCena - (cn && cn.classList.contains('aberta') ? 70 : 12);
       if (q.right > q.left && h > 0) out.push({ left: q.left, right: q.right, top: b - h, bottom: b });
@@ -636,15 +641,73 @@
     const r = el.getBoundingClientRect(), rc = container.getBoundingClientRect();
     // (mais de 160 px de altura não é medida de letreiro: DOM sem layout, como nos testes antigos em node)
     if (!(r.width > 0 && r.height > 0) || r.height > 160 || !(rc.bottom > rc.top)) return false;
+    if (bc.contains('cena-apertada')) return true; // Fase 7c (2ª correção): cena mais baixa que os botões dela
     if (r.bottom > rc.bottom - 4 + 0.5) return true; // passaria da base da cena (para trás da barra do Modo aula ou da gaveta)
     return botoesDaCenaCel(rc.bottom).some(o => !longe4(r, o));
   }
-  // Devolve true se mudou (recolheu ou voltou).
+  // ---- Fase 7c (2ª correção): cena apertada (teste de 30/12, 375×667) ----
+  // No modo aula com a gaveta aberta, a cena fica entre o cartão da pergunta e a barra do Modo aula e, num
+  // celular baixo, fica mais baixa que os próprios botões: em 375×667 sobram ~36 px e "Ver em 3D"/"Vista
+  // padrão" (44 px, 12 px acima da base da cena) e a caneta (58 px) subiam ~16 px para dentro da faixa do
+  // cartão "Pergunte à turma" (base y = 235, botões a partir de y = 219) e cobriam o ✏. O cartão tem altura
+  // variável (o texto muda a cada passo), mas nunca passa de 4 px acima do topo da cena (css/aula.css:
+  // max-height = --aula-cartao-h − 8, topo = cabeçalho + 4). Então a regra é: cada botão tem de caber inteiro
+  // DENTRO da cena (topo dele ≥ topo da cena), na posição de chegada (a barra da vista anda com transição).
+  // Se a caneta ou a barra da vista não cabem, a cena fica "apertada" (classe .cena-apertada no <body>, como
+  // na aba Números naturais): os dois saem da vista (visibility: hidden, com o mesmo tamanho, para o JS saber
+  // quando voltam a caber), a caneta desliga se estava ligada (o desenho fica na tela), o letreiro vai para o
+  // "ⓘ" e um aviso aparece no alto da gaveta. V e 0 continuam valendo. Recolher a gaveta (ou o "ⓘ") faz a
+  // cena crescer e os botões voltarem sozinhos. Numa cena média (ex.: 390×844), onde os dois cabem mas a
+  // barra da vista não cabe 58 px mais alta com a caneta ligada, só a barra da vista sai enquanto a caneta
+  // está ligada (classe .vista-apertada): desligar a caneta a traz de volta.
+  // (texto numa função, não numa constante do módulo: esta conferência pode rodar cedo, na inicialização)
+  function textoAvisoCena(aperto) {
+    if (aperto === 'cena') return '🧊 Com a gaveta aberta a cena ficou baixa: “Ver em 3D”, “Vista padrão” e a caneta saíram dela para não cobrir a pergunta. Toque em “▾ Recolher” para trazê-los de volta (no teclado, V e 0 continuam valendo).';
+    if (aperto === 'vista') return '🧊 Com a caneta ligada, “Ver em 3D” e “Vista padrão” não cabem na cena e saíram dela. Desligue a caneta ou toque em “▾ Recolher” para trazê-los de volta (no teclado, V e 0 continuam valendo).';
+    return '';
+  }
+  function cabeNaCena(topo, rc) { return topo >= rc.top - 0.5; }
+  function apertoDaCena() {
+    if (!telaEstreita.matches) return '';
+    const rc = container.getBoundingClientRect();
+    // (sem layout de verdade, como nos testes antigos em node, as caixas medem a cena inteira: nada a fazer)
+    if (!(rc.bottom > rc.top)) return '';
+    const cn = document.getElementById('annotateToolbar'), vb = document.getElementById('vistaBar');
+    let cena = false, vista = false;
+    if (cn && !cn.style.top) { // arrastada, fica onde o professor pôs
+      const q = cn.getBoundingClientRect();
+      if (q.bottom > q.top && q.bottom - q.top <= 160 && !cabeNaCena(q.top, rc)) cena = true;
+    }
+    if (vb && !vb.classList.contains('hidden')) {
+      const q = vb.getBoundingClientRect(), h = vb.offsetHeight || (q.bottom - q.top);
+      if (q.right > q.left && h > 0 && h <= 160) {
+        if (!cabeNaCena(rc.bottom - 12 - h, rc)) cena = true;
+        else if (cn && cn.classList.contains('aberta') && !cabeNaCena(rc.bottom - 70 - h, rc)) vista = true;
+      }
+    }
+    return cena ? 'cena' : vista ? 'vista' : '';
+  }
+  // Devolve true se mudou.
+  function conferirCenaApertada() {
+    const b = document.body.classList, aperto = apertoDaCena();
+    const antes = b.contains('cena-apertada') ? 'cena' : b.contains('vista-apertada') ? 'vista' : '';
+    if (aperto === 'cena') { // a caneta sai da vista: se estava ligada, desliga (o desenho fica na tela)
+      ['annotatePenBtn', 'annotateEraserBtn'].forEach(id => { const bt = document.getElementById(id); if (bt && bt.classList.contains('active')) bt.click(); });
+    }
+    if (aperto === antes) return false;
+    b.toggle('cena-apertada', aperto === 'cena');
+    b.toggle('vista-apertada', aperto === 'vista');
+    const aviso = document.getElementById('avisoCena');
+    if (aviso) aviso.textContent = textoAvisoCena(aperto);
+    return true;
+  }
+  // Devolve true se mudou (recolheu ou voltou; ou a cena ficou ou deixou de ficar apertada).
   function conferirApertoLetreiro() {
+    const mudouCena = conferirCenaApertada();
     const el = document.getElementById('shapeNameBanner'), mini = document.getElementById('letreiroMini');
-    if (!el || !mini) return false;
+    if (!el || !mini) return mudouCena;
     const recolher = letreiroSemLugar();
-    if (el.classList.contains('letreiro-recolhido') === recolher && mini.classList.contains('hidden') === !recolher) return false;
+    if (el.classList.contains('letreiro-recolhido') === recolher && mini.classList.contains('hidden') === !recolher) return mudouCena;
     el.classList.toggle('letreiro-recolhido', recolher);
     mini.classList.toggle('hidden', !recolher);
     document.body.classList.toggle('letreiro-no-i', recolher);

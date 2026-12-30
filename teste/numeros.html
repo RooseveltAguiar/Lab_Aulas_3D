@@ -447,7 +447,9 @@
       background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; color: var(--cream);
       font-size: 20px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.4);
     }
-    body.modo-aula.letreiro-no-i #controlsToggle, body.modo-aula.letreiro-no-i #controlsToggle.panel-collapsed { right: 60px; }
+    /* Fase 7c2: o "ⓘ" aparece em qualquer ferramenta da aba Números naturais quando os rótulos não cabem com letra
+       de 14 px (também fora do modo aula, com a gaveta aberta): "▾ Recolher" abre lugar para ele. */
+    body.letreiro-no-i #controlsToggle, body.letreiro-no-i #controlsToggle.panel-collapsed { right: 60px; }
     body.modo-aula #stats { top: calc(var(--header-h) + var(--aula-cartao-h) + 60px); max-height: max(120px, calc(100% - var(--header-h) - var(--aula-cartao-h) - 60px - var(--gaveta) - var(--aula-barra-h) - 80px)); }
     body.modo-aula #vistaBar, body.modo-aula.controles-recolhidos #vistaBar { top: auto; bottom: calc(var(--gaveta) + var(--aula-barra-h) + 12px); }
     body.modo-aula #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + var(--aula-barra-h) + 70px); }
@@ -996,5 +998,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/numeros.js?v=2026-12-fase7c"></script>
+<script src="js/numeros.js?v=2026-12-fase7c2"></script>
 </body></html>

@@ -78,7 +78,10 @@
     const alto = (id, padrao) => { const el = document.getElementById(id); return el ? (el.offsetHeight || padrao) : 0; };
     const banner = document.getElementById('shapeNameBanner');
     const comBanner = banner && banner.textContent && !banner.classList.contains('hidden-banner');
-    const soBotao = 8 + alto('statsToggle', 44) + FOLGA_BOTOES;
+    // Fase 7b: no modo aula com a gaveta aberta, "Resultados" fica na faixa de cima da gaveta (dados.html), não
+    // sobre a cena: só a pílula ocupa o alto da cena.
+    const bc = document.body.classList, resNaGaveta = bc.contains('modo-aula') && !bc.contains('gaveta-fechada');
+    const soBotao = resNaGaveta ? FOLGA_BOTOES : 8 + alto('statsToggle', 44) + FOLGA_BOTOES;
     const cima = Math.max(soBotao, comBanner ? 8 + (banner.offsetHeight || 30) + FOLGA_BOTOES : 0);
     const baixo = 12 + Math.max(alto('vistaBar', 44), alto('annotateToolbar', 58)) + FOLGA_BOTOES;
     const MIN_LIVRE = 80; // px: menos que isso, a figura ficaria pequena demais
@@ -342,9 +345,19 @@
     vista.anim = null;
     controls.enabled = true;
   }
-  // Volta à vista padrão no modo atual (2D: sem deslocamento nem zoom; 3D: órbita inicial).
+  // Volta à vista padrão da aba: o modo com que ela abre (2D ou 3D) e o enquadramento inicial (2D: sem
+  // deslocamento nem zoom; 3D: órbita inicial). Fase 7b: antes ficava no modo atual (depois de V, a tecla 0
+  // não voltava ao 2D). Se o modo muda, anima como o V (sem animação com movimento reduzido).
   function voltarVistaPadrao() {
-    pararAnimacaoVista();
+    const padrao = vistaPadraoDaAba();
+    if (vista.anim) { // 0 no meio da transição do V: vai direto para a vista padrão
+      pararAnimacaoVista();
+      vista.modo = padrao;
+      aplicarPose();
+      atualizarDica();
+      return;
+    }
+    if (vista.modo !== padrao) { alternarVista(); return; }
     aplicarPose();
   }
 

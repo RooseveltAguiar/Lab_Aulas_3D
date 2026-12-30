@@ -66,16 +66,36 @@
   // base). A figura é enquadrada entre essas duas faixas (como no Dados e Chance, Fase 6c). Nas outras
   // abas a faixa é a cena inteira (y0 = 0, y1 = H): o enquadramento delas não muda.
   const FOLGA_BOTOES = 6, MIN_LIVRE = 80;
+  function comPilula() {
+    const banner = document.getElementById('shapeNameBanner');
+    return !!(banner && banner.textContent && !banner.classList.contains('hidden-banner'));
+  }
+  // Fase 7b (só na aba Números naturais, no celular): a pílula mais alta que o botão "Resultados" (texto
+  // longo, ex.: √999.999.999.999 não é exata…) desce para a linha de baixo dele e usa a largura toda
+  // (classe .pilula-larga, no numeros.html); assim ela fica com 1 ou 2 linhas em vez de 5 a 7.
+  function ajustarPilulaLarga() {
+    const banner = document.getElementById('shapeNameBanner');
+    if (!banner) return;
+    banner.classList.remove('pilula-larga');
+    if (telaEstreita.matches && state.tab === 'naturais' && comPilula()) {
+      const bt = document.getElementById('statsToggle');
+      if ((banner.offsetHeight || 0) > ((bt && bt.offsetHeight) || 44) + 4) banner.classList.add('pilula-larga');
+    }
+  }
   function faixasNaturais(H) {
     const alto = (id, padrao) => { const el = document.getElementById(id); return el ? (el.offsetHeight || padrao) : 0; };
     const banner = document.getElementById('shapeNameBanner');
-    const comBanner = banner && banner.textContent && !banner.classList.contains('hidden-banner');
+    const comBanner = comPilula();
     const soBotao = 8 + alto('statsToggle', 44) + FOLGA_BOTOES;
-    const cima = Math.max(soBotao, comBanner ? 8 + (banner.offsetHeight || 30) + FOLGA_BOTOES : 0);
+    // topo da pílula na cena: 8 px (ao lado de "Resultados") ou, larga, logo abaixo dele (CSS .pilula-larga)
+    const topoPilula = banner && banner.classList.contains('pilula-larga') ? 8 + alto('statsToggle', 44) + 6 : 8;
+    const cima = Math.max(soBotao, comBanner ? topoPilula + (banner.offsetHeight || 30) + FOLGA_BOTOES : 0);
     const baixo = 12 + Math.max(alto('vistaBar', 44), alto('annotateToolbar', 58)) + FOLGA_BOTOES;
     if (H - cima - baixo >= MIN_LIVRE) return { y0: cima, y1: H - baixo };
-    if (H - soBotao - baixo >= MIN_LIVRE) return { y0: soBotao, y1: H - baixo };
-    return { y0: 0, y1: H }; // cena mais baixa que os próprios botões: enquadra na cena toda
+    // Fase 7b: sem lugar para a pílula acima da figura (cena muito baixa, ex.: modo aula com a gaveta aberta),
+    // a pílula sai (classe .pilula-sem-lugar): o letreiro amarelo da cena já traz a mesma conta, inteiro.
+    if (H - soBotao - baixo >= MIN_LIVRE) return { y0: soBotao, y1: H - baixo, semPilula: comBanner };
+    return { y0: 0, y1: H, semPilula: comBanner }; // cena mais baixa que os próprios botões: enquadra na cena toda
   }
   function regiaoLivre() {
     const W = container.clientWidth || window.innerWidth;
@@ -93,7 +113,14 @@
     if (state.tab === 'naturais') {
       const vb = document.getElementById('vistaBar');
       x0 += 12 + Math.max(132, vb && !vb.classList.contains('hidden') ? (vb.offsetWidth || 0) : 0) + FOLGA_BOTOES;
-      if (!document.body.classList.contains('modo-aula')) y0 = Math.min(H * 0.3, Math.ceil(document.querySelector('.topbar').getBoundingClientRect().height || 0));
+      const aula = document.body.classList.contains('modo-aula');
+      const topo = aula ? 0 : Math.ceil(document.querySelector('.topbar').getBoundingClientRect().height || 0);
+      if (!aula) y0 = Math.min(H * 0.3, topo);
+      // Fase 7b: a pílula do topo (#shapeNameBanner) fica por cima da cena, 6 px abaixo do cabeçalho (no modo
+      // aula, 8 px abaixo do alto da cena, que já começa depois do cartão): a figura (e o letreiro amarelo do
+      // título) é enquadrada abaixo dela. No passo 1 do modo aula a pílula some, mas a faixa continua reservada
+      // (a cena não pula de um passo para o outro).
+      if (comPilula()) y0 = Math.max(y0, Math.min(H * 0.45, (aula ? 8 : topo + 6) + (document.getElementById('shapeNameBanner').offsetHeight || 30) + FOLGA_BOTOES));
     }
     return { W, H, x0, x1, y0, y1: H };
   }
@@ -277,10 +304,20 @@
     vista.anim = null;
     controls.enabled = state.tab !== 'reta';
   }
-  // Volta à vista padrão da aba no modo atual (2D: sem deslocamento nem zoom; 3D: órbita inicial).
+  // Volta à vista padrão da aba (na aba Números naturais, da ferramenta): o modo com que ela abre (2D ou 3D)
+  // e o enquadramento inicial (2D: sem deslocamento nem zoom; 3D: órbita inicial). Fase 7b: antes ficava no
+  // modo atual (depois de V, a tecla 0 não voltava ao modo padrão). Se o modo muda, anima como o V.
   function voltarVistaPadrao() {
     if (vista.modo === 'fixa') return;
-    pararAnimacaoVista();
+    const padrao = vistaPadraoDaAba();
+    if (vista.anim) { // 0 no meio da transição do V: vai direto para a vista padrão
+      pararAnimacaoVista();
+      vista.modo = padrao;
+      aplicarPose();
+      atualizarDica();
+      return;
+    }
+    if (vista.modo !== padrao) { alternarVista(); return; }
     aplicarPose();
   }
 
@@ -329,8 +366,10 @@
   }
 
   function aplicarProjecao() {
+    ajustarPilulaLarga(); // Fase 7b: troca de aba, modo aula (letra maior) ou tamanho da tela mudam as linhas da pílula
     posicionarPilula();
     const r = regiaoLivre();
+    document.getElementById('shapeNameBanner').classList.toggle('pilula-sem-lugar', !!r.semPilula);
     const mudouRegiao = ['W', 'H', 'x0', 'x1', 'y0', 'y1'].some(k => Math.abs(r[k] - ultimaRegiao[k]) > 0.5);
     ultimaRegiao.W = r.W; ultimaRegiao.H = r.H; ultimaRegiao.x0 = r.x0; ultimaRegiao.x1 = r.x1; ultimaRegiao.y0 = r.y0; ultimaRegiao.y1 = r.y1;
     renderer.setSize(r.W, r.H);
@@ -563,9 +602,10 @@
 
   function updateShapeNameBanner(text) {
     const el = document.getElementById('shapeNameBanner');
-    if (!text) { el.classList.add('hidden-banner'); return; }
+    if (!text) { el.classList.add('hidden-banner'); ajustarPilulaLarga(); return; }
     el.classList.remove('hidden-banner');
     el.textContent = text;
+    ajustarPilulaLarga();
   }
   (function makeBannerDraggable() {
     const banner = document.getElementById('shapeNameBanner');
@@ -3314,10 +3354,12 @@
   // ---- Cena: potência e raiz com blocos ----
   function buildPotencia(g) {
     const st = natSt().pot;
-    let caixa, titulo, plano3D = st.sub === 'cubo';
+    // pilula: o resumo na pílula do topo (Fase 7b); o letreiro amarelo da cena (titulo) traz a conta inteira.
+    let caixa, titulo, pilula, plano3D = st.sub === 'cubo';
     if (st.sub === 'raiz') {
       const r = contaRaiz(st.N), s = r.s;
       titulo = r.texto;
+      pilula = r.exata ? `√${fmtInt(st.N)} = ${fmtInt(s)}` : `√${fmtInt(st.N)} não é exata`;
       const lado = Math.max(1, r.exata ? s : s + 1), u = Math.min(1, 9 / Math.max(lado, 1)), tam = 0.92 * u;
       if (r.desenha && st.N > 0) {
         const verdes = [], extras = [], faltam = [];
@@ -3349,6 +3391,7 @@
     } else {
       const e = st.sub === 'cubo' ? 3 : 2, c = contaPotencia(st.n, e), n = st.n;
       titulo = c.erro ? c.erro : c.texto;
+      pilula = c.erro ? c.erro.split(':')[0] : `${fmtInt(n)}${sobrescrito(e)} = ${fmtInt(c.v)}`;
       if (!c.erro && n > 0) {
         const lado = c.desenha ? n : 10, u = Math.min(1, (e === 3 ? 6 : 9) / lado), tam = 0.92 * u, w = lado * u;
         if (c.desenha) {
@@ -3392,7 +3435,7 @@
         vista.caixaFrente = { cx: (caixa.x0 + caixa.x1) / 2, cy: (caixa.y0 + caixa.y1) / 2, meiaX: (caixa.x1 - caixa.x0) / 2 * 1.08, meiaY: (caixa.y1 - caixa.y0) / 2 * 1.08 };
       } else enquadrarNat(caixa, DIR_PLANO, 1.06, 1.3);
     }
-    updateShapeNameBanner(titulo);
+    updateShapeNameBanner(pilula);
   }
 
   function buildNaturaisGroup() {
@@ -3404,10 +3447,9 @@
     else buildPotencia(g);
     if (natQuadroNovo) refinarQuadro3D(g);
     atualizarTextosNaturais();
-    if (telaEstreita.matches) {
-      const f = faixasNaturais(ultimaRegiao.H);
-      if (Math.abs(f.y0 - ultimaRegiao.y0) > 0.5 || Math.abs(f.y1 - ultimaRegiao.y1) > 0.5) requestAnimationFrame(aplicarProjecao);
-    }
+    // A pílula do topo mudou de texto (e de altura): a faixa livre muda (no celular e, Fase 7b, na tela larga).
+    const f = regiaoLivre();
+    if (Math.abs(f.y0 - ultimaRegiao.y0) > 0.5 || Math.abs(f.y1 - ultimaRegiao.y1) > 0.5 || !!f.semPilula !== document.getElementById('shapeNameBanner').classList.contains('pilula-sem-lugar')) requestAnimationFrame(aplicarProjecao);
     return g;
   }
 

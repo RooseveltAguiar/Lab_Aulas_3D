@@ -394,6 +394,11 @@
       left: calc(var(--botao-res-dir, 140px) + 10px); right: 8px; transform: none;
       width: fit-content; max-width: none; margin: 0 auto;
     }
+    /* Fase 7b (aba Números naturais): pílula mais alta que "Resultados" (texto longo) desce para a linha de
+       baixo dele (8 + 44 + 6 px) e usa a largura toda: 1 ou 2 linhas em vez de 5 a 7 (classe posta em JS). */
+    #shapeNameBanner.pilula-larga { left: 8px; right: 8px; top: calc(var(--header-h) + 58px); }
+    /* Cena baixa demais para a pílula e a figura (modo aula com a gaveta aberta): a pílula sai; o letreiro da cena fica. */
+    #shapeNameBanner.pilula-sem-lugar { visibility: hidden; }
     #annotateToolbar, body.controles-recolhidos #annotateToolbar { flex-direction: row; left: auto; right: 8px; bottom: calc(var(--gaveta) + 12px); padding: 6px; gap: 6px; }
     #annotateDragHandle { display: none; }
     #annotateToolbar:not(.aberta) .anot-extra { display: none; }
@@ -416,7 +421,9 @@
   }
   @media (max-width: 900px) {
     body.modo-aula { --aula-base: var(--gaveta); }
-    body.modo-aula #shapeNameBanner { font-size: 15px; }
+    /* Fase 7b: "html" na frente para valer de fato (antes o css/aula.css, carregado depois, punha 19,5 px no celular). */
+    html body.modo-aula #shapeNameBanner { font-size: 15px; }
+    body.modo-aula #shapeNameBanner.pilula-larga { top: calc(var(--header-h) + var(--aula-cartao-h) + 58px); }
     body.modo-aula #statsToggle, body.modo-aula #statsToggle.panel-collapsed { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); }
     body.modo-aula #stats { top: calc(var(--header-h) + var(--aula-cartao-h) + 60px); max-height: max(120px, calc(100% - var(--header-h) - var(--aula-cartao-h) - 60px - var(--gaveta) - var(--aula-barra-h) - 80px)); }
     body.modo-aula #vistaBar, body.modo-aula.controles-recolhidos #vistaBar { top: auto; bottom: calc(var(--gaveta) + var(--aula-barra-h) + 12px); }
@@ -965,5 +972,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/numeros.js?v=2026-12-fase7a"></script>
+<script src="js/numeros.js?v=2026-12-fase7b"></script>
 </body></html>

@@ -279,7 +279,7 @@
   }
 
   /* ===================================================================== 9A3 */
-  lista('9A3', 'Regularidades em sequências', [7, 8, 9], 'Expressões Algébricas',
+  lista('9A3', 'Regularidades em sequências', [7, 8, 9], 'Sequências',
     'Identificar a expressão algébrica que expressa uma regularidade observada em sequências de números ou de figuras (padrões).',
     [
       {

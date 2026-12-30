@@ -337,7 +337,16 @@
     /* "html" na frente: sem ele, a letra maior de css/aula.css (carregado depois) vencia, e a pílula
        ficava com 3 linhas sobre a cena do celular (28/12) */
     html body.modo-aula #shapeNameBanner { font-size: 15px; }
-    body.modo-aula #statsToggle, body.modo-aula #statsToggle.panel-collapsed { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); }
+    body.modo-aula.gaveta-fechada #statsToggle, body.modo-aula.gaveta-fechada #statsToggle.panel-collapsed { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); bottom: auto; }
+    /* Fase 7b (teste de 29/12, 375×667, passo 2): com a gaveta aberta, a cena do modo aula fica baixa (39 px em
+       375×667) e a barra do Modo aula cobria os 16 px de baixo de "📊 Resultados". Com a gaveta aberta, o botão
+       fica na faixa de cima da gaveta, à esquerda de "▾ Recolher controles" e 4 px abaixo da barra, como ele; a
+       pílula do topo usa a largura toda. Com a gaveta recolhida (regra acima), volta ao alto da cena. */
+    body.modo-aula #statsToggle, body.modo-aula #statsToggle.panel-collapsed { top: auto; bottom: calc(var(--gaveta) - 48px); }
+    body.modo-aula #controlsToggle, body.modo-aula #controlsToggle.panel-collapsed { left: calc(var(--botao-res-dir, 140px) + 8px); }
+    body.modo-aula #shapeNameBanner { left: 8px; }
+    body.modo-aula.gaveta-fechada #controlsToggle, body.modo-aula.gaveta-fechada #controlsToggle.panel-collapsed { left: 8px; }
+    body.modo-aula.gaveta-fechada #shapeNameBanner { left: calc(var(--botao-res-dir, 140px) + 10px); }
     body.modo-aula #stats { top: calc(var(--header-h) + var(--aula-cartao-h) + 60px); max-height: max(120px, calc(100% - var(--header-h) - var(--aula-cartao-h) - 60px - var(--gaveta) - var(--aula-barra-h) - 80px)); }
     body.modo-aula #vistaBar, body.modo-aula.controles-recolhidos #vistaBar { top: auto; bottom: calc(var(--gaveta) + var(--aula-barra-h) + 12px); }
     body.modo-aula #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + var(--aula-barra-h) + 70px); }
@@ -1138,5 +1147,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase5a"></script>
 <script src="js/comum.js?v=2026-12-fase5a"></script>
 <script src="js/aula.js?v=2026-12-fase5a"></script>
-<script src="js/dados.js?v=2026-12-fase7a"></script>
+<script src="js/dados.js?v=2026-12-fase7b"></script>
 </body></html>

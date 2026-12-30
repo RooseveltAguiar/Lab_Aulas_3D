@@ -480,6 +480,11 @@
     #annotateToolbar.caneta-recolhida { visibility: hidden; }
     .drawer-btn.drawer-info.drawer-caneta { font-family: inherit; font-size: 18px; }
     .drawer-btn.drawer-info.drawer-caneta.active { background: var(--red-strong); border-color: var(--red-strong); color: #fff; }
+    /* Fase 7b: com o "✏️" e/ou o "ⓘ" na barra, "⚙️ Controles" e "📊 Resultados" ficam com 92–118 px e
+       quebravam em duas linhas em 360 e 375 px. Abaixo de 120 px (js/algebra.js, conferirRotulosGaveta),
+       o ícone sai e fica só a palavra, numa linha, com 4 px de recuo. */
+    #drawerBar.gaveta-apertada .drawer-rotulo { padding: 0 4px; white-space: nowrap; }
+    #drawerBar.gaveta-apertada .drawer-ico { display: none; }
     .annotate-btn { width: 44px; height: 44px; }
   }
 
@@ -502,6 +507,46 @@
     .point-verify-line, .line-instance-item { font-size: 15px; }
     #shapeNameBanner { font-size: 21px; }
     .view-btn { font-size: 15.5px; padding: 11px 18px; }
+  }
+
+  /* ---------- Aba Sequências (Fase 7b) ---------- */
+  .seq-grade { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .seq-grade .ctrl-btn { flex: 1 1 45%; padding: 8px 10px; }
+  .seq-nota { font-size: 11px; color: var(--ink-soft); font-weight: 700; line-height: 1.4; margin-top: 4px; }
+  input.seq-texto {
+    width: 100%; font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 700;
+    color: var(--cream); background: rgba(255,255,255,0.08); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
+  }
+  input.seq-texto:focus { border-color: var(--yellow); }
+  input.seq-texto.invalido { border: 2px dashed #ff8a65; background: rgba(255,138,101,0.22); color: #ffd0c2; text-decoration: underline wavy #ff8a65; }
+  @media (pointer: coarse) { input.seq-texto { font-size: 16px; padding: 9px 10px; } }
+  .seq-tabela-box { overflow-x: auto; margin-bottom: 8px; }
+  .seq-tabela th { white-space: nowrap; }
+  .seq-tabela td { text-align: center; white-space: nowrap; }
+  .seq-tabela td.seq-n { color: var(--yellow); font-weight: 800; }
+  .seq-tabela tr.seq-dif td { color: var(--orange); font-weight: 800; }
+  .seq-tabela td.seq-ok { color: var(--green); font-weight: 800; }
+  .seq-tabela td.seq-falha { color: #ff8f87; font-weight: 800; text-decoration: underline wavy #ff8f87; }
+  .seq-caixa-texto { font-size: 12.5px; line-height: 1.55; color: var(--ink-soft); }
+  .seq-caixa-texto b { color: var(--cream); }
+  @media (min-width: 1600px) { input.seq-texto { font-size: 15px; } .seq-caixa-texto { font-size: 15px; } .seq-nota { font-size: 13px; } }
+
+  /* ---------- Barra de abas no celular (Fase 7b): as 5 abas cabem numa linha em 360 px, cada uma com um
+     nome curto (data-curto, pelo ::after). O texto do botão (nome inteiro: endereços, matriz, listas) não
+     muda e o aria-label o mantém como nome para o leitor de tela. ---------- */
+  @media (max-width: 900px) {
+    .topbar { padding-left: 6px; padding-right: 6px; }
+    .tabbar { gap: 3px; }
+    .tab-btn, html body.modo-aula .topbar .tab-btn { font-size: 0; padding: 7px 4px; line-height: 1.15; text-align: center; flex: 1 1 auto; }
+    .tab-btn::after { content: attr(data-curto); font-size: 11px; }
+  }
+  /* Notebook (901 a 1500 px): com a 5ª aba, as pílulas ficam um pouco mais justas (mesma letra, 10 px de folga
+     dos lados e 6 px entre elas) para a barra continuar ao lado do título, sem o cabeçalho ganhar mais uma linha.
+     No modo aula, as 5 abas com o nome inteiro cabem numa linha (a letra da aula é 1,5 ×; aqui, 1,28 ×). */
+  @media (min-width: 901px) and (max-width: 1500px) {
+    .tabbar { gap: 6px; }
+    .tab-btn { padding: 9px 10px; }
+    html body.modo-aula .topbar .tab-btn { font-size: 16px; padding: 10px 12px; }
   }
 
   /* ---------- Modo aula (Fase 2; o geral está em css/aula.css) ---------- */
@@ -550,10 +595,11 @@
     </div>
   </div>
   <div class="tabbar" role="group" aria-label="Atividades">
-    <button class="tab-btn active" data-tab="linear" aria-pressed="true">Função afim (1º grau)</button>
-    <button class="tab-btn" data-tab="quad" aria-pressed="false">Função quadrática (2º grau)</button>
-    <button class="tab-btn" data-tab="expr" aria-pressed="false">Expressões Algébricas</button>
-    <button class="tab-btn" data-tab="prop" aria-pressed="false">Proporcionalidade</button>
+    <button class="tab-btn active" data-tab="linear" data-curto="1º grau" aria-label="Função afim (1º grau)" aria-pressed="true">Função afim (1º grau)</button>
+    <button class="tab-btn" data-tab="quad" data-curto="2º grau" aria-label="Função quadrática (2º grau)" aria-pressed="false">Função quadrática (2º grau)</button>
+    <button class="tab-btn" data-tab="expr" data-curto="Expressões" aria-label="Expressões Algébricas" aria-pressed="false">Expressões Algébricas</button>
+    <button class="tab-btn" data-tab="prop" data-curto="Proporção" aria-label="Proporcionalidade" aria-pressed="false">Proporcionalidade</button>
+    <button class="tab-btn" data-tab="seq" data-curto="Sequências" aria-label="Sequências" aria-pressed="false">Sequências</button>
   </div>
   <div class="hint" id="hintText"><span class="dot"></span> Arraste os pontos da reta: muda a e b · arraste um ponto solto: move o ponto · arraste o vazio: gira a câmera ao redor</div>
 </div>
@@ -563,8 +609,8 @@
 
 <!-- Barra da gaveta inferior (só em telas estreitas: celular/tablet em pé) -->
 <div id="drawerBar" role="group" aria-label="Painéis">
-  <button type="button" class="drawer-btn active" id="drawerControlsBtn" aria-pressed="true" aria-controls="controls">⚙️ Controles</button>
-  <button type="button" class="drawer-btn" id="drawerStatsBtn" aria-pressed="false" aria-controls="stats">📊 Resultados</button>
+  <button type="button" class="drawer-btn drawer-rotulo active" id="drawerControlsBtn" aria-pressed="true" aria-controls="controls"><span class="drawer-ico" aria-hidden="true">⚙️ </span>Controles</button>
+  <button type="button" class="drawer-btn drawer-rotulo" id="drawerStatsBtn" aria-pressed="false" aria-controls="stats"><span class="drawer-ico" aria-hidden="true">📊 </span>Resultados</button>
   <button type="button" class="drawer-btn drawer-info drawer-caneta hidden" id="canetaMini" aria-pressed="false" aria-label="Caneta: desenhar sobre a tela (ao ligar, a gaveta recolhe)" title="Caneta — desenhar sobre a tela (ao ligar, a gaveta recolhe)">✏️</button>
   <button type="button" class="drawer-btn drawer-info hidden" id="letreiroMini" aria-label="Mostrar o letreiro (recolhe a gaveta)" title="Mostrar o letreiro (recolhe a gaveta)">ⓘ</button>
   <button type="button" class="drawer-btn drawer-collapse" id="drawerCollapseBtn" aria-expanded="true" aria-label="Recolher a gaveta">▾</button>
@@ -789,6 +835,95 @@
     </div>
   </div>
 
+  <!-- ===================== SEQUÊNCIAS (9A3, Fase 7b) ===================== -->
+  <div class="tabpanel hidden" data-tab="seq">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Sequência</div>
+      <div class="type-grid" style="display:flex; flex-wrap:wrap; gap:8px;">
+        <button class="ctrl-btn seq-fonte-btn active" data-fonte="figura" aria-pressed="true">Figuras que crescem</button>
+        <button class="ctrl-btn seq-fonte-btn" data-fonte="numeros" aria-pressed="false">Números</button>
+      </div>
+      <div id="seqFigurasBox" class="seq-grade" role="group" aria-label="Figura da sequência">
+        <button class="ctrl-btn seq-fig-btn active" data-fig="palitos" aria-pressed="true">Quadrados de palitos</button>
+        <button class="ctrl-btn seq-fig-btn" data-fig="triangulos" aria-pressed="false">Triângulos de palitos</button>
+        <button class="ctrl-btn seq-fig-btn" data-fig="hexagonos" aria-pressed="false">Hexágonos de palitos</button>
+        <button class="ctrl-btn seq-fig-btn" data-fig="mesas" aria-pressed="false">Mesas e cadeiras</button>
+        <button class="ctrl-btn seq-fig-btn" data-fig="cruz" aria-pressed="false">Cruz de quadradinhos</button>
+        <button class="ctrl-btn seq-fig-btn" data-fig="moldura" aria-pressed="false">Moldura de bolinhas</button>
+        <button class="ctrl-btn seq-fig-btn" data-fig="quadrado" aria-pressed="false">Quadrado de tampinhas</button>
+        <button class="ctrl-btn seq-fig-btn" data-fig="triangular" aria-pressed="false">Triângulo de laranjas</button>
+      </div>
+      <div id="seqNumerosBox" class="hidden">
+        <div class="seq-grade" role="group" aria-label="Tipo de sequência de números">
+          <button class="ctrl-btn seq-tipo-btn active" data-tipo="soma" aria-pressed="true">Soma sempre o mesmo</button>
+          <button class="ctrl-btn seq-tipo-btn" data-tipo="multiplica" aria-pressed="false">Multiplica sempre pelo mesmo</button>
+          <button class="ctrl-btn seq-tipo-btn" data-tipo="expressao" aria-pressed="false">Pelo termo geral</button>
+        </div>
+        <div class="row">
+          <div class="row-label"><label for="seqA1Slider">1º termo</label> <span class="val" id="seqA1Val">2</span></div>
+          <input type="range" id="seqA1Slider" min="-50" max="50" value="2" step="1">
+        </div>
+        <div class="row">
+          <div class="row-label"><label for="seqRSlider">Quanto soma a cada termo (razão)</label> <span class="val" id="seqRVal">5</span></div>
+          <input type="range" id="seqRSlider" min="-20" max="20" value="5" step="1">
+        </div>
+        <div class="row hidden">
+          <div class="row-label"><label for="seqQSlider">Multiplica por</label> <span class="val" id="seqQVal">3</span></div>
+          <input type="range" id="seqQSlider" min="-5" max="5" value="3" step="1">
+        </div>
+        <div class="row hidden" id="seqTermoGeralRow">
+          <div class="row-label"><label for="seqTermoGeral">Termo geral (posição n)</label></div>
+          <input type="text" class="seq-texto" id="seqTermoGeral" value="n² + 3" autocomplete="off" spellcheck="false" aria-describedby="seqTermoGeralAviso">
+          <div class="campo-aviso hidden" id="seqTermoGeralAviso" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">2</span> Posição n</div>
+      <div class="row">
+        <div class="row-label"><label for="seqNSlider">Figura (posição) n</label> <span class="val" id="seqNVal">4</span></div>
+        <input type="range" id="seqNSlider" min="1" max="20" value="4" step="1">
+      </div>
+      <div class="seq-nota">Digite qualquer posição (50, 100, 1.000…): a conta usa o número digitado; figura grande é desenhada reduzida.</div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">3</span> Testar uma expressão</div>
+      <div class="row">
+        <div class="row-label"><label for="seqExpr1">Expressão da turma (A)</label></div>
+        <input type="text" class="seq-texto" id="seqExpr1" placeholder="por exemplo, 2n + 3" autocomplete="off" spellcheck="false" aria-describedby="seqExpr1Aviso">
+        <div class="campo-aviso hidden" id="seqExpr1Aviso" role="status" aria-live="polite"></div>
+      </div>
+      <div class="row">
+        <div class="row-label"><label for="seqExpr2">Outra expressão, para comparar (B)</label></div>
+        <input type="text" class="seq-texto" id="seqExpr2" placeholder="por exemplo, 5 + 2(n − 1)" autocomplete="off" spellcheck="false" aria-describedby="seqExpr2Aviso">
+        <div class="campo-aviso hidden" id="seqExpr2Aviso" role="status" aria-live="polite"></div>
+      </div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn" id="seqTestarBtn" style="flex:1;">✓ Testar termo a termo</button>
+        <button class="ctrl-btn" id="seqLimparBtn">Limpar</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">4</span> A regra da sequência</div>
+      <button class="ctrl-btn" id="seqRevelarBtn" style="width:100%;" aria-pressed="false">👁 Mostrar a regra (diferença e expressão)</button>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">5</span> Procurar um termo</div>
+      <div class="row">
+        <div class="row-label"><label for="seqAlvoInput">Em que posição aparece o número…</label></div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input type="text" class="seq-texto" id="seqAlvoInput" inputmode="decimal" placeholder="por exemplo, 97" autocomplete="off" aria-describedby="seqAlvoInputAviso" style="flex:1;">
+          <button class="ctrl-btn" id="seqProcurarBtn">🔍 Procurar</button>
+        </div>
+        <div class="campo-aviso hidden" id="seqAlvoInputAviso" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="group">
     <div class="group-title"><span class="num">•</span> Plano cartesiano</div>
     <div class="row">
@@ -906,6 +1041,21 @@
     <div id="propInversaTable" style="margin-top:14px;"></div>
   </div>
 </div>
+
+<div class="statspanel hidden" data-tab="seq">
+  <h2 id="seqStatTitulo"><span class="ico">◆</span> Quadrados de palitos</h2>
+  <div id="seqTabela" class="seq-tabela-box"></div>
+  <div class="stat-line"><span class="lab">Posição n</span><span class="num" id="seqStatN">4</span></div>
+  <div class="stat-line"><span class="lab">Termo da posição n</span><span class="num green" id="seqStatTermo">13 palitos</span></div>
+  <div class="stat-line"><span class="lab">Diferença entre termos</span><span class="num orange" id="seqStatDif">+3 (sempre a mesma)</span></div>
+  <div class="formula-box" id="seqRegraBox"></div>
+
+  <h2 style="margin-top:22px;"><span class="ico">◆</span> Teste da expressão</h2>
+  <div id="seqTesteBox" class="seq-caixa-texto"></div>
+
+  <h2 style="margin-top:22px;"><span class="ico">◆</span> Procurar um termo</h2>
+  <div id="seqProcuraBox" class="seq-caixa-texto"></div>
+</div>
 </div>
 
 <div id="shapeNameBanner">y = x</div>
@@ -919,6 +1069,6 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/algebra.js?v=2026-12-fase7a"></script>
+<script src="js/algebra.js?v=2026-12-fase7b"></script>
 </body>
 </html>

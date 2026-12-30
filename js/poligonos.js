@@ -3215,7 +3215,8 @@
     }
     requestRender();
   }
-  // "Vista padrão" (botão e tecla 0): volta à vista inicial da aba, sem trocar entre 2D e 3D.
+  // Reenquadra a vista inicial da aba no modo atual, sem trocar entre 2D e 3D (o botão e a tecla 0 usam
+  // voltarVistaPadrao, logo abaixo, que antes troca o modo se preciso).
   function resetView(animar) {
     if (view2D) { stopCamAnim(); useCamera(orthoCam); fit2D(); return; }
     saved3D = null;
@@ -3228,14 +3229,29 @@
     else { setPerspPose(to); controls.update(); updateHitRadii(); }
     requestRender();
   }
+  // Fase 7b: "Vista padrão" (botão e tecla 0) volta ao MODO com que a aba abre (2D nas abas planas e no
+  // círculo, 3D no Volume) e ao enquadramento inicial, também depois de V (antes ficava no modo atual).
+  // Se o modo muda, a câmera anima como no V (sem animação com movimento reduzido); 0 no meio da animação
+  // do V vai direto à vista padrão; sem V antes, só reenquadra (resetView). "Resetar todas as
+  // transformações" continua com resetView (não troca o modo).
+  function voltarVistaPadrao() {
+    const quer2D = circleView || defaultView2D(state.mode);
+    if (camAnim) {
+      if (view2D !== quer2D) { saved3D = null; setView(quer2D, { animar: false }); }
+      else { stopCamAnim(); resetView(false); }
+      return;
+    }
+    if (view2D !== quer2D) { saved3D = null; setView(quer2D); return; }
+    resetView(true);
+  }
   if (viewToggleBtn) viewToggleBtn.addEventListener('click', () => setView(!view2D));
-  if (viewResetBtn) viewResetBtn.addEventListener('click', () => resetView(true));
+  if (viewResetBtn) viewResetBtn.addEventListener('click', voltarVistaPadrao);
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target, tag = t && t.tagName;
     if ((tag === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(t.type)) || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
     if (e.key === 'v' || e.key === 'V') { if (!circleView) { setView(!view2D); e.preventDefault(); } }
-    else if (e.key === '0') { resetView(true); e.preventDefault(); }
+    else if (e.key === '0') { voltarVistaPadrao(); e.preventDefault(); }
   });
 
   function updateCameraForMode() {

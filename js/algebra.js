@@ -238,6 +238,7 @@
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
+    if (state.mode === 'seq' && planeGroup.children.length) { pendingRebuild = false; rebuild(); } // sequências: uma ou duas fileiras, rótulos do tamanho da tela nova
     applyFraming(true); // mesma direção de olhar, distância ajustada à nova proporção
     refitOrtho(false); // vista 2D: reenquadra na área livre nova
   }
@@ -502,7 +503,10 @@
       // Enchimento linear: cada torneira despeja 1 unidade por minuto da história; a piscina tem k
       // unidades (torneira × minuto). Relógio: 1 minuto da história = 1 segundo na tela.
       inversa: { k: 12, taps: [true, true, true, false, false, false], xDigitado: null, filled: 0, elapsed: 0, tapsChanged: false, done: false, lastUpdate: 0 }
-    }
+    },
+    // Sequências (Fase 7b): figura que cresce ou números; posição n; expressões da turma (texto);
+    // procura = resultado do último "Procurar" ({ V, achou, n, passos }).
+    seq: { fonte: 'figura', fig: 'palitos', tipo: 'soma', a1: 2, r: 5, q: 3, termoGeral: 'n² + 3', n: 4, revelar: false, expr: ['', ''], procura: null }
   };
 
   function makeLine(id, a, b) {
@@ -2307,11 +2311,11 @@
   let hintW = 10;   // janela com que a dica do topo foi escrita
 
   function ensureStaticGroup() {
-    const key = (state.mode === 'expr' || state.mode === 'prop') ? 'floor' : 'grid' + janela.W;
+    const key = state.mode === 'seq' ? 'vazio' : (state.mode === 'expr' || state.mode === 'prop') ? 'floor' : 'grid' + janela.W;
     if (key === staticKey) return;
     scene.remove(staticGroup);
     disposeTree(staticGroup);
-    staticGroup = key === 'floor' ? buildPlainFloor(20) : buildGrid(janela);
+    staticGroup = key === 'vazio' ? new THREE.Group() : key === 'floor' ? buildPlainFloor(20) : buildGrid(janela);
     scene.add(staticGroup);
     staticKey = key;
   }
@@ -2353,6 +2357,10 @@
       } else {
         planeGroup.add(buildPropInversaGroup());
       }
+    } else if (state.mode === 'seq') {
+      const A = seqAnalisar();
+      planeGroup.add(buildSeqGroup(A));
+      updateSeqPanel(A);
     } else if (state.mode === 'linear') {
       state.linear.lines.forEach(line => {
         planeGroup.add(buildLineGroup(line, R, line.id === state.linear.selectedId));
@@ -2386,6 +2394,8 @@
       aplicarOrtho('front', caixa2D()); // barras: a vista acompanha a altura delas até o aluno mexer no zoom
     } else if (view2DKind === 'front' && !camAnim && (state.mode === 'linear' || state.mode === 'quad') && orthoR !== janela.W) {
       aplicarOrtho('front', caixa2D()); // mudou o alcance dos eixos: a grade nova cabe inteira
+    } else if (view === '2d' && !camAnim && !viewTouched && state.mode === 'seq') {
+      aplicarOrtho('front', caixa2D()); // sequências: a vista acompanha a figura (posição n nova) até o aluno mexer no zoom
     }
     // Valor numérico: a vista 3D também acompanha as barras até o professor girar/aproximar
     // (com os valores de sempre ela fica onde estava; só se afasta quando algo sairia da área livre).
@@ -2398,6 +2408,7 @@
   // Centro/raio padrão de enquadramento para a atividade atual (usado ao trocar de aba e no
   // botão "Resetar câmera").
   function defaultFramingCenter() {
+    if (state.mode === 'seq') { const b = seqLayout || { x0: -5, x1: 5, y0: -2, y1: 2 }; return new THREE.Vector3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 0); }
     if (state.mode === 'expr') {
       if (state.expr.mode === 'valor') return new THREE.Vector3(0, 1.8, 0);
       return new THREE.Vector3(0, 0.5, 0);
@@ -2406,6 +2417,7 @@
     return new THREE.Vector3(0, 0, 0);
   }
   function defaultFramingRadius() {
+    if (state.mode === 'seq') { const b = seqLayout || { x0: -5, x1: 5, y0: -2, y1: 2 }; return Math.max(2, 0.55 * Math.hypot(b.x1 - b.x0, b.y1 - b.y0)); }
     if (state.mode === 'expr') return state.expr.mode === 'valor' ? 6.2 : 7;
     if (state.mode === 'prop') return state.prop.mode === 'direta' ? 8.5 : 3.8;
     // grade maior que ±10 no mundo (alcance acima de 10 ou janela ampliada): a câmera se afasta
@@ -2449,7 +2461,7 @@
 
   // Vista padrão de cada atividade e qual vista 2D ela oferece.
   function viewInfo() {
-    if (state.mode === 'linear' || state.mode === 'quad') return { kind: 'front', def: '2d' };
+    if (state.mode === 'linear' || state.mode === 'quad' || state.mode === 'seq') return { kind: 'front', def: '2d' };
     if (state.mode === 'expr') {
       if (state.expr.mode === 'valor') return { kind: 'front', def: '2d' };
       if (state.expr.mode === 'fatoracao') return { kind: 'top', def: '2d' };
@@ -2477,6 +2489,10 @@
         if (v < 0) bot = Math.min(bot, -h - 0.5);
       });
       return { cx: 0, cy: (top + bot) / 2, w: 11.6, h: top - bot };
+    }
+    if (state.mode === 'seq') { // a figura, os rótulos e as diferenças, com folga
+      const b = seqLayout || { x0: -5, x1: 5, y0: -2, y1: 2 }, m = 0.25;
+      return { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, w: b.x1 - b.x0 + 2 * m, h: b.y1 - b.y0 + 2 * m };
     }
     if (state.mode === 'expr') {
       const kind = state.expr.mode === 'fatoracao' ? 'fatoracao' : 'notavel';
@@ -2693,6 +2709,7 @@
   // baixo ou para o lado), e só se afasta quando nem assim cabe (celular no modo aula).
   function ehInversa() { return state.mode === 'prop' && state.prop.mode === 'inversa'; }
   let reservaLetreiro = null; // retângulo do letreiro (px da cena) que o último enquadramento reservou
+  let seqReservaLetreiro = null; // idem, na aba Sequências (Fase 7b, areasSeq)
   // Retângulo do letreiro na cena (px do container); com `textos`, a união dos retângulos que ele
   // teria com cada texto (o texto de agora volta no fim, sem desenhar no meio).
   function retanguloLetreiro(f, textos) {
@@ -2791,8 +2808,8 @@
     if (r && (r.b > q.b + 1 || r.t < q.t - 1 || r.l < q.l - 1 || r.r > q.r + 1)) enquadrarInversa3D();
   }
   // Valor numérico e piscina: a vista 3D se enquadra sozinha (até o professor girar/aproximar).
-  function enquadraSozinha() { return ehValorNumerico() || ehInversa(); }
-  function enquadrarAuto3D() { return ehValorNumerico() ? enquadrarValor3D() : enquadrarInversa3D(); }
+  function enquadraSozinha() { return ehValorNumerico() || ehInversa() || state.mode === 'seq'; }
+  function enquadrarAuto3D() { return ehValorNumerico() ? enquadrarValor3D() : state.mode === 'seq' ? enquadrarSeq3D() : enquadrarInversa3D(); }
 
   // Para o controle de vez (sem inércia sobrando de um arraste anterior).
   function assentar(ctl) { const d = ctl.enableDamping; ctl.enableDamping = false; ctl.update(); ctl.enableDamping = d; }
@@ -2800,7 +2817,7 @@
   // Enquadra a câmera ortográfica: a caixa inteira cabe na área livre, centrada nela.
   function aplicarOrtho(kind, box) {
     const usarBotoes = state.mode === 'expr' && state.expr.mode === 'valor';
-    const o = ORTHO[kind], cam = o.cam, f = usarBotoes ? freeRectSemBotoes(box) : freeRect();
+    const o = ORTHO[kind], cam = o.cam, f = usarBotoes ? freeRectSemBotoes(box) : (state.mode === 'seq' ? freeRectSeq(box) : freeRect());
     const fw = f.w - f.l - f.r, fh = f.h - f.t - f.b;
     const sc = Math.max(box.w / fw, box.h / fh); // unidades do mundo por pixel
     const fcx = f.l + fw / 2, fcy = f.t + fh / 2;
@@ -2816,6 +2833,7 @@
     // rótulos: o mesmo tamanho na tela que na vista 3D padrão e, no mínimo, 9 px de altura nos
     // números dos eixos (altura-base 0,347) — no celular a vista inteira fica pequena
     boost2D = THREE.MathUtils.clamp(Math.max(sc * pxRef3D(), 9 * sc / 0.347), 1, 2.2);
+    if (state.mode === 'seq') boost2D = 1; // sequências: os rótulos já nascem com o tamanho certo na tela
     viewTouched = false;
     orthoR = janela.W;
     requestRender();
@@ -3100,13 +3118,35 @@
       if (r && r.width > 0 && r.height > 0) {
         const F = faixaDoLetreiro(r.left, r.right);
         const toca = ['viewBar', 'annotateToolbar'].some(id => { const o = retVisivel(document.getElementById(id)); return o && !separados4(r, o); });
-        recolher = toca || r.bottom > F.b - 4 + 0.5;
+        recolher = toca || r.bottom > F.b - 4 + 0.5 || seqSemLugarComLetreiro(r);
       }
     }
     const antes = letreiroRecolhido();
     el.classList.toggle('letreiro-recolhido', recolher);
     mini.classList.toggle('hidden', !recolher);
-    if (antes !== recolher) conferirReservaLetreiro(); // a piscina reenquadra sem (ou com) o letreiro
+    conferirRotulosGaveta();
+    if (antes !== recolher) { conferirReservaLetreiro(); conferirReservaSeq(); } // a piscina e as Sequências reenquadram sem (ou com) o letreiro
+  }
+  // Fase 7b: na aba Sequências, com a gaveta aberta, quando a cena não tem nenhuma área livre do letreiro,
+  // dos botões da vista e da caneta ao mesmo tempo (412×915 no modo aula: cena de ~170 px, letreiro de 49
+  // px), a figura ia para trás do letreiro ("Regra: 3n + 1", "+3" cobertos). Ele se recolhe no "ⓘ", como
+  // quando encosta nos botões. Mede o letreiro pelo tamanho dele (recolhido, ele guarda o tamanho).
+  function seqSemLugarComLetreiro(r) {
+    if (!ehSeq() || !planeGroup.children.length) return false;
+    const f = freeRect(), rc = container.getBoundingClientRect();
+    const q = { l: r.left - rc.left, t: r.top - rc.top, r: r.right - rc.left, b: r.bottom - rc.top };
+    if (q.b <= f.t || q.t >= f.h - f.b || q.r <= f.l || q.l >= f.w - f.r) return false; // fora da área livre
+    const ocupados = [retanguloBotoesVista(f), q, retanguloCaneta(f), retanguloAbaPainel('controlsToggle', f), retanguloAbaPainel('statsToggle', f)];
+    const cruza = a => ocupados.some(o => o && o.r > a.l && o.l < a.w - a.r && o.b > a.t && o.t < a.h - a.b);
+    return areasLivres(f, ocupados).every(cruza);
+  }
+  // Fase 7b: com o "✏️" e o "ⓘ" na barra da gaveta, os botões de rótulo ficam estreitos (92 px em 360,
+  // 100 px em 375) e "📊 Resultados" quebrava em duas linhas. Abaixo de 120 px o ícone sai (CSS).
+  function conferirRotulosGaveta() {
+    const bar = document.getElementById('drawerBar'), bt = document.getElementById('drawerStatsBtn');
+    if (!bar || !bt || !bt.getBoundingClientRect) return;
+    const w = window.innerWidth <= 900 ? bt.getBoundingClientRect().width : 0;
+    bar.classList.toggle('gaveta-apertada', w > 0 && w < 120);
   }
   if (letreiroMiniEl()) letreiroMiniEl().addEventListener('click', () => {
     setDrawer(drawerView, true); // a cena cresce e o letreiro volta inteiro
@@ -3147,6 +3187,7 @@
     }
     bar.classList.toggle('caneta-recolhida', recolher);
     mini.classList.toggle('hidden', !recolher);
+    conferirRotulosGaveta();
     const ligada = bar.classList.contains('open');
     mini.classList.toggle('active', ligada);
     mini.setAttribute('aria-pressed', ligada ? 'true' : 'false');
@@ -3904,7 +3945,8 @@
     prop: {
       direta: 'Arraste o sol no céu · arraste o topo de uma construção para mudar a altura · arraste o vazio: gira a câmera',
       inversa: 'Escolha 1 a 6 torneiras no painel, ou toque numa torneira da cena · arraste o vazio: gira a câmera'
-    }
+    },
+    seq: 'Escolha a figura (ou os números) e a posição n · digite a expressão da turma e teste termo a termo · arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom'
   };
   // A dica do topo acompanha a aba E o sub-modo (Direta/Inversa, Valor/Fatoração/Notáveis e o
   // tipo de produto notável): chamada em toda troca de aba ou de sub-modo.
@@ -3933,11 +3975,12 @@
       linear: 'y = ax + b · retas no plano cartesiano · verificação de pontos',
       quad: 'y = ax² + bx + c · parábolas no plano cartesiano · raízes e vértice',
       expr: 'valor numérico · fatoração com blocos algébricos · produtos notáveis',
-      prop: 'proporção direta e inversa · duas grandezas variando juntas'
+      prop: 'proporção direta e inversa · duas grandezas variando juntas',
+      seq: 'sequências de figuras e de números · regularidade · expressão do termo da posição n'
     };
     document.getElementById('topSubtitle').textContent = subtitles[mode];
     updateHint();
-    document.getElementById('rangeSlider').closest('.group').classList.toggle('hidden', mode === 'expr' || mode === 'prop');
+    document.getElementById('rangeSlider').closest('.group').classList.toggle('hidden', mode === 'expr' || mode === 'prop' || mode === 'seq');
     if (mode === 'prop' && state.prop.mode === 'inversa') inversaReset();
     renderPraticar();
     if (!semEndereco) gravarAbaNoEndereco();
@@ -3959,7 +4002,8 @@
   });
   Object.assign(ABA_POR_SLUG, {
     'funcao-afim': 'linear', 'funcao-quadratica': 'quad', 'expressoes': 'expr', 'expressoes-algebricas': 'expr',
-    'valor-numerico': 'expr', 'fatoracao': 'expr', 'produtos-notaveis': 'expr', 'proporcao': 'prop'
+    'valor-numerico': 'expr', 'fatoracao': 'expr', 'produtos-notaveis': 'expr', 'proporcao': 'prop',
+    'sequencia': 'seq', 'regularidades': 'seq', 'padroes': 'seq'
   });
   function abaDoEndereco() {
     let s = null;
@@ -3986,7 +4030,8 @@
     linear: [['9G1', 'Localização, mapas e plano cartesiano'], ['9A6', 'Montar o sistema de um problema'], ['9A7', 'Resolver sistemas do 1º grau'], ['9A2', 'Equações e inequações que representam problemas']],
     quad: [['9A8', 'Equação do 2º grau: montar a equação do problema'], ['9A9', 'Equação do 2º grau: resolver problemas']],
     expr: [['9A4', 'Valor numérico de expressões'], ['9A3', 'Regularidades em sequências'], ['9A10', 'Fatoração e simplificação']],
-    prop: [['9A1', 'Grandezas proporcionais']]
+    prop: [['9A1', 'Grandezas proporcionais']],
+    seq: [['9A3', 'Regularidades em sequências']]
   };
   function renderPraticar() {
     const lista = document.getElementById('praticarLista');
@@ -4461,6 +4506,958 @@
     if (!document.hidden) { state.prop.inversa.lastUpdate = 0; requestRender(); }
   });
 
+  // ================= Sequências: regularidades e expressão do termo (9A3, Fase 7b) =================
+  // Figura que cresce (palitos, mesas e cadeiras, quadradinhos, bolinhas) ou sequência de números,
+  // com a posição n escolhida. A tabela posição → quantidade mostra a diferença entre os termos
+  // (constante: ela vira o coeficiente de n). A turma digita uma expressão e o laboratório confere
+  // termo a termo, marcando onde ela falha; "Procurar" acha a posição de um número. Posição grande
+  // (50, 100…): a conta usa o número digitado e a figura é desenhada reduzida (começo … fim).
+  // ======== SEQUÊNCIAS: FUNÇÕES PURAS — início ========
+  const SEQ_N_MAX = 1000000;   // posição até 1 milhão (n² ainda é exato: 10¹²)
+  const SEQ_VALOR_MAX = 1e15;  // termo acima disso: o computador já não guarda todos os algarismos
+  const SEQ_POS_TESTE = 20;    // a expressão da turma é conferida nas posições 1 a 20 (e na posição n)
+  const SEQ_BUSCA_MAX = 100000; // "Procurar" numa expressão qualquer: posições 1 a 100.000
+  const SEQ_EXPR_MAX = 60;     // letras numa expressão digitada
+  // Figuras: quantas peças tem a figura n (termo), a regra no padrão escolar, como contar (porquê) e
+  // até que figura o desenho é inteiro (teto: acima dele, desenho reduzido; a conta vale sempre).
+  const SEQ_FIG = {
+    palitos:    { nome: 'Quadrados de palitos', un: ['palito', 'palitos'], termo: n => 3 * n + 1, regra: '3n + 1', lin: [3, 1], teto: 10, cor: 0xe8b46a,
+      como: '1 palito do começo e mais 3 palitos para cada quadrado (cada quadrado novo aproveita um lado do anterior)' },
+    triangulos: { nome: 'Triângulos de palitos', un: ['palito', 'palitos'], termo: n => 2 * n + 1, regra: '2n + 1', lin: [2, 1], teto: 10, cor: 0xe8b46a,
+      como: '1 palito do começo e mais 2 palitos para cada triângulo (cada triângulo novo aproveita um lado do anterior)' },
+    hexagonos:  { nome: 'Hexágonos de palitos', un: ['palito', 'palitos'], termo: n => 5 * n + 1, regra: '5n + 1', lin: [5, 1], teto: 10, cor: 0xe8b46a,
+      como: '1 palito do começo e mais 5 palitos para cada hexágono (cada hexágono novo aproveita um lado do anterior)' },
+    mesas:      { nome: 'Mesas e cadeiras', un: ['cadeira', 'cadeiras'], termo: n => 2 * n + 2, regra: '2n + 2', lin: [2, 2], teto: 10, cor: 0x3ecf8e,
+      como: '2 cadeiras por mesa (uma em cima e uma embaixo) e mais 2 nas pontas da fila' },
+    cruz:       { nome: 'Cruz de quadradinhos', un: ['quadradinho', 'quadradinhos'], termo: n => 4 * n + 1, regra: '4n + 1', lin: [4, 1], teto: 10, cor: 0xc084fc,
+      como: '4 braços com n quadradinhos cada e mais 1 quadradinho no centro' },
+    moldura:    { nome: 'Moldura de bolinhas', un: ['bolinha', 'bolinhas'], termo: n => 4 * n, regra: '4n', lin: [4, 0], teto: 12, cor: 0xff6fb0,
+      como: 'cada lado tem n + 1 bolinhas, mas os 4 cantos são de dois lados ao mesmo tempo: são 4 lados de n bolinhas' },
+    quadrado:   { nome: 'Quadrado de tampinhas', un: ['tampinha', 'tampinhas'], termo: n => n * n, regra: 'n²', grau: 2, teto: 12, cor: 0x4fc3f7,
+      como: 'a figura n é um quadrado com n fileiras de n tampinhas: n · n = n²' },
+    triangular: { nome: 'Triângulo de laranjas', un: ['laranja', 'laranjas'], termo: n => n * (n + 1) / 2, regra: 'n · (n + 1) / 2', grau: 2, teto: 15, cor: 0xf0891c,
+      como: 'as fileiras têm 1, 2, 3, …, n laranjas; duas figuras iguais (uma de cabeça para baixo) formam um retângulo n × (n + 1), e a figura é a metade dele' },
+  };
+  const SEQ_FIG_ORDEM = ['palitos', 'triangulos', 'hexagonos', 'mesas', 'cruz', 'moldura', 'quadrado', 'triangular'];
+  function seqLimpo(v) { return Number.isInteger(v) || !isFinite(v) ? v : Number(v.toPrecision(14)); }
+  // Termo como o aluno lê: inteiro com ponto de milhar; decimal com vírgula (≈ quando passa de 4 casas);
+  // conta impossível (divisão por zero) e número grande demais, por extenso.
+  function seqNum(v) {
+    if (Number.isNaN(v)) return 'não existe (÷ 0)';
+    if (!isFinite(v) || Math.abs(v) > SEQ_VALOR_MAX) return 'mais de 1 quatrilhão';
+    v = seqLimpo(v);
+    return Number.isInteger(v) ? num(v) : numAprox(v, 4);
+  }
+  function seqSinal(v) { // +3, −2, +0, ≈ −0,1667
+    if (Number.isNaN(v)) return '—';
+    const t = seqNum(Math.abs(v)), s = v < 0 ? MENOS : '+';
+    return t.startsWith('≈ ') ? '≈ ' + s + t.slice(2) : s + t;
+  }
+  function seqUn(def, v) { return Math.abs(v) === 1 ? def.un[0] : def.un[1]; }
+  // a·n + b no padrão escolar: 3n + 1, 5n − 3, n, 4n, 7, 53 − 3n (negativo na frente só quando b ≤ 0)
+  function seqLinearTexto(a, b, letra) {
+    letra = letra || 'n';
+    a = seqLimpo(a); b = seqLimpo(b);
+    if (a === 0) return num(b);
+    const an = (Math.abs(a) === 1 ? '' : num(Math.abs(a))) + letra;
+    if (b === 0) return (a < 0 ? MENOS : '') + an;
+    if (a < 0 && b > 0) return num(b) + ' ' + MENOS + ' ' + an;
+    return (a < 0 ? MENOS : '') + an + (b < 0 ? ' ' + MENOS + ' ' : ' + ') + num(Math.abs(b));
+  }
+  function seqCoefN(a, letra) { letra = letra || 'n'; return a === 1 ? letra : a === -1 ? MENOS + letra : num(a) + letra; }
+  const SUP_N1 = 'ⁿ⁻¹';
+  function seqGeoTexto(a1, q) {
+    if (q === 1) return num(a1);
+    const base = q < 0 ? '(' + num(q) + ')' : num(q);
+    return (a1 === 1 ? '' : num(a1) + ' · ') + base + SUP_N1;
+  }
+
+  // ---- Expressão digitada pela turma: 3n + 1, 4 + 3(n − 1), n², n(n + 1)/2, 3 · 2^(n − 1), 5p ----
+  // Aceita vírgula decimal, ponto de milhar, "−" ou "-", "·", "×", "*", "÷", "/", ":", "^", "²", "³",
+  // parênteses, colchetes e chaves, e a multiplicação sem sinal (3n, 2(n + 1), n(n + 1)). A letra
+  // da posição pode ser qualquer uma (n, p, s, h…), mas uma só.
+  function tokensExpr(txt) {
+    const s = String(txt).replace(/[\u2212\u2013\u2014\u2012\uFE63\uFF0D]/g, '-').replace(/[·⋅•∙×*]/g, '*').replace(/[÷:]/g, '/')
+      .replace(/²/g, '^2').replace(/³/g, '^3').replace(/[[{]/g, '(').replace(/[\]}]/g, ')').replace(/[\s\u00a0]+/g, '');
+    const t = [];
+    let i = 0;
+    while (i < s.length) {
+      const resto = s.slice(i), c = s[i];
+      let m;
+      if ((m = /^\d{1,3}(?:\.\d{3})+(?:,\d+)?(?![\d.,])/.exec(resto))) { // ponto de milhar: 1.000; 12.500,5
+        t.push({ t: 'num', v: Number(m[0].replace(/\./g, '').replace(',', '.')) }); i += m[0].length; continue;
+      }
+      if ((m = /^\d+,\d+/.exec(resto)) || (m = /^\d+\.\d+/.exec(resto)) || (m = /^\d+/.exec(resto))) {
+        t.push({ t: 'num', v: Number(m[0].replace(',', '.')) }); i += m[0].length; continue;
+      }
+      if (/[a-zA-ZÀ-ÖØ-öø-ÿ]/.test(c)) {
+        if (/[a-zA-ZÀ-ÖØ-öø-ÿ]/.test(s[i + 1] || '')) return { erro: 'Use uma letra só para a posição (por exemplo, n). Para multiplicar, use · ou ×, ou escreva junto: 3n.' };
+        t.push({ t: 'var', l: c.toLowerCase() }); i++; continue;
+      }
+      if ('+-*/^()'.indexOf(c) >= 0) { t.push({ t: c }); i++; continue; }
+      if (c === ',' || c === '.') return { erro: 'Número mal escrito: use a vírgula só entre algarismos (2,5).' };
+      return { erro: `Não entendi o símbolo “${c}”. Use números, uma letra, + ${MENOS} · ÷ ^ e parênteses.` };
+    }
+    return { t };
+  }
+  function lerExpressao(txt) {
+    const bruto = String(txt == null ? '' : txt).trim();
+    if (!bruto) return { vazio: true };
+    if ([...bruto].length > SEQ_EXPR_MAX) return { erro: `Expressão comprida demais: use até ${SEQ_EXPR_MAX} letras e sinais.` };
+    const tk = tokensExpr(bruto);
+    if (tk.erro) return { erro: tk.erro };
+    const T = tk.t;
+    const letras = [...new Set(T.filter(x => x.t === 'var').map(x => x.l))];
+    if (letras.length > 1) return { erro: `Use uma letra só para a posição: aqui há ${letras.length} (${letras.join(', ')}).` };
+    let p = 0;
+    const falha = msg => { throw new Error(msg); };
+    const comeca = x => x && (x.t === 'num' || x.t === 'var' || x.t === '(');
+    function soma() {
+      let a = prod();
+      while (T[p] && (T[p].t === '+' || T[p].t === '-')) { const op = T[p++].t; const b = prod(); a = { t: 'op', op, a, b }; }
+      return a;
+    }
+    function prod() {
+      let a = unario();
+      for (;;) {
+        const x = T[p];
+        if (x && (x.t === '*' || x.t === '/')) { p++; const b = unario(); a = { t: 'op', op: x.t, a, b }; }
+        else if (comeca(x)) { const b = potencia(); a = { t: 'op', op: '*', a, b }; } // 3n, 2(n + 1), n(n + 1)
+        else return a;
+      }
+    }
+    function unario() {
+      const x = T[p];
+      if (x && x.t === '-') { p++; return { t: 'neg', a: unario() }; }
+      if (x && x.t === '+') { p++; return unario(); }
+      return potencia();
+    }
+    function potencia() {
+      const b = primario();
+      if (T[p] && T[p].t === '^') { p++; return { t: 'op', op: '^', a: b, b: unario() }; }
+      return b;
+    }
+    function primario() {
+      const x = T[p++];
+      if (!x) falha('A expressão está incompleta: falta um número ou a letra no fim.');
+      if (x.t === 'num') return { t: 'num', v: x.v };
+      if (x.t === 'var') return { t: 'var' };
+      if (x.t === '(') {
+        if (T[p] && T[p].t === ')') falha('Há parênteses vazios: ( ).');
+        const e = soma();
+        if (!T[p] || T[p].t !== ')') falha('Falta fechar um parêntese.');
+        p++;
+        return e;
+      }
+      if (x.t === ')') falha('Há um parêntese fechando sem ter aberto.');
+      falha(`Falta um número ou a letra antes de “${x.t === '-' ? MENOS : x.t === '*' ? '·' : x.t === '/' ? '÷' : x.t}”.`);
+    }
+    try {
+      const ast = soma();
+      if (p < T.length) falha(T[p].t === ')' ? 'Há um parêntese fechando sem ter aberto.' : 'Não entendi a expressão: confira os sinais.');
+      return { ast, letra: letras[0] || null, grau: grauExpr(ast), texto: textoExpr(bruto) };
+    } catch (e) { return { erro: e.message }; }
+  }
+  function avaliarExpr(ast, n) {
+    switch (ast.t) {
+      case 'num': return ast.v;
+      case 'var': return n;
+      case 'neg': return -avaliarExpr(ast.a, n);
+      default: {
+        const a = avaliarExpr(ast.a, n), b = avaliarExpr(ast.b, n);
+        if (ast.op === '+') return a + b;
+        if (ast.op === '-') return a - b;
+        if (ast.op === '*') return a * b;
+        if (ast.op === '/') return b === 0 ? NaN : a / b;
+        return Math.pow(a, b);
+      }
+    }
+  }
+  // Grau do polinômio (null se não é polinômio em n, como 2ⁿ ou 1/n): duas expressões polinomiais
+  // de grau até 19 que dão o mesmo valor em 20 posições são iguais em TODAS (são equivalentes).
+  function grauExpr(ast) {
+    switch (ast.t) {
+      case 'num': return 0;
+      case 'var': return 1;
+      case 'neg': return grauExpr(ast.a);
+      default: {
+        const a = grauExpr(ast.a), b = grauExpr(ast.b);
+        if (a === null || b === null) return null;
+        if (ast.op === '+' || ast.op === '-') return Math.max(a, b);
+        if (ast.op === '*') return a + b;
+        if (ast.op === '/') return b === 0 ? a : null;
+        if (b !== 0) return null; // 2 elevado a n, n elevado a n: não é polinômio
+        const k = avaliarExpr(ast.b, 0);
+        if (a === 0) return 0;
+        return Number.isInteger(k) && k >= 0 && k <= 19 ? a * k : null;
+      }
+    }
+  }
+  // Texto da expressão como se escreve no quadro: "−" no lugar de "-", "·" no de "*", ² e ³.
+  const SUP = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', n: 'ⁿ' };
+  function textoExpr(bruto) {
+    let s = String(bruto).trim().replace(/[-\u2013\u2014\u2012\uFE63\uFF0D]/g, MENOS).replace(/[*×⋅•∙]/g, '·').replace(/[[{]/g, '(').replace(/[\]}]/g, ')')
+      .replace(/\^\s*([0-9n])(?![\d.,a-zA-Z(])/g, (m, c) => SUP[c]).replace(/\s+/g, '');
+    // espaços como no quadro: em volta de +, − (entre dois termos), · e ÷; nada dentro de "(−"
+    s = s.replace(/([^(+−·÷/^])([+−])/g, '$1 $2 ').replace(/([·÷])/g, ' $1 ');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+  function seqIgual(a, b) { return isFinite(a) && isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(b)); }
+
+  // A sequência que o laboratório está mostrando (figura, soma sempre o mesmo, multiplica ou termo geral).
+  function seqAtual(st) {
+    st = st || state.seq;
+    if (st.fonte === 'figura') {
+      const d = SEQ_FIG[st.fig];
+      return { fonte: 'figura', def: d, termo: d.termo, regra: d.regra, lin: d.lin || null, grau: d.grau || 1, poli: true, porque: d.como };
+    }
+    if (st.tipo === 'soma') {
+      const a1 = st.a1, r = st.r;
+      return { fonte: 'numeros', tipo: 'soma', termo: n => seqLimpo(a1 + (n - 1) * r), regra: seqLinearTexto(r, a1 - r), lin: [r, seqLimpo(a1 - r)], grau: r === 0 ? 0 : 1, poli: true };
+    }
+    if (st.tipo === 'multiplica') {
+      const a1 = st.a1, q = st.q;
+      return { fonte: 'numeros', tipo: 'multiplica', termo: n => seqLimpo(a1 * Math.pow(q, n - 1)), regra: seqGeoTexto(a1, q), lin: q === 1 ? [0, a1] : null, grau: q === 1 ? 0 : null, poli: q === 1, q, a1 };
+    }
+    const e = lerExpressao(st.termoGeral);
+    if (!e.ast) return { fonte: 'numeros', tipo: 'expressao', invalida: true, termo: () => NaN, regra: '', poli: false };
+    return { fonte: 'numeros', tipo: 'expressao', termo: n => seqLimpo(avaliarExpr(e.ast, n)), regra: e.texto, grau: e.grau, poli: e.grau !== null, letra: e.letra };
+  }
+  // Diferenças (e diferenças das diferenças, e razões) entre os termos das posições 1 a k.
+  function seqDiferencas(sq, k) {
+    const t = []; for (let i = 1; i <= k; i++) t.push(sq.termo(i));
+    const d1 = t.slice(1).map((v, i) => seqLimpo(v - t[i]));
+    const d2 = d1.slice(1).map((v, i) => seqLimpo(v - d1[i]));
+    const razoes = t.slice(1).map((v, i) => (t[i] !== 0 ? seqLimpo(v / t[i]) : NaN));
+    const constante = d1.every(v => seqIgual(v, d1[0]));
+    return { t, d1, d2, razoes, constante, d2constante: !constante && d2.every(v => seqIgual(v, d2[0])), razaoConstante: razoes.every(v => isFinite(v) && seqIgual(v, razoes[0])) };
+  }
+  // Confere a expressão nas posições 1 a 20 (e na posição n): onde ela dá o termo e onde falha.
+  function seqTestar(e, sq, n) {
+    const pos = []; for (let i = 1; i <= SEQ_POS_TESTE; i++) pos.push(i);
+    if (n > SEQ_POS_TESTE) pos.push(n);
+    const linhas = pos.map(k => { const obtido = seqLimpo(avaliarExpr(e.ast, k)), esperado = sq.termo(k); return { n: k, obtido, esperado, ok: seqIgual(obtido, esperado) }; });
+    const falha = linhas.find(l => !l.ok) || null;
+    // equivalente de verdade (para todo n): as duas são polinômios e coincidem em mais posições que o grau
+    const equivalente = !falha && sq.poli && e.grau !== null && Math.max(e.grau, sq.grau === null ? 99 : sq.grau) < SEQ_POS_TESTE;
+    return { linhas, falha, confere: !falha, equivalente };
+  }
+  function seqComparar(e1, e2, n) {
+    const pos = []; for (let i = 1; i <= SEQ_POS_TESTE; i++) pos.push(i);
+    if (n > SEQ_POS_TESTE) pos.push(n);
+    const dif = pos.find(k => !seqIgual(seqLimpo(avaliarExpr(e1.ast, k)), seqLimpo(avaliarExpr(e2.ast, k))));
+    return { iguais: dif === undefined, n: dif, v1: dif === undefined ? null : seqLimpo(avaliarExpr(e1.ast, dif)), v2: dif === undefined ? null : seqLimpo(avaliarExpr(e2.ast, dif)),
+      equivalentes: dif === undefined && e1.grau !== null && e2.grau !== null && Math.max(e1.grau, e2.grau) < SEQ_POS_TESTE };
+  }
+  // Em que posição aparece o número V? Contas no padrão da escola (equação do 1º grau, raiz…).
+  function seqProcurar(sq, V, st) {
+    st = st || state.seq;
+    const pos = n => n >= 1 && n <= SEQ_N_MAX && Number.isInteger(n);
+    if (sq.lin && !(sq.fonte === 'numeros' && sq.tipo === 'expressao')) {
+      const [a, b] = sq.lin;
+      if (a === 0) return seqIgual(V, b) ? { achou: true, n: 1, todas: true, passos: [`Todos os termos valem ${num(b)}: ${num(V)} aparece em todas as posições.`] } : { achou: false, passos: [`Todos os termos valem ${num(b)}: ${num(V)} não aparece.`] };
+      const passos = [`${sq.regra} = ${num(V)}`];
+      if (b !== 0) passos.push(`${seqCoefN(a)} = ${num(V)} ${b > 0 ? MENOS : '+'} ${num(Math.abs(b))} = ${num(seqLimpo(V - b))}`);
+      const nr = seqLimpo((V - b) / a), n = Math.round(nr), inteiro = seqIgual(nr, n);
+      if (a !== 1) passos.push(`n = ${parN(seqLimpo(V - b))} ÷ ${parN(a)} ${inteiro ? '= ' + num(n) : (numAprox(nr, 2).startsWith('≈') ? numAprox(nr, 2) : '= ' + numAprox(nr, 2))}`);
+      if (inteiro && pos(n)) return { achou: true, n, passos };
+      passos.push(!inteiro ? `${numAprox(nr, 2).replace('≈ ', '')} não é posição (as posições são 1, 2, 3, …): ${num(V)} não aparece na sequência.` : `As posições começam em 1: ${num(V)} não aparece na sequência.`);
+      return { achou: false, passos };
+    }
+    if (sq.fonte === 'figura' && st.fig === 'quadrado') {
+      const r = Math.sqrt(V), n = Math.round(r), ok = V >= 0 && n * n === V;
+      const passos = ['n² = ' + num(V)];
+      if (V < 0) return { achou: false, passos: passos.concat([`Um quadrado não dá número negativo: ${num(V)} não aparece.`]) };
+      passos.push(ok ? `n = √${num(V)} = ${num(n)} (${num(n)} · ${num(n)} = ${num(V)})` : `√${num(V)} ${numAprox(r, 2).startsWith('≈') ? '' : '= '}${numAprox(r, 2)} não é natural: ${num(V)} não aparece.`);
+      return ok && pos(n) ? { achou: true, n, passos } : { achou: false, passos };
+    }
+    if (sq.fonte === 'figura' && st.fig === 'triangular') {
+      const n = Math.round((-1 + Math.sqrt(1 + 8 * V)) / 2), ok = V >= 1 && n * (n + 1) / 2 === V;
+      const passos = [`n · (n + 1) / 2 = ${num(V)}`, `n · (n + 1) = ${num(2 * V)}`];
+      if (ok) { passos.push(`n = ${num(n)}, porque ${num(n)} · ${num(n + 1)} = ${num(2 * V)}`); return pos(n) ? { achou: true, n, passos } : { achou: false, passos }; }
+      const k = Math.max(1, Math.floor((-1 + Math.sqrt(1 + 8 * Math.max(V, 0))) / 2));
+      passos.push(`Não há natural: ${num(k)} · ${num(k + 1)} = ${num(k * (k + 1))} e ${num(k + 1)} · ${num(k + 2)} = ${num((k + 1) * (k + 2))}. ${num(V)} não aparece.`);
+      return { achou: false, passos };
+    }
+    // multiplica ou termo geral digitado: procura posição por posição
+    const geo = sq.tipo === 'multiplica', lim = geo ? 2000 : SEQ_BUSCA_MAX;
+    for (let n = 1; n <= lim; n++) {
+      const t = sq.termo(n);
+      if (seqIgual(t, V)) return { achou: true, n, passos: [`Posição ${num(n)}: ${seqContaN(sq, n)} = ${num(V)}`] };
+      if (geo && (!isFinite(t) || (Math.abs(st.q) > 1 && Math.abs(t) > Math.abs(V)) || (Math.abs(st.q) <= 1 && n > 60))) break; // passou do número (ou não muda mais)
+    }
+    return { achou: false, passos: [geo ? `Nenhum termo é igual a ${num(V)}: ${num(V)} não aparece.` : `Nas posições 1 a ${num(lim)}, nenhum termo é ${num(V)}.`] };
+  }
+
+  // ---- Peças de cada figura (unidades do mundo; origem embaixo, à esquerda) ----
+  // Cada peça tem o grupo da contagem: 0 = parte fixa (o "+ 1"), k = o que a figura k acrescenta
+  // (nas figuras de 2 dimensões, k = fileira ou lado). Com `red`, só o começo e o fim (desenho
+  // reduzido) e uma marca "…" onde ficam as partes não desenhadas.
+  const SEQ_GAP = 1.3;
+  function seqPalito(x1, y1, x2, y2, grupo) { return { tipo: 'palito', x1, y1, x2, y2, grupo }; }
+  function seqFaixa(n, red) { // índices 0..n da direção que cresce → coordenada, com o vão do desenho reduzido
+    return g => (!red || g <= 3 ? g : g - (n - 2) + 3 + SEQ_GAP);
+  }
+  function seqUnidades(n, red) { const out = []; if (red) return [1, 2, 3, n - 1, n]; for (let k = 1; k <= n; k++) out.push(k); return out; }
+  function figPalitos(n, red) {
+    const c = seqFaixa(n, red), p = [seqPalito(0, 0, 0, 1, 0)], marcas = [];
+    if (red) { p.push(seqPalito(c(n - 2), 0, c(n - 2), 1, n - 2)); marcas.push({ x: 3 + SEQ_GAP / 2, y: 0.5 }); }
+    seqUnidades(n, red).forEach(k => {
+      p.push(seqPalito(c(k - 1), 1, c(k), 1, k), seqPalito(c(k - 1), 0, c(k), 0, k), seqPalito(c(k), 0, c(k), 1, k));
+    });
+    return { pecas: p, extras: [], marcas };
+  }
+  function figTriangulos(n, red) {
+    const H = Math.sqrt(3) / 2, p = [], marcas = [];
+    const S = red ? (n - 2) / 2 - (2 + SEQ_GAP) : 0;
+    const B = (m, i) => [m - (red && i >= n - 2 ? S : 0), 0], T = (m, i) => [m + 0.5 - (red && i >= n - 2 ? S : 0), H];
+    const pal = (u, v, g) => seqPalito(u[0], u[1], v[0], v[1], g);
+    const lista = red ? [0, 1, 2, n - 2, n - 1] : seqUnidades(n, false).map(k => k - 1);
+    lista.forEach(i => {
+      const k = i + 1, primeiro = i === 0 || (red && i === n - 2);
+      if (i % 2 === 0) {
+        const m = i / 2;
+        if (primeiro) p.push(pal(T(m, i), B(m, i), i === 0 ? 0 : i));
+        p.push(pal(B(m, i), B(m + 1, i), k), pal(B(m + 1, i), T(m, i), k));
+      } else {
+        const m = (i - 1) / 2;
+        if (primeiro) p.push(pal(B(m + 1, i), T(m, i), i));
+        p.push(pal(T(m, i), T(m + 1, i), k), pal(T(m + 1, i), B(m + 1, i), k));
+      }
+    });
+    if (red) marcas.push({ x: 2 + SEQ_GAP / 2, y: H / 2 });
+    return { pecas: p, extras: [], marcas };
+  }
+  function figHexagonos(n, red) {
+    const R = 0.6, w = Math.sqrt(3) * R, p = [], marcas = [];
+    const S = red ? (n - 2) * w - (3 * w + SEQ_GAP) : 0;
+    const lista = red ? [0, 1, 2, n - 2, n - 1] : seqUnidades(n, false).map(k => k - 1);
+    lista.forEach(i => {
+      const dx = red && i >= n - 2 ? S : 0, X = mx => mx * w / 2 - dx, Y = my => my * R / 2;
+      const V = [[2 * i + 1, 0], [2 * i + 2, 1], [2 * i + 2, 3], [2 * i + 1, 4], [2 * i, 3], [2 * i, 1]];
+      for (let j = 0; j < 6; j++) {
+        const esquerda = j === 4;
+        if (esquerda && !(i === 0 || (red && i === n - 2))) continue; // lado aproveitado do hexágono anterior
+        const a = V[j], b = V[(j + 1) % 6];
+        p.push(seqPalito(X(a[0]), Y(a[1]), X(b[0]), Y(b[1]), esquerda ? i : i + 1));
+      }
+    });
+    if (red) marcas.push({ x: 3 * w + SEQ_GAP / 2, y: R });
+    return { pecas: p, extras: [], marcas };
+  }
+  function figMesas(n, red) {
+    const c = seqFaixa(n, red), p = [], extras = [], marcas = [], d = 0.44;
+    p.push({ tipo: 'cadeira', x: -d, y: 0.5, grupo: 0 }, { tipo: 'cadeira', x: c(n) + d, y: 0.5, grupo: 0 });
+    seqUnidades(n, red).forEach(k => {
+      const x0 = c(k - 1), x1 = c(k), xm = (x0 + x1) / 2;
+      extras.push({ tipo: 'mesa', x0: x0 + 0.02, x1: x1 - 0.02, y0: 0, y1: 1 });
+      p.push({ tipo: 'cadeira', x: xm, y: 1 + d, grupo: k }, { tipo: 'cadeira', x: xm, y: -d, grupo: k });
+    });
+    if (red) marcas.push({ x: 3 + SEQ_GAP / 2, y: 0.5 });
+    return { pecas: p, extras, marcas };
+  }
+  function figCruz(n, red) {
+    const s = 0.8, dd = seqFaixa(n, red), p = [{ tipo: 'cubo', x: 0, y: 0, grupo: 0 }], marcas = [];
+    seqUnidades(n, red).forEach(k => {
+      const d = dd(k) * s;
+      p.push({ tipo: 'cubo', x: d, y: 0, grupo: k }, { tipo: 'cubo', x: -d, y: 0, grupo: k }, { tipo: 'cubo', x: 0, y: d, grupo: k }, { tipo: 'cubo', x: 0, y: -d, grupo: k });
+    });
+    if (red) { const m = (3.5 + SEQ_GAP / 2) * s; marcas.push({ x: m, y: 0 }, { x: -m, y: 0 }, { x: 0, y: m, vertical: true }, { x: 0, y: -m, vertical: true }); }
+    return { pecas: p, extras: [], marcas };
+  }
+  // Coordenada de uma grade 0..n com o vão do desenho reduzido (mantém 0, 1, 2 e n − 2, n − 1, n).
+  function seqGrade(n, red) { return g => (!red || g <= 2 ? g : g - (n - 2) + 3 + SEQ_GAP * 0.8); }
+  function seqMantem(n, red) { return g => !red || g <= 2 || g >= n - 2; }
+  function figMoldura(n, red) {
+    const e = 0.7, c = seqGrade(n, red), ok = seqMantem(n, red), p = [], marcas = [];
+    const bola = (a, b, g) => { if (ok(a) && ok(b)) p.push({ tipo: 'bola', x: c(a) * e, y: c(b) * e, grupo: g }); };
+    for (let a = 0; a < n; a++) bola(a, 0, 1);
+    for (let b = 0; b < n; b++) bola(n, b, 2);
+    for (let a = 1; a <= n; a++) bola(a, n, 3);
+    for (let b = 1; b <= n; b++) bola(0, b, 4);
+    if (red) { const m = (2.5 + SEQ_GAP * 0.4) * e, fim = c(n) * e; marcas.push({ x: m, y: 0 }, { x: m, y: fim }, { x: 0, y: m, vertical: true }, { x: fim, y: m, vertical: true }); }
+    return { pecas: p, extras: [], marcas };
+  }
+  function figQuadrado(n, red) {
+    const e = 0.7, c = seqGrade(n - 1, red), ok = seqMantem(n - 1, red), p = [], marcas = [];
+    for (let b = 0; b < n; b++) for (let a = 0; a < n; a++) if (ok(a) && ok(b)) p.push({ tipo: 'bola', x: c(a) * e, y: c(b) * e, grupo: b + 1 });
+    if (red) { const m = (2.5 + SEQ_GAP * 0.4) * e; marcas.push({ x: m, y: m, diagonal: true }); }
+    return { pecas: p, extras: [], marcas };
+  }
+  function figTriangular(n, red) {
+    const e = 0.7, v = 0.62, p = [], marcas = [];
+    const filas = red ? [1, 2, 3, n - 1, n] : seqUnidades(n, false);
+    const idx = f => (!red || f <= 3 ? f - 1 : f - (n - 1) + 3 + SEQ_GAP * 0.8);
+    const largo = (4 + SEQ_GAP) * e; // largura das fileiras compridas no desenho reduzido
+    filas.forEach(f => {
+      const y = -idx(f) * v;
+      if (red && f >= n - 1) {
+        for (let k = 0; k < 3; k++) p.push({ tipo: 'bola', x: -largo / 2 + k * e, y, grupo: f });
+        for (let k = 0; k < 2; k++) p.push({ tipo: 'bola', x: largo / 2 - k * e, y, grupo: f });
+        marcas.push({ x: 0.5 * e, y });
+      } else for (let k = 0; k < f; k++) p.push({ tipo: 'bola', x: (k - (f - 1) / 2) * e, y, grupo: f });
+    });
+    if (red) marcas.push({ x: 0, y: -(2.5 + SEQ_GAP * 0.4) * v, vertical: true });
+    return { pecas: p, extras: [], marcas };
+  }
+  const SEQ_GERA = { palitos: figPalitos, triangulos: figTriangulos, hexagonos: figHexagonos, mesas: figMesas, cruz: figCruz, moldura: figMoldura, quadrado: figQuadrado, triangular: figTriangular };
+  // Quantas peças o desenho reduzido mostra (o teste confere com a contagem na cena).
+  function seqFigura(fig, n) {
+    const d = SEQ_FIG[fig], red = n > d.teto, f = SEQ_GERA[fig](n, red);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const inc = (x, y, m) => { x0 = Math.min(x0, x - m); x1 = Math.max(x1, x + m); y0 = Math.min(y0, y - m); y1 = Math.max(y1, y + m); };
+    f.pecas.forEach(q => {
+      if (q.tipo === 'palito') { inc(q.x1, q.y1, 0.07); inc(q.x2, q.y2, 0.07); }
+      else inc(q.x, q.y, q.tipo === 'cubo' ? 0.4 : q.tipo === 'cadeira' ? 0.22 : 0.3);
+    });
+    f.extras.forEach(m => { inc(m.x0, m.y0, 0); inc(m.x1, m.y1, 0); });
+    f.marcas.forEach(m => inc(m.x, m.y, 0.3));
+    return Object.assign(f, { red, termo: d.termo(n), x0, x1, y0, y1 });
+  }
+  // ======== SEQUÊNCIAS: FUNÇÕES PURAS — fim ========
+
+  // ---- Análise do que a aba mostra agora (uma vez por reconstrução) ----
+  function seqAnalisar() {
+    const st = state.seq, sq = seqAtual(st), n = st.n;
+    const dif = sq.invalida ? null : seqDiferencas(sq, 6);
+    const exprs = st.expr.map(t => (t ? lerExpressao(t) : { vazio: true }));
+    const testes = exprs.map(e => (e.ast && !sq.invalida ? seqTestar(e, sq, n) : null));
+    const comp = exprs[0].ast && exprs[1].ast ? seqComparar(exprs[0], exprs[1], n) : null;
+    const termoN = sq.invalida ? NaN : sq.termo(n);
+    return { st, sq, n, dif, exprs, testes, comp, termoN, red: st.fonte === 'figura' && n > SEQ_FIG[st.fig].teto };
+  }
+  let seqUltima = null; // última análise (painel, testes)
+  let seqLayout = null; // caixa (no mundo) do que foi desenhado: vista 2D e enquadramento 3D
+
+  // ---- Desenho ----
+  const SEQ_GEO = {
+    caixa: sharedGeo(new THREE.BoxGeometry(1, 1, 1)),
+    bola: sharedGeo(new THREE.SphereGeometry(1, 18, 12)),
+    cadeira: sharedGeo(new THREE.CylinderGeometry(1, 1, 1, 18).rotateX(Math.PI / 2)), // eixo para a frente: de frente, um disco
+  };
+  const SEQ_COR_FIXA = 0xffc72c, SEQ_CORES = [0x4fc3f7, 0xe0483e];
+  const SEQ_TIPO_PECA = { palitos: 'palito', triangulos: 'palito', hexagonos: 'palito', mesas: 'cadeira', cruz: 'cubo', moldura: 'bola', quadrado: 'bola', triangular: 'bola' };
+  function seqCorPeca(def, grupo, revelar, ehMoldura) {
+    if (!revelar) return def.cor;
+    if (grupo === 0 && !ehMoldura) return SEQ_COR_FIXA;
+    return SEQ_CORES[grupo % 2];
+  }
+  // Tamanho dos rótulos na tela (px): o mesmo em qualquer figura; maior na TV e no modo aula.
+  function seqRotuloPx() {
+    const W = window.innerWidth || 1366;
+    let px = W >= 1600 ? 19 : (W <= 900 ? 13 : 15);
+    if (Lab.aula && Lab.aula.ativo) px *= 1.2;
+    return px;
+  }
+  function seqLargura(texto, hl) { return getLabelTexture(texto, '#fdf9f1', 'rgba(10,28,58,0.85)', 54, true).aspect * hl; }
+  function seqSprite(texto, hl, op) {
+    op = op || {};
+    const sp = makeTextSprite(texto, { scale: hl / 0.62, color: op.color || '#fdf9f1', bg: op.bg || 'rgba(10,28,58,0.85)', fontSize: 54 });
+    return sp;
+  }
+  // Uma "coisa" da fileira: figura k, cartão do termo k ou "…" (com os rótulos embaixo).
+  function seqItens(A, hl) {
+    const st = A.st, sq = A.sq, n = A.n, itens = [];
+    const fig = st.fonte === 'figura';
+    let posicoes;
+    if (fig) posicoes = n <= 3 ? [1, 2, 3] : n === 4 ? [1, 2, 3, 4] : [1, 2, 3, '…', n];
+    else posicoes = n <= 5 ? [1, 2, 3, 4, 5] : n === 6 ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, '…', n];
+    posicoes.forEach(k => {
+      if (k === '…') { itens.push({ tipo: 'gap', w: 1.2, h: 0.8, rotulos: [] }); return; }
+      const termo = sq.termo(k), ehN = k === n, rot = [];
+      let it;
+      if (fig) {
+        const f = seqFigura(st.fig, k);
+        it = { tipo: 'fig', k, f, w: f.x1 - f.x0, h: f.y1 - f.y0 };
+        rot.push({ t: `Figura ${num(k)}`, destaque: ehN });
+        rot.push({ t: `${seqNum(termo)} ${seqUn(sq.def, termo)}` });
+        if (f.red) rot.push({ t: '(desenho reduzido)', fraco: true });
+      } else {
+        const valor = seqNum(termo);
+        const vw = seqLargura(valor, hl * 1.35);
+        it = { tipo: 'cartao', k, valor, w: Math.max(1.5, vw + 0.5), h: Math.max(1.0, hl * 2.3) };
+        rot.push({ t: `posição ${num(k)}`, destaque: ehN });
+      }
+      A.testes.forEach((te, i) => {
+        if (!te) return;
+        const v = seqLimpo(avaliarExpr(A.exprs[i].ast, k)), ok = seqIgual(v, termo);
+        rot.push({ t: `${A.testes.filter(Boolean).length > 1 ? 'AB'[i] + ': ' : ''}${ok ? '✓' : '✗'} ${seqNum(v)}`, ok, falha: !ok });
+      });
+      it.rotulos = rot;
+      itens.push(it);
+    });
+    // diferença entre vizinhos (só entre posições seguidas)
+    for (let i = 1; i < itens.length; i++) {
+      const a = itens[i - 1], b = itens[i];
+      if (a.tipo === 'gap' || b.tipo === 'gap') continue;
+      const ta = sq.termo(a.k), tb = sq.termo(b.k);
+      let t;
+      if (!fig && st.tipo === 'multiplica' && ta !== 0) t = '×' + (st.q < 0 ? '(' + num(st.q) + ')' : num(st.q));
+      else t = seqSinal(seqLimpo(tb - ta));
+      b.difAntes = t;
+    }
+    return itens;
+  }
+  // Fileiras: uma (o mais comum) ou duas (celular em pé: 1, 2, 3 em cima; o resto embaixo).
+  function seqMontarLayout(A) {
+    const f = typeof freeRect === 'function' ? freeRect() : { w: 1366, h: 768, l: 0, r: 0, t: 0, b: 0 };
+    const fw = Math.max(50, f.w - f.l - f.r), fh = Math.max(50, f.h - f.t - f.b), px = seqRotuloPx();
+    const regra = A.st.revelar && !A.sq.invalida;
+    const medir = (hl, linhas) => {
+      const itens = seqItens(A, hl), gx = Math.max(0.7, 1.3 * hl), lh = 1.3 * hl;
+      itens.forEach(it => { it.lw = Math.max(0, ...it.rotulos.map(r => seqLargura(r.t, hl))); it.slot = Math.max(it.w, it.lw); });
+      const fil = linhas === 1 ? [itens] : (() => { const corte = A.st.fonte === 'figura' ? 3 : 5; return itens.length > corte ? [itens.slice(0, corte), itens.slice(corte)] : [itens]; })();
+      let W = 0, H = 0;
+      const rows = fil.map(row => {
+        const w = row.reduce((s, it) => s + it.slot, 0) + gx * (row.length - 1);
+        const hFig = Math.max(...row.map(it => it.h)), nl = Math.max(...row.map(it => it.rotulos.length));
+        const h = 1.5 * hl + hFig + 0.35 + nl * lh; // diferença em cima, figura, rótulos embaixo
+        W = Math.max(W, w); H += h;
+        return { row, w, h, hFig };
+      });
+      H += hl * 0.8 * (rows.length - 1);
+      if (regra) H += 1.6 * hl;
+      return { itens, rows, W: W + 0.6, H: H + 0.6, gx, lh, hl };
+    };
+    let melhor = null;
+    [1, 2].forEach(linhas => {
+      let hl = 0.4, m = null;
+      for (let it = 0; it < 7; it++) { m = medir(hl, linhas); const s = Math.min(fw / m.W, fh / m.H); hl = THREE.MathUtils.clamp(px / s, 0.05, 50); }
+      m = medir(hl, linhas);
+      m.esc = Math.min(fw / m.W, fh / m.H);
+      if (linhas === 2 && m.rows.length < 2) return;
+      if (!melhor || m.esc > melhor.esc * 1.08) melhor = m;
+    });
+    return Object.assign(melhor, { regra });
+  }
+  function buildSeqGroup(A) {
+    const g = new THREE.Group(), st = A.st, sq = A.sq;
+    const L = seqMontarLayout(A), hl = L.hl;
+    let y = L.H / 2 - 0.3;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const inc = (xa, ya, xb, yb) => { x0 = Math.min(x0, xa, xb); x1 = Math.max(x1, xa, xb); y0 = Math.min(y0, ya, yb); y1 = Math.max(y1, ya, yb); };
+    const rotulo = (texto, x, yy, op) => {
+      const sp = seqSprite(texto, hl, op);
+      sp.position.set(x, yy, 0.6);
+      sp.userData.seqRotulo = op && op.papel || 'rotulo';
+      g.add(sp);
+      inc(x - sp.userData.bw / 2, yy - sp.userData.bh / 2, x + sp.userData.bw / 2, yy + sp.userData.bh / 2);
+      return sp;
+    };
+    if (L.regra) {
+      const sp = rotulo(`Regra: ${sq.regra}`, 0, y - 0.6 * hl, { color: '#0a1c3a', bg: 'rgba(255,199,44,0.95)', papel: 'regra' });
+      sp.userData.regra = sq.regra;
+      y -= 1.6 * hl;
+    }
+    const revelar = st.revelar, def = sq.def, tipoPeca = st.fonte === 'figura' ? SEQ_TIPO_PECA[st.fig] : null;
+    L.rows.forEach((R, ri) => {
+      if (ri > 0) y -= hl * 0.8;
+      let x = -R.w / 2;
+      const yDif = y - 0.75 * hl, yBase = y - 1.5 * hl - R.hFig; // base da figura (embaixo)
+      R.row.forEach((it, ii) => {
+        const cx = x + it.slot / 2;
+        if (it.difAntes) {
+          const xm = x - L.gx / 2;
+          rotulo(it.difAntes, xm, yDif, { color: '#0a1c3a', bg: 'rgba(240,137,28,0.95)', papel: 'diferenca' }).userData.diferenca = it.difAntes;
+        }
+        if (it.tipo === 'gap') {
+          rotulo('…', cx, yBase + R.hFig / 2, { papel: 'reticencias' });
+        } else if (it.tipo === 'fig') {
+          const f = it.f, fg = new THREE.Group();
+          fg.userData.seqFigura = { k: it.k, termo: f.termo, reduzida: f.red, desenhadas: f.pecas.length };
+          const ox = cx - (f.x0 + f.x1) / 2, oy = yBase + (R.hFig - it.h) / 2 - f.y0;
+          f.pecas.forEach(q => {
+            const cor = seqCorPeca(def, q.grupo, revelar, st.fig === 'moldura');
+            let m;
+            if (q.tipo === 'palito') {
+              const dx = q.x2 - q.x1, dy = q.y2 - q.y1, len = Math.hypot(dx, dy);
+              m = new THREE.Mesh(SEQ_GEO.caixa, stdMat(cor));
+              m.scale.set(len + 0.06, 0.11, 0.11);
+              m.position.set(ox + (q.x1 + q.x2) / 2, oy + (q.y1 + q.y2) / 2, 0);
+              m.rotation.z = Math.atan2(dy, dx);
+            } else if (q.tipo === 'cubo') {
+              m = new THREE.Mesh(SEQ_GEO.caixa, stdMat(cor));
+              m.scale.set(0.76, 0.76, 0.76);
+              m.position.set(ox + q.x, oy + q.y, 0);
+            } else if (q.tipo === 'cadeira') {
+              m = new THREE.Mesh(SEQ_GEO.cadeira, stdMat(cor));
+              m.scale.set(0.22, 0.22, 0.3);
+              m.position.set(ox + q.x, oy + q.y, 0);
+            } else {
+              m = new THREE.Mesh(SEQ_GEO.bola, stdMat(cor));
+              m.scale.setScalar(0.28);
+              m.position.set(ox + q.x, oy + q.y, 0);
+            }
+            m.userData.peca = { k: it.k, grupo: q.grupo, tipo: q.tipo };
+            fg.add(m);
+          });
+          f.extras.forEach(e => {
+            const m = new THREE.Mesh(SEQ_GEO.caixa, stdMat(0x8b5a2b));
+            m.scale.set(e.x1 - e.x0, e.y1 - e.y0, 0.5);
+            m.position.set(ox + (e.x0 + e.x1) / 2, oy + (e.y0 + e.y1) / 2, -0.1);
+            m.userData.mesa = true;
+            fg.add(m);
+          });
+          f.marcas.forEach(mk => {
+            const sp = seqSprite(mk.vertical ? '⋮' : mk.diagonal ? '⋱' : '…', hl * 0.9, { bg: 'rgba(10,28,58,0.0)' });
+            sp.position.set(ox + mk.x, oy + mk.y, 0.6);
+            sp.userData.seqRotulo = 'reticencias';
+            fg.add(sp);
+          });
+          if (it.k === A.n) { // moldura da figura n
+            const pad = 0.18, w = f.x1 - f.x0 + 2 * pad, h = f.y1 - f.y0 + 2 * pad;
+            const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2], [-w / 2, -h / 2]].map(([a, b]) => new THREE.Vector3(cx + a, oy + (f.y0 + f.y1) / 2 + b, -0.45));
+            const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xffc72c }));
+            ln.userData.molduraN = true;
+            fg.add(ln);
+            inc(cx - w / 2, oy + (f.y0 + f.y1) / 2 - h / 2, cx + w / 2, oy + (f.y0 + f.y1) / 2 + h / 2);
+          }
+          g.add(fg);
+          inc(ox + f.x0, oy + f.y0, ox + f.x1, oy + f.y1);
+        } else { // cartão do termo
+          const m = new THREE.Mesh(SEQ_GEO.caixa, stdMat(it.k === A.n ? 0xc7372e : 0x163a72));
+          const h = it.h, cy = yBase + R.hFig / 2;
+          m.scale.set(it.w, h, 0.2);
+          m.position.set(cx, cy, 0);
+          m.userData.cartao = { k: it.k, valor: it.valor };
+          g.add(m);
+          const sp = seqSprite(it.valor, hl * 1.35);
+          sp.position.set(cx, cy, 0.6);
+          sp.userData.seqRotulo = 'valor';
+          sp.userData.termo = { k: it.k, valor: it.valor };
+          g.add(sp);
+          inc(cx - it.w / 2, cy - h / 2, cx + it.w / 2, cy + h / 2);
+        }
+        let yr = yBase - 0.35 - 0.5 * hl;
+        it.rotulos.forEach(r => {
+          const op = r.destaque ? { color: '#0a1c3a', bg: 'rgba(255,199,44,0.95)' } : r.ok ? { color: '#0a1c3a', bg: 'rgba(62,207,142,0.95)' } : r.falha ? { color: '#ffffff', bg: 'rgba(199,55,46,0.95)' } : r.fraco ? { color: '#a9b7d1' } : null;
+          const sp = rotulo(r.t, cx, yr, Object.assign({ papel: r.ok !== undefined || r.falha ? 'teste' : 'rotulo' }, op || {}));
+          sp.userData.k = it.k;
+          yr -= L.lh;
+        });
+        x += it.slot + L.gx;
+      });
+      y -= R.h;
+    });
+    seqLayout = { x0, x1, y0, y1, hl, linhas: L.rows.length };
+    return g;
+  }
+
+  // ---- Painel, letreiro e controles ----
+  function seqTabelaHTML(A) {
+    const sq = A.sq, n = A.n, fig = A.st.fonte === 'figura';
+    if (sq.invalida) return '<span style="color:var(--ink-soft)">Digite o termo geral (por exemplo, n² + 1) para ver os termos.</span>';
+    const pos = [1, 2, 3, 4, 5, 6];
+    if (n > 7) pos.push('…', n); else if (n === 7) pos.push(7);
+    const cel = (v, cls) => `<td${cls ? ` class="${cls}"` : ''}>${v}</td>`;
+    const lin = [];
+    lin.push(`<tr><th>${fig ? 'Figura' : 'Posição'}</th>${pos.map(k => cel(k === '…' ? '…' : num(k), k === n ? 'seq-n' : '')).join('')}</tr>`);
+    lin.push(`<tr><th>${fig ? 'Quantidade' : 'Termo'}</th>${pos.map(k => cel(k === '…' ? '…' : seqNum(sq.termo(k)), k === n ? 'seq-n' : '')).join('')}</tr>`);
+    const difDe = (k, i) => (i === 0 || k === '…' || pos[i - 1] === '…' ? '' : seqSinal(seqLimpo(sq.termo(k) - sq.termo(pos[i - 1]))));
+    lin.push(`<tr class="seq-dif"><th>Diferença</th>${pos.map((k, i) => cel(difDe(k, i))).join('')}</tr>`);
+    if (A.dif && !A.dif.constante && A.dif.d2constante) {
+      const d2 = (k, i) => (i < 2 || k === '…' || pos[i - 1] === '…' || pos[i - 2] === '…' ? '' : seqSinal(seqLimpo(sq.termo(k) - 2 * sq.termo(pos[i - 1]) + sq.termo(pos[i - 2]))));
+      lin.push(`<tr class="seq-dif"><th>Diferença das diferenças</th>${pos.map((k, i) => cel(d2(k, i))).join('')}</tr>`);
+    }
+    A.testes.forEach((te, i) => {
+      if (!te) return;
+      const e = A.exprs[i];
+      lin.push(`<tr><th>${e.texto}</th>${pos.map(k => {
+        if (k === '…') return cel('…');
+        const v = seqLimpo(avaliarExpr(e.ast, k)), ok = seqIgual(v, sq.termo(k));
+        return cel(`${ok ? '✓' : '✗'} ${seqNum(v)}`, ok ? 'seq-ok' : 'seq-falha');
+      }).join('')}</tr>`);
+    });
+    return `<table class="prop-table seq-tabela">${lin.join('')}</table>`;
+  }
+  function seqDifTexto(A) {
+    const d = A.dif;
+    if (!d) return '—';
+    if (A.st.fonte === 'numeros' && A.st.tipo === 'multiplica') return d.razaoConstante ? `×${A.st.q < 0 ? '(' + num(A.st.q) + ')' : num(A.st.q)} (multiplica sempre pelo mesmo)` : `${d.d1.slice(0, 4).map(seqSinal).join(', ')} (não é constante)`;
+    if (d.constante) return `${seqSinal(d.d1[0])} (sempre a mesma)`;
+    return `${d.d1.slice(0, 4).map(seqSinal).join(', ')}, … (não é constante)`;
+  }
+  function seqRegraHTML(A) {
+    const st = A.st, sq = A.sq;
+    if (sq.invalida) return '';
+    if (!st.revelar) return 'Primeiro a turma tenta. Depois, toque em <b>Mostrar a regra</b>: a diferença entre os termos vira o número que multiplica n.';
+    const d = A.dif, out = [];
+    const t1 = sq.termo(1);
+    if (sq.lin && d.constante) {
+      const [a, b] = sq.lin;
+      if (a === 0) out.push(`Todos os termos são iguais a ${num(b)}.`);
+      else {
+        out.push(`A cada ${st.fonte === 'figura' ? 'figura' : 'posição'}, ${a > 0 ? 'entram' : 'saem'} ${num(Math.abs(a))}: a expressão tem <b>${seqCoefN(a)}</b>.`);
+        out.push(`Na ${st.fonte === 'figura' ? 'figura' : 'posição'} 1, ${num(a)} · 1 = ${num(a)}, e o termo é ${num(t1)}: ${b === 0 ? 'não falta nada' : (b > 0 ? 'somamos ' + num(b) : 'tiramos ' + num(Math.abs(b)))}.`);
+      }
+    } else if (sq.fonte === 'figura') {
+      out.push(`Os aumentos não são iguais (${d.d1.slice(0, 3).map(seqSinal).join(', ')}…): não é do tipo "número · n + número".`);
+    } else if (st.tipo === 'multiplica') {
+      out.push(`Cada termo é o anterior × ${st.q < 0 ? '(' + num(st.q) + ')' : num(st.q)}: do 1º ao termo n, multiplica-se n ${MENOS} 1 vezes.`);
+    } else if (sq.grau !== null && sq.grau >= 2) {
+      out.push('Os aumentos não são iguais: não é do tipo "número · n + número".');
+    }
+    out.push(`Regra: <b>${sq.regra}</b>${sq.fonte === 'figura' ? ' — ' + sq.porque + '.' : ''}`);
+    if (st.fonte === 'numeros' && st.tipo === 'soma' && st.r !== 0) out.push(`(É o mesmo que ${num(st.a1)} + (n ${MENOS} 1) · ${parN(st.r)}: o 1º termo mais n ${MENOS} 1 saltos de ${parN(st.r)}.)`);
+    const n = A.n;
+    if (isFinite(A.termoN)) out.push(`Na posição ${num(n)}: ${seqContaN(sq, n)} = ${seqNum(A.termoN)}.`);
+    return out.join('<br>');
+  }
+  // A regra com n trocado pelo número: 3 · 30 + 1; 30²; 30 · 31 / 2; 2 · 3⁴ (até 10 de expoente)
+  function seqContaN(sq, n) {
+    const N = num(n);
+    if (sq.lin && !(sq.fonte === 'numeros' && sq.tipo === 'expressao')) {
+      const [a, b] = sq.lin;
+      if (a === 0) return num(b);
+      const an = Math.abs(a) === 1 ? (a < 0 ? MENOS : '') + N : num(a) + ' · ' + N;
+      if (b === 0) return an;
+      if (a < 0 && b > 0) return `${num(b)} ${MENOS} ${Math.abs(a) === 1 ? N : num(Math.abs(a)) + ' · ' + N}`;
+      return `${an} ${b < 0 ? MENOS : '+'} ${num(Math.abs(b))}`;
+    }
+    if (sq.fonte === 'figura') return sq.regra === 'n²' ? `${N}²` : `${N} · ${num(n + 1)} / 2`;
+    if (sq.tipo === 'multiplica') return `${num(sq.a1)} · ${sq.q < 0 ? '(' + num(sq.q) + ')' : num(sq.q)}^${num(n - 1)}`.replace(/\^(\d+)$/, (m, e) => (e.length <= 2 ? [...e].map(c => '⁰¹²³⁴⁵⁶⁷⁸⁹'[+c]).join('') : '^' + e));
+    return sq.regra.replace(/([a-zà-ÿ])\s*\(/gi, '$1 · (').replace(/(\d|\))\s*([a-zà-ÿ])/gi, '$1 · $2').replace(/[a-zà-ÿ]/gi, N);
+  }
+  function seqTesteHTML(A) {
+    const ok = A.exprs.map(e => e.ast).filter(Boolean);
+    if (!ok.length) return 'Digite uma expressão (por exemplo, a que a turma propôs) e toque em <b>Testar termo a termo</b>: o laboratório confere posição por posição.';
+    const fig = A.st.fonte === 'figura', out = [];
+    A.testes.forEach((te, i) => {
+      if (!te) return;
+      const e = A.exprs[i], nome = `<b>${e.texto}</b>`;
+      if (te.confere) out.push(`✓ ${nome} confere em todas as posições testadas (1 a ${SEQ_POS_TESTE}${A.n > SEQ_POS_TESTE ? ' e ' + num(A.n) : ''})${te.equivalente ? ': dá sempre o mesmo número que a regra.' : '.'}`);
+      else {
+        const f = te.falha, un = fig ? ' ' + seqUn(A.sq.def, f.esperado) : '';
+        out.push(`✗ ${nome} falha ${fig ? 'na figura' : 'na posição'} ${num(f.n)}: dá ${seqNum(f.obtido)}, mas ${fig ? 'são' : 'o termo é'} ${seqNum(f.esperado)}${un}.` +
+          (f.n > 1 ? ` (Até ${fig ? 'a figura' : 'a posição'} ${num(f.n - 1)} ela conferia.)` : ''));
+      }
+    });
+    if (A.comp) out.push(A.comp.equivalentes ? 'As duas expressões dão sempre o mesmo número: são equivalentes.' : A.comp.iguais ? `As duas dão o mesmo número nas posições 1 a ${SEQ_POS_TESTE}.` : `As duas são diferentes: na posição ${num(A.comp.n)}, A dá ${seqNum(A.comp.v1)} e B dá ${seqNum(A.comp.v2)}.`);
+    return out.join('<br>');
+  }
+  function seqProcuraHTML(A) {
+    const p = A.st.procura;
+    if (!p) return 'Digite um número e toque em <b>Procurar</b>: o laboratório resolve a equação “regra = número” e diz a posição.';
+    return p.passos.join('<br>') + (p.achou ? `<br><b>${num(p.V)} ${p.todas ? 'aparece em todas as posições' : 'está na posição ' + num(p.n)}</b>.` : '');
+  }
+  function seqLetreiro(A) {
+    const st = A.st, sq = A.sq, n = A.n;
+    if (sq.invalida) return 'Digite o termo geral da sequência';
+    const conta = st.revelar ? seqContaN(sq, n) + ' = ' : '';
+    let s = st.fonte === 'figura' ? `Figura ${num(n)}: ${conta}${seqNum(A.termoN)} ${seqUn(sq.def, A.termoN)}` : `Posição ${num(n)}: ${conta}${seqNum(A.termoN)}`;
+    if (A.red) s += ' (desenho reduzido)';
+    const te = A.testes[0];
+    if (te) s += te.confere ? ` · ${A.exprs[0].texto} confere` : ` · ${A.exprs[0].texto} falha ${st.fonte === 'figura' ? 'na figura' : 'na posição'} ${num(te.falha.n)}`;
+    return s;
+  }
+  function updateSeqPanel(A) {
+    seqUltima = A;
+    const st = A.st, sq = A.sq;
+    const fig = st.fonte === 'figura';
+    document.getElementById('seqStatTitulo').innerHTML = `<span class="ico">◆</span> ${fig ? SEQ_FIG[st.fig].nome : st.tipo === 'soma' ? 'Soma sempre o mesmo' : st.tipo === 'multiplica' ? 'Multiplica sempre pelo mesmo' : 'Termo geral digitado'}`;
+    document.getElementById('seqTabela').innerHTML = seqTabelaHTML(A);
+    document.getElementById('seqStatN').textContent = num(A.n);
+    document.getElementById('seqStatTermo').textContent = sq.invalida ? '—' : seqNum(A.termoN) + (fig ? ' ' + seqUn(sq.def, A.termoN) : '');
+    document.getElementById('seqStatDif').textContent = seqDifTexto(A);
+    document.getElementById('seqRegraBox').innerHTML = seqRegraHTML(A);
+    document.getElementById('seqTesteBox').innerHTML = seqTesteHTML(A);
+    document.getElementById('seqProcuraBox').innerHTML = seqProcuraHTML(A);
+    updateShapeNameBanner(seqLetreiro(A));
+  }
+  // Botões e caixas conforme o estado (troca de tipo, modo aula).
+  function syncSeqUI() {
+    const st = state.seq;
+    const marca = (sel, attr, val) => document.querySelectorAll(sel).forEach(b => { const on = b.dataset[attr] === val; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    marca('.seq-fonte-btn', 'fonte', st.fonte);
+    marca('.seq-fig-btn', 'fig', st.fig);
+    marca('.seq-tipo-btn', 'tipo', st.tipo);
+    document.getElementById('seqFigurasBox').classList.toggle('hidden', st.fonte !== 'figura');
+    document.getElementById('seqNumerosBox').classList.toggle('hidden', st.fonte !== 'numeros');
+    const tipo = st.fonte === 'numeros' ? st.tipo : null;
+    document.getElementById('seqA1Slider').closest('.row').classList.toggle('hidden', !(tipo === 'soma' || tipo === 'multiplica'));
+    document.getElementById('seqRSlider').closest('.row').classList.toggle('hidden', tipo !== 'soma');
+    document.getElementById('seqQSlider').closest('.row').classList.toggle('hidden', tipo !== 'multiplica');
+    document.getElementById('seqTermoGeralRow').classList.toggle('hidden', tipo !== 'expressao');
+    setSliderShown('seqNSlider', 'seqNVal', st.n);
+    setSliderShown('seqA1Slider', 'seqA1Val', st.a1);
+    setSliderShown('seqRSlider', 'seqRVal', st.r);
+    setSliderShown('seqQSlider', 'seqQVal', st.q);
+    const rb = document.getElementById('seqRevelarBtn');
+    rb.classList.toggle('active', !!st.revelar);
+    rb.setAttribute('aria-pressed', st.revelar ? 'true' : 'false');
+    rb.textContent = st.revelar ? '🙈 Esconder a regra' : '👁 Mostrar a regra (diferença e expressão)';
+    ['seqExpr1', 'seqExpr2'].forEach((id, i) => { const el = document.getElementById(id); el.value = st.expr[i] || ''; seqAvisoTexto(id, '', null); });
+    document.getElementById('seqTermoGeral').value = st.termoGeral || '';
+    seqAvisoTexto('seqTermoGeral', '', null);
+    document.getElementById('seqAlvoInput').value = st.procura ? num(st.procura.V) : '';
+    seqAvisoTexto('seqAlvoInput', '', null);
+  }
+  function seqAvisoTexto(id, msg, tipo) {
+    const box = document.getElementById(id), el = document.getElementById(id + 'Aviso');
+    if (box) { box.classList.toggle('invalido', tipo === 'invalido'); box.setAttribute('aria-invalid', tipo === 'invalido' ? 'true' : 'false'); }
+    if (el) { el.textContent = msg ? (tipo === 'nota' ? 'ℹ ' : '⚠ ') + msg : ''; el.classList.toggle('hidden', !msg); el.classList.toggle('nota', tipo === 'nota'); }
+  }
+  // Posição n: qualquer natural de 1 a 1 milhão (a figura grande é desenhada reduzida).
+  function validarPosicao(v) {
+    if (!Number.isInteger(v)) return `A posição é um número natural (1, 2, 3, …): ${num(v)} não é posição.`;
+    if (v < 1) return `As posições começam em 1: não existe ${state.seq.fonte === 'figura' ? 'figura' : 'termo'} na posição ${num(v)}.`;
+    if (v > SEQ_N_MAX) return 'Use uma posição de até 1.000.000 (1 milhão).';
+    const t = seqAtual().termo(v);
+    if (isFinite(t) && Math.abs(t) > SEQ_VALOR_MAX || (!isFinite(t) && !seqAtual().invalida)) return `Na posição ${num(v)} o termo passaria de 1 quatrilhão (1.000.000.000.000.000): o computador já não guarda todos os algarismos. Use uma posição menor.`;
+    return null;
+  }
+  CAMPOS.seqNSlider = { valId: 'seqNVal', casas: 0, validar: validarPosicao, aplicar: v => { state.seq.n = v; state.seq.procura = null; },
+    aviso: () => {
+      const st = state.seq;
+      if (st.fonte === 'figura' && st.n > SEQ_FIG[st.fig].teto) {
+        const d = SEQ_FIG[st.fig], t = d.termo(st.n);
+        return { msg: `Acima da figura ${d.teto} o desenho fica reduzido (o começo, “…” e o fim da figura). As contas valem para a figura ${num(st.n)} inteira: ${seqNum(t)} ${seqUn(d, t)}.`, marca: false };
+      }
+      const t = seqAtual().termo(st.n);
+      if (!seqAtual().invalida && (!isFinite(t) || Math.abs(t) > SEQ_VALOR_MAX)) return { msg: 'Nesta posição o termo passa de 1 quatrilhão: use uma posição menor.' };
+      return null;
+    } };
+  const seqLimite = v => (Math.abs(v) > LIMITE ? MSG_LIMITE : null);
+  CAMPOS.seqA1Slider = { valId: 'seqA1Val', validar: seqLimite, aplicar: v => { state.seq.a1 = v; state.seq.procura = null; } };
+  CAMPOS.seqRSlider = { valId: 'seqRVal', validar: seqLimite, aplicar: v => { state.seq.r = v; state.seq.procura = null; },
+    aviso: () => (state.seq.r === 0 ? { msg: 'Somando 0, todos os termos são iguais ao 1º (sequência constante).', marca: false } : null) };
+  CAMPOS.seqQSlider = { valId: 'seqQVal', validar: v => (Math.abs(v) > 1000 ? 'Use um número entre −1.000 e 1.000 para multiplicar: os termos crescem muito depressa.' : null),
+    aplicar: v => { state.seq.q = v; state.seq.procura = null; },
+    aviso: () => {
+      const q = state.seq.q;
+      if (q === 0) return { msg: 'Multiplicando por 0, todos os termos depois do 1º valem 0.', marca: false };
+      if (q === 1) return { msg: 'Multiplicando por 1, todos os termos são iguais ao 1º.', marca: false };
+      if (q < 0) return { msg: 'Multiplicando por um número negativo, os sinais se alternam (+, −, +, −…).', marca: false };
+      return null;
+    } };
+
+  document.querySelectorAll('.seq-fonte-btn').forEach(b => b.addEventListener('click', () => { state.seq.fonte = b.dataset.fonte; state.seq.procura = null; syncSeqUI(); scheduleReframe(); }));
+  document.querySelectorAll('.seq-fig-btn').forEach(b => b.addEventListener('click', () => { state.seq.fig = b.dataset.fig; state.seq.procura = null; syncSeqUI(); scheduleReframe(); }));
+  document.querySelectorAll('.seq-tipo-btn').forEach(b => b.addEventListener('click', () => { state.seq.tipo = b.dataset.tipo; state.seq.procura = null; syncSeqUI(); scheduleReframe(); }));
+  // Expressões da turma: guardadas como foram digitadas; erro de escrita → aviso, nada muda.
+  function seqLerCaixaExpr(i) {
+    const id = i === 0 ? 'seqExpr1' : 'seqExpr2', txt = document.getElementById(id).value;
+    const e = lerExpressao(txt);
+    if (e.erro) { seqAvisoTexto(id, e.erro, 'invalido'); return false; }
+    seqAvisoTexto(id, '', null);
+    state.seq.expr[i] = e.vazio ? '' : String(txt).trim();
+    return true;
+  }
+  function seqTestarAgora() { const a = seqLerCaixaExpr(0), b = seqLerCaixaExpr(1); if (a || b) scheduleRebuild(); }
+  ['seqExpr1', 'seqExpr2'].forEach((id, i) => {
+    const el = document.getElementById(id);
+    el.addEventListener('change', () => { if (seqLerCaixaExpr(i)) scheduleRebuild(); });
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') { if (seqLerCaixaExpr(i)) scheduleRebuild(); } });
+  });
+  document.getElementById('seqTestarBtn').addEventListener('click', seqTestarAgora);
+  document.getElementById('seqLimparBtn').addEventListener('click', () => { state.seq.expr = ['', '']; syncSeqUI(); scheduleRebuild(); });
+  function seqLerTermoGeral() {
+    const el = document.getElementById('seqTermoGeral'), e = lerExpressao(el.value);
+    if (e.erro || e.vazio) { seqAvisoTexto('seqTermoGeral', e.erro || 'Digite o termo geral, por exemplo n² + 1 ou 3n − 2.', 'invalido'); return; }
+    seqAvisoTexto('seqTermoGeral', '', null);
+    state.seq.termoGeral = String(el.value).trim(); state.seq.procura = null;
+    const t = seqAtual().termo(state.seq.n);
+    if (!isFinite(t)) seqAvisoTexto('seqTermoGeral', `Na posição ${num(state.seq.n)} a expressão não dá um número (divisão por zero?).`, 'nota');
+    scheduleReframe();
+  }
+  document.getElementById('seqTermoGeral').addEventListener('change', seqLerTermoGeral);
+  document.getElementById('seqTermoGeral').addEventListener('keydown', e => { if (e.key === 'Enter') seqLerTermoGeral(); });
+  document.getElementById('seqRevelarBtn').addEventListener('click', () => { state.seq.revelar = !state.seq.revelar; syncSeqUI(); scheduleRebuild(); });
+  // Procurar: em que posição aparece o número? Achou: a figura (o termo) dessa posição aparece.
+  function seqProcurarAgora() {
+    const el = document.getElementById('seqAlvoInput'), V = lerNumero(el.value);
+    if (isNaN(V)) { seqAvisoTexto('seqAlvoInput', MSG_NAO_NUMERO, 'invalido'); return; }
+    if (Math.abs(V) > SEQ_VALOR_MAX) { seqAvisoTexto('seqAlvoInput', 'Use um número de até 1 quatrilhão.', 'invalido'); return; }
+    const sq = seqAtual();
+    if (sq.invalida) { seqAvisoTexto('seqAlvoInput', 'Primeiro digite o termo geral da sequência.', 'invalido'); return; }
+    seqAvisoTexto('seqAlvoInput', '', null);
+    const r = Object.assign({ V }, seqProcurar(sq, V));
+    if (r.achou && !r.todas) { state.seq.n = r.n; setSliderShown('seqNSlider', 'seqNVal', r.n); }
+    state.seq.procura = r;
+    scheduleRebuild();
+  }
+  document.getElementById('seqProcurarBtn').addEventListener('click', seqProcurarAgora);
+  document.getElementById('seqAlvoInput').addEventListener('keydown', e => { if (e.key === 'Enter') seqProcurarAgora(); });
+
+  // Vista 2D: a área livre sem os botões da vista, a caneta e o letreiro (o que custar menos à figura).
+  function retanguloCaneta(f) {
+    const el = document.getElementById('annotateToolbar');
+    if (!el || !el.getBoundingClientRect) return null;
+    const rb = el.getBoundingClientRect(), rc = container.getBoundingClientRect();
+    if (!(rb.width > 0 && rb.height > 0) || rb.width > f.w * 0.6 || rb.height > f.h * 0.6) return null;
+    return { l: rb.left - rc.left, t: rb.top - rc.top, r: rb.right - rc.left, b: rb.bottom - rc.top };
+  }
+  // Abas ‹ › dos painéis (no computador): o rótulo que caísse embaixo delas ficaria escondido.
+  function retanguloAbaPainel(id, f) {
+    const el = document.getElementById(id);
+    if (!el || !el.getBoundingClientRect || window.innerWidth <= 900) return null;
+    const rb = el.getBoundingClientRect(), rc = container.getBoundingClientRect();
+    if (!(rb.width > 0 && rb.height > 0) || rb.width > f.w * 0.3 || rb.height > f.h * 0.4) return null;
+    return { l: rb.left - rc.left, t: rb.top - rc.top, r: rb.right - rc.left, b: rb.bottom - rc.top };
+  }
+  function seqOcupados(f) { return [retanguloBotoesVista(f), retanguloLetreiro(f, null), retanguloCaneta(f), retanguloAbaPainel('controlsToggle', f), retanguloAbaPainel('statsToggle', f)]; }
+  // Fase 7b (como na piscina, 29/12 b): quando nenhuma borda empurrada deixa 30% da cena, areasLivres()
+  // devolve a área sem empurrar, por trás do letreiro (ou dos botões). Em 412×915, no modo aula com a
+  // gaveta aberta (cena de ~170 px), era essa a escolhida e o letreiro cobria "Regra: 3n + 1" e o "+3".
+  // Agora as áreas que passam por trás de algo ocupado só contam se não sobra nenhuma outra.
+  function areasSeq(f) {
+    const ocupados = seqOcupados(f), todas = areasLivres(f, ocupados);
+    seqReservaLetreiro = ocupados[1] || null;
+    const cruza = a => ocupados.some(o => o && o.r > a.l && o.l < a.w - a.r && o.b > a.t && o.t < a.h - a.b);
+    const limpas = todas.filter(a => !cruza(a));
+    return limpas.length ? limpas : todas;
+  }
+  // O letreiro voltou do "ⓘ" (ou foi para ele) depois do último enquadramento: reenquadra uma vez, se o
+  // professor não girou/aproximou a vista nem arrastou o letreiro.
+  function conferirReservaSeq() {
+    if (!ehSeq() || camAnim || !planeGroup.children.length) return;
+    const el = document.getElementById('shapeNameBanner');
+    if (el && el.style && el.style.transform === 'none') return; // arrastado pelo professor
+    const r = retanguloLetreiro(freeRect(), null), q = seqReservaLetreiro;
+    if (!r === !q && (!r || (r.b <= q.b + 1 && r.t >= q.t - 1 && r.l >= q.l - 1 && r.r <= q.r + 1))) return;
+    refitOrtho(true); // 3D: se não girou/aproximou; 2D: se não mexeu no zoom
+    requestRender();
+  }
+  function freeRectSeq(box) {
+    const f = freeRect(), opcoes = areasSeq(f);
+    const unidPorPx = o => Math.max(box.w / (o.w - o.l - o.r), box.h / (o.h - o.t - o.b));
+    return opcoes.reduce((m, o) => (unidPorPx(o) < unidPorPx(m) - 1e-12 ? o : m));
+  }
+  // Vista 3D: a mesma direção de sempre; a câmera só anda até tudo caber fora dos botões e do letreiro.
+  function ehSeq() { return state.mode === 'seq'; }
+  function pontosSeq3D() {
+    const pts = [];
+    planeGroup.updateMatrixWorld(true);
+    const bb = new THREE.Box3(), p = new THREE.Vector3();
+    planeGroup.traverse(o => {
+      if ((o.isMesh || o.isLine) && o.geometry) {
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        bb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+        for (const x of [bb.min.x, bb.max.x]) for (const y of [bb.min.y, bb.max.y]) for (const z of [bb.min.z, bb.max.z]) pts.push(new THREE.Vector3(x, y, z));
+      } else if (o.isSprite && o.userData.bh) {
+        o.getWorldPosition(p);
+        const hw = o.userData.bw / 2, hh = o.userData.bh / 2;
+        for (const [a, c] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) pts.push(p.clone().addScaledVector(_vRight, a * hw).addScaledVector(_vUp, c * hh));
+      }
+    });
+    return pts;
+  }
+  function enquadrarSeq3D() {
+    if (!ehSeq() || !planeGroup.children.length) return false;
+    baseCameraPadrao();
+    const pts = pontosSeq3D();
+    if (!pts.length) return false;
+    const f = freeRect(), areas = areasSeq(f);
+    let melhor = null;
+    areas.forEach(a => { const k = camaraQueCabe(pts, a); if (k && (!melhor || k.dist < melhor.dist - 1e-9)) melhor = k; });
+    if (!melhor) { frameOn(defaultFramingCenter(), defaultFramingRadius(), false); return true; }
+    const vfov = THREE.MathUtils.degToRad(FOV3D), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+    frameOn(melhor.target, melhor.dist * Math.sin(Math.min(vfov, hfov) / 2), false);
+    return true;
+  }
+  const SEQ_API = { SEQ_FIG, SEQ_FIG_ORDEM, SEQ_POS_TESTE, SEQ_N_MAX, lerExpressao, avaliarExpr, grauExpr, seqAtual, seqDiferencas, seqTestar, seqComparar, seqProcurar, seqFigura, seqLinearTexto,
+    get ultima() { return seqUltima; }, get layout() { return seqLayout; } };
+
   // ---------------- Make every slider's value directly typeable ----------------
   // Aceita vírgula ou ponto ("2,5" ou "2.5"), "−" ou "-", e mostra no padrão brasileiro. O valor
   // digitado vale mesmo fora do intervalo do deslizante (Fase 4b): não é cortado.
@@ -4770,6 +5767,15 @@
     aulaRefazer(true);
   }
   function aulaTorneiras(n) { clicar(`.tap-count-btn[data-n="${n}"]`); aulaRefazer(false); }
+  // Sequências: figura ou números, posição n; a regra escondida, sem expressão testada, sem procura.
+  function aulaSeq(op) {
+    Object.assign(state.seq, { fonte: 'figura', fig: 'palitos', tipo: 'soma', a1: 2, r: 5, q: 3, n: 3, revelar: false, expr: ['', ''], procura: null, termoGeral: 'n² + 3' }, op || {});
+    syncSeqUI();
+    aulaRefazer(true);
+  }
+  function aulaSeqMudar(m) { Object.assign(state.seq, m); syncSeqUI(); aulaRefazer(false); }
+  function aulaSeqTestar(txt) { document.getElementById('seqExpr1').value = txt; clicar('#seqTestarBtn'); aulaRefazer(false); }
+  function aulaSeqProcurar(v) { document.getElementById('seqAlvoInput').value = v; clicar('#seqProcurarBtn'); aulaRefazer(false); }
 
   const M = MENOS;
   const PERGUNTAS_AULA = {
@@ -4925,6 +5931,48 @@
         resposta: '2 min 24 s: 12 ÷ 5 = 2,4 min.',
         porque: 'Torneiras × minutos dá sempre 12, então são 12 ÷ 5 = 2,4 min. E 0,4 min é 0,4 × 60 = 24 s, e não 40 s.' },
     ],
+    'sequencias': [
+      { id: 'seq-palitos-30',
+        pergunta: 'Os quadrados de palitos têm 4, 7 e 10 palitos nas figuras 1, 2 e 3. Seguindo o padrão, quantos palitos terá a <b>Figura 30</b>?',
+        alternativas: ['90', '120', '91', '94'],
+        correta: 2,
+        preparar() { aulaSeq({ fig: 'palitos', n: 3 }); },
+        fazer() { aulaSeqMudar({ n: 30, revelar: true }); return 'Mudei a posição para n = 30 (o desenho fica reduzido) e mostrei a regra.'; },
+        resposta: '91 palitos: 3 · 30 + 1 = 91.',
+        porque: 'A cada figura entram 3 palitos, e há 1 palito do começo: 3n + 1. Quem fez 3 · 30 esqueceu esse palito; quem fez 4 · 30 contou duas vezes os lados que os quadrados dividem.' },
+      { id: 'seq-expressao',
+        pergunta: 'Na sequência <b>2, 7, 12, 17, …</b>, qual expressão dá o termo da posição <b>n</b>?',
+        alternativas: ['n + 5', `5n ${M} 3`, '5n + 2', '2n + 5'],
+        correta: 1,
+        preparar() { aulaSeq({ fonte: 'numeros', tipo: 'soma', a1: 2, r: 5, n: 4 }); },
+        fazer() { aulaSeqMudar({ revelar: true }); return 'Mostrei a regra: a diferença +5 vira o 5 de 5n.'; },
+        resposta: `5n ${M} 3: na posição 1, 5 · 1 ${M} 3 = 2.`,
+        porque: `Somando 5 a cada termo, a expressão tem 5n. Na posição 1, 5n dá 5, mas o termo é 2: tiramos 3.` },
+      { id: 'seq-quermesse',
+        pergunta: 'Na quermesse de São João, em Coreaú, as mesas ficam em fila: 1 mesa tem 4 cadeiras; 2 mesas, 6; 3 mesas, 8. A Lia propôs <b>3n + 1</b> cadeiras. Em que figura ela falha primeiro?',
+        alternativas: ['Na figura 2', 'Na figura 3', 'Na figura 4', 'Em nenhuma: 3n + 1 serve'],
+        correta: 0,
+        preparar() { aulaSeq({ fig: 'mesas', n: 3 }); },
+        fazer() { aulaSeqTestar('3n + 1'); return 'Testei 3n + 1 figura por figura: ✓ onde confere, ✗ onde falha.'; },
+        resposta: 'Na figura 2: 3n + 1 dá 7, mas são 6 cadeiras.',
+        porque: 'Na figura 1 ela confere (4), mas cada mesa nova traz só 2 cadeiras, e não 3: a regra é 2n + 2. Uma expressão tem de conferir em todas as figuras, não só na primeira.' },
+      { id: 'seq-quadrado',
+        pergunta: 'As tampinhas formam quadrados: 1, 4, 9, … Seguindo o padrão, quantas tampinhas terá a <b>Figura 12</b>?',
+        alternativas: ['24', '121', '36', '144'],
+        correta: 3,
+        preparar() { aulaSeq({ fig: 'quadrado', n: 3 }); },
+        fazer() { aulaSeqMudar({ n: 12 }); return 'Mudei a posição para n = 12.'; },
+        resposta: '144 tampinhas: 12 fileiras de 12 (12² = 144).',
+        porque: 'Os aumentos não são iguais (+3, +5, +7, …): não é do tipo "número · n + número". A figura n é um quadrado de n por n, por isso tem n² tampinhas.' },
+      { id: 'seq-procurar',
+        pergunta: `Ainda na sequência <b>2, 7, 12, 17, …</b> (regra 5n ${M} 3), em que posição aparece o número <b>97</b>?`,
+        alternativas: ['19', '21', '20', '18'],
+        correta: 2,
+        preparar() { aulaSeq({ fonte: 'numeros', tipo: 'soma', a1: 2, r: 5, n: 4 }); },
+        fazer() { aulaSeqProcurar('97'); return `Procurei o número 97: o laboratório resolveu 5n ${M} 3 = 97.`; },
+        resposta: `Na posição 20: 5 · 20 ${M} 3 = 97.`,
+        porque: `5n ${M} 3 = 97 dá 5n = 100 e n = 20. Quem fez (97 ${M} 2) ÷ 5 = 19 contou os saltos de 5, mas esqueceu a posição 1.` },
+    ],
   };
 
   // Painéis: no modo aula, recolhidos (o professor ainda abre pelo botão deles); ao sair, como
@@ -4960,10 +6008,11 @@
     observarParaLetreiro(); // a barra do modo aula (#aulaBarra) só existe depois do iniciar
   }
   // Para os testes em node (revisao/testes-algebra).
-  window.__algebra = { state, PERGUNTAS_AULA };
+  window.__algebra = { state, PERGUNTAS_AULA, seq: SEQ_API };
 
   // ---------------- Init ----------------
   syncLinePanelToSelection();
+  syncSeqUI();
   updateHint();
   onResize();
   const abaPedida = abaDoEndereco();

@@ -1,4 +1,15 @@
 (function () {
+  // Fase 8a: a aba "Balança de Operações" saiu do laboratório de Números; as equações ficam na aba
+  // Equações da Álgebra. Endereço antigo (#aba=balanca-de-operacoes ou #aba=balanca) vai para lá com
+  // location.replace (o Voltar não cai de novo aqui) ANTES de montar qualquer coisa. O numeros.html
+  // já faz isso no <head>; esta é a garantia (e serve também quando só o # muda, ver abrirAbaDoEndereco).
+  const DESTINO_BALANCA = 'algebra.html#aba=equacoes';
+  function ehEnderecoDaBalanca(h) { return /(?:^|[#&])aba=(?:balanca-de-operacoes|balanca)(?:&|$)/i.test(String(h || '')); }
+  function irParaEquacoes() {
+    try { location.replace(DESTINO_BALANCA); } catch (err) { location.href = DESTINO_BALANCA; }
+  }
+  if (typeof location !== 'undefined' && ehEnderecoDaBalanca(location.hash)) { irParaEquacoes(); return; }
+
   const Lab = window.Lab;
   const MENOS = Lab.MENOS;
 
@@ -169,7 +180,7 @@
   const ORBITA_MAX = THREE.MathUtils.degToRad(85); // na vista 3D, nunca por baixo da figura
   const EPS_CIMA = 0.002; // vista de cima em perspectiva: um fio fora da vertical (lookAt estável)
   const ultimaRegiao = { W: 1, H: 1, x0: 0, x1: 1, y0: 0, y1: 1 };
-  const VISTA_PADRAO = { reta: 'fixa', mmcmdc: '2d', fracoes: '2d', dinheiro: '2d', balanca: '3d' };
+  const VISTA_PADRAO = { reta: 'fixa', mmcmdc: '2d', fracoes: '2d', dinheiro: '2d' };
   // Números naturais (Fase 7a): a vista padrão depende da ferramenta (caixas e cubo em 3D; barras,
   // expressão, quadrado e raiz em 2D de frente).
   function vistaPadraoDaAba() { return state.tab === 'naturais' ? vistaNaturais() : (VISTA_PADRAO[state.tab] || '3d'); }
@@ -973,7 +984,6 @@
   const TETO_DINHEIRO = 1e13;       // R$ 10 trilhões: centavos ainda exatos nas contas
   const TETO_PEDACOS = 200;         // barra de fração: pedaços desenhados (inteiros × denominador)
   const TETO_INTEIROS = 20;         // barra de fração: inteiros lado a lado
-  const TETO_X = 12, TETO_UNIDADES = 30; // balança: blocos por prato (acima, um peso com o número)
   const TETO_COLUNAS = 24;          // juros: colunas desenhadas além da do período 0
   const TETO_BOTOES = 48;           // MDC: botões de divisores (lajotas sugeridas)
   const LISTA_DIVISORES_ATE = 1e10; // MDC: acima disso, não procura todos os divisores (demoraria)
@@ -1081,59 +1091,6 @@
     for (let p = 0; p <= t; p += k) lista.push(p);
     if (lista[lista.length - 1] !== t) lista.push(t);
     return lista;
-  }
-  // Balança: a natural ≥ 1, b e c naturais, c ≥ b (nenhum prato com peso negativo).
-  // Devolve { a, b, c } ou { erros: { balA?, balB?, balC? } } (texto de cada campo errado).
-  function validarBalanca(ta, tb, tc, campoAlterado) {
-    const erros = {};
-    const um = (txt, nome, id) => {
-      const r = lerInteiroBR(txt);
-      if (r.erro === 'vazio' || r.erro === 'nan') { erros[id] = `Digite ${nome} com algarismos (ex.: ${id === 'balA' ? 2 : 3}).`; return null; }
-      if (r.erro === 'decimal') { erros[id] = `A balança usa blocos inteiros: digite ${nome} sem vírgula (número natural).`; return null; }
-      if (r.erro === 'grande') { erros[id] = ERRO_ALGARISMOS; return null; }
-      if (id === 'balA' && r.v === 0) { erros[id] = 'Com a = 0 não sobra x na equação (0 · x = 0): use a a partir de 1.'; return null; }
-      if (r.v < 0) { erros[id] = `A balança não tem pesos negativos: use ${nome} ${id === 'balA' ? 'a partir de 1' : 'de 0 para cima'}.`; return null; }
-      return r.v;
-    };
-    const a = um(ta, 'a', 'balA'), b = um(tb, 'b', 'balB'), c = um(tc, 'c', 'balC');
-    if (b !== null && c !== null && c < b && !erros.balB && !erros.balC) {
-      const id = campoAlterado === 'balB' ? 'balB' : 'balC';
-      erros[id] = `Com b = ${fmtInt(b)} e c = ${fmtInt(c)}, ao tirar ${fmtInt(b)} dos dois pratos o da direita ficaria com ${fmtInt(c)} ${MENOS} ${fmtInt(b)} = ${MENOS}${fmtInt(b - c)}: a balança não tem pesos negativos. Use c maior ou igual a b.`;
-    }
-    if (Object.keys(erros).length) return { erros };
-    return { a, b, c };
-  }
-
-  function computeBalancaSteps(a, b, c) {
-    const steps = [{ leftX: a, leftConst: b, rightConst: c, opLabel: 'Equação original', isFinal: false }];
-    let curRight = c;
-    if (b !== 0) {
-      curRight = c - b;
-      steps.push({ leftX: a, leftConst: 0, rightConst: curRight, opLabel: `Subtraia ${fmtInt(b)} dos dois lados`, isFinal: false });
-    }
-    if (a !== 1) {
-      const finalRight = curRight / a;
-      steps.push({ leftX: 1, leftConst: 0, rightConst: finalRight, opLabel: `Divida os dois lados por ${fmtInt(a)}`, isFinal: true });
-    } else {
-      steps[steps.length - 1].isFinal = true;
-    }
-    return steps;
-  }
-  // Lado direito do passo como fração exata (num/den), para nunca mostrar 2.6666666666666665.
-  function fracaoDoPasso(step, a, b, c) {
-    if (step.isFinal && a !== 1) return { num: c - b, den: a };
-    return { num: step.rightConst, den: 1 };
-  }
-  function textoValor(num, den) {
-    if (num % den === 0) return fmtInt(num / den);
-    // decimal exato com até 2 casas (5/2 = 2,5): '='; dízima (8/3 ≈ 2,67): '≈'
-    const exato2 = Number.isSafeInteger(num * 100) ? (num * 100) % den === 0 : (BigInt(num) * 100n) % BigInt(den) === 0n;
-    if (exato2) return `${fracaoBR(num, den)} = ${Lab.fmtE(num / den, 2)}`;
-    return `${fracaoBR(num, den)} ≈ ${Lab.fmt(num / den, 2)}`;
-  }
-  function textoLadoEsquerdo(leftX, leftConst) {
-    if (leftX === 0) return fmtInt(leftConst);
-    return (leftX === 1 ? 'x' : fmtInt(leftX) + 'x') + (leftConst > 0 ? ' + ' + fmtInt(leftConst) : '');
   }
   // MMC exato de qualquer lista de naturais (BigInt): { big, num } (num = null se passar do exato).
   function mmcExato(lista) {
@@ -4166,7 +4123,7 @@
     controls.update();
   }
 
-  const SUBTITULOS = { reta: 'Reta numérica — posicione o número certo na marca certa', mmcmdc: 'MMC com sapos na reta · MDC com lajotas no piso · fatores primos', fracoes: 'Barras de frações — compare equivalências e opere com frações', dinheiro: 'Descontos sucessivos e juros simples', balanca: 'Balança de operações — resolva equações mantendo o equilíbrio', naturais: 'Números naturais — caixas (× e ÷ com resto), barras, expressões, potências e raízes' };
+  const SUBTITULOS = { reta: 'Reta numérica — posicione o número certo na marca certa', mmcmdc: 'MMC com sapos na reta · MDC com lajotas no piso · fatores primos', fracoes: 'Barras de frações — compare equivalências e opere com frações', dinheiro: 'Descontos sucessivos e juros simples', naturais: 'Números naturais — caixas (× e ÷ com resto), barras, expressões, potências e raízes' };
   const DICAS = {
     reta: 'Zoom: botões + e −, pinça ou roda do mouse · arraste o vazio para deslizar a régua · arraste a bolinha (ou use as setas ← →)',
     mmcmdc: 'Digite os pulos dos sapos, peça a aposta da turma e toque em "Pular" ou "Pular até o fim"',
@@ -4177,7 +4134,6 @@
     fracMult: 'Escolha as frações e veja numerador × numerador e denominador × denominador',
     fracDiv: 'Arraste a Fração A e depois a Fração B (dedo ou mouse) para os espaços',
     dinheiro: 'Digite os valores no painel',
-    balanca: 'Digite a equação e toque em "Próximo" para ver cada passo da resolução',
     natArranjo: 'Digite filas, colunas e camadas: a pilha mostra a multiplicação',
     natRepartir: 'Digite os itens e o tamanho da caixa, peça a aposta da turma e toque em "Repartir"',
     natBarras: 'Monte o problema em barras, marque o "?" e toque em "Mostrar a conta"',
@@ -4209,7 +4165,7 @@
     fixa: Lab.toque ? '' : ' · 0: volta ao intervalo do começo', // a reta (Fase 7c)
   };
   // ---------------- Endereço #aba=<slug> e bloco "Praticar" ----------------
-  const NOMES_ABA = { reta: 'Reta Numérica', mmcmdc: 'MMC e MDC', fracoes: 'Frações Equivalentes', dinheiro: 'Descontos e Juros', balanca: 'Balança de Operações', naturais: 'Números naturais' };
+  const NOMES_ABA = { reta: 'Reta Numérica', mmcmdc: 'MMC e MDC', fracoes: 'Frações Equivalentes', dinheiro: 'Descontos e Juros', naturais: 'Números naturais' };
   function abaDoSlug(slug) {
     if (!slug) return null;
     if (NOMES_ABA[slug]) return slug; // também aceita o nome interno (reta, mmcmdc, …)
@@ -4221,6 +4177,7 @@
     try { if (location.hash !== novo) history.replaceState(null, '', novo); } catch (err) {}
   }
   function abrirAbaDoEndereco() {
+    if (typeof location !== 'undefined' && ehEnderecoDaBalanca(location.hash)) { irParaEquacoes(); return; } // Fase 8a
     const aba = abaDoSlug(typeof location !== 'undefined' ? Lab.abaDoEndereco() : null);
     if (!aba || aba === state.tab) return;
     const btn = document.querySelector(`.tab-btn[data-tab="${aba}"]`);
@@ -4233,7 +4190,6 @@
     mmcmdc: ['9N1'],
     fracoes: ['9N6', '9N4', '9N5', '9N9'],
     dinheiro: ['9N11', '9N12'],
-    balanca: ['9A5', '9A2'],
     naturais: ['9N13'],
   };
   const TITULOS_LISTA = {
@@ -4242,7 +4198,6 @@
     '9N7': 'Ordens decimais: décimos, centésimos e milésimos', '9N8': 'Frações e decimais na reta numérica',
     '9N9': 'Problemas com operações com frações e decimais', '9N10': 'Números irracionais e radicais',
     '9N11': 'Porcentagem, acréscimos e descontos', '9N12': 'Juros simples',
-    '9A2': 'Equações e inequações que representam problemas', '9A5': 'Problemas com equações do 1º grau',
     '9N13': 'Números naturais e operações',
   };
   const QUESTOES_POR_LISTA = 25;
@@ -4277,9 +4232,6 @@
       } else if (state.tab === 'dinheiro') {
         controls.enableDamping = true; controls.dampingFactor = 0.1;
         resetDinheiroCamera();
-      } else if (state.tab === 'balanca') {
-        controls.enableDamping = true; controls.dampingFactor = 0.1;
-        resetBalancaCamera();
       } else if (state.tab === 'naturais') { // cada ferramenta se enquadra ao ser desenhada
         controls.enableDamping = true; controls.dampingFactor = 0.1;
         state.naturais.chaveQuadro = '';
@@ -5362,198 +5314,6 @@
     return `Com ${fmtInt(t)} períodos, mostro uma coluna a cada ${fmtInt(p[1])} período${p[1] === 1 ? '' : 's'} (todas não caberiam na tela); as contas usam t = ${fmtInt(t)}.`;
   }
 
-  // ================= Balança de Operações =================
-  // Números naturais: a de 1 a 10, b e c de 0 a 30, com c ≥ b — assim nenhum prato fica com
-  // quantidade negativa (que não dá para representar com blocos) e há no máximo 30 blocos por prato.
-  const BAL_LIM = { cMax: 30 };
-  state.balanca = { a: 2, b: 3, c: 11, stepIndex: 0 };
-
-  function resetBalancaCamera() {
-    posicionarCamera(0, 3.3, 13, 0, 1.3, 0);
-  }
-
-  // A classic two-pan balance: whatever operation is applied, it always happens to BOTH pans at
-  // once — the beam stays level throughout because the equation stays true at every step.
-  function buildBalancaGroup() {
-    const group = new THREE.Group();
-    const st = state.balanca;
-    const steps = computeBalancaSteps(st.a, st.b, st.c);
-    const stepIdx = Math.min(st.stepIndex, steps.length - 1);
-    const step = steps[stepIdx];
-    const dir = fracaoDoPasso(step, st.a, st.b, st.c);
-    const dirTexto = textoValor(dir.num, dir.den);
-    const dirInteiro = dir.num % dir.den === 0;
-
-    const titleLbl = makeTextSprite(step.opLabel, { color: '#ffd93d', bg: 'rgba(10,28,58,0.92)', fontSize: 34, bold: true, scale: 0.44 });
-    titleLbl.position.set(0, 4.7, 0.5);
-    group.add(titleLbl);
-
-    const leftExpr = textoLadoEsquerdo(step.leftX, step.leftConst);
-    const dirCurto = dirInteiro ? dirTexto : fracaoBR(dir.num, dir.den);
-    const eqLbl = makeTextSprite(`${leftExpr}  =  ${dirCurto}`, { color: '#ffffff', bg: 'rgba(22,58,114,0.94)', fontSize: 44, bold: true, scale: 0.56 });
-    eqLbl.position.set(0, 3.8, 0.5);
-    group.add(eqLbl);
-
-    const beamY = 1.6, armLen = 3.6, panY = beamY - 1.3;
-    const fulcrum = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.3, 4), matCor(0x8fa8d6, { roughness: 0.6 }));
-    fulcrum.rotation.y = Math.PI / 4;
-    fulcrum.position.set(0, beamY - 0.65, 0);
-    group.add(fulcrum);
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(armLen * 2 + 0.4, 0.16, 0.42), matCor(0xd8dee9, { roughness: 0.5, metalness: 0.2 }));
-    beam.position.set(0, beamY, 0);
-    group.add(beam);
-    [-armLen, armLen].forEach(x => {
-      const pan = new THREE.Mesh(new THREE.CylinderGeometry(1.35, 1.35, 0.14, 28), matCor(0x6c8fd6));
-      pan.position.set(x, panY, 0);
-      group.add(pan);
-      const str = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, beamY - panY, 6), matCor(0x9fb3d9));
-      str.position.set(x, (beamY + panY) / 2, 0);
-      group.add(str);
-    });
-
-    // "x" blocks (unknowns) and unit blocks (knowns) side by side on one pan, in rows, using
-    // one instanced mesh per kind (at most 10 + 30 blocks per pan).
-    // Fase 4b: acima de TETO_X blocos x ou TETO_UNIDADES unidades, um peso só, com o número escrito.
-    function pesoNumerado(cx, larg, alt, cor, texto, corTexto, fundo) {
-      const peso = new THREE.Mesh(new THREE.BoxGeometry(larg, alt, 0.5), matCor(cor, { roughness: 0.5 }));
-      peso.position.set(cx, panY + 0.08 + alt / 2, 0);
-      group.add(peso);
-      const lbl = makeTextSprite(texto, { color: corTexto, bg: fundo, fontSize: 40, bold: true, scale: 0.4 });
-      lbl.position.set(cx, panY + 0.08 + alt / 2, 0.45);
-      group.add(lbl);
-    }
-    function addBlocks(centerX, xCount, constCount) {
-      const muitosX = xCount > TETO_X, muitasU = constCount > TETO_UNIDADES;
-      if (muitosX || muitasU) {
-        const wx = xCount > 0 ? (muitosX ? 1.1 : Math.min(xCount, 4) * 0.44) : 0;
-        const wu = constCount > 0 ? (muitasU ? 1.25 : Math.min(constCount, 6) * 0.44) : 0;
-        const gap = xCount > 0 && constCount > 0 ? 0.3 : 0;
-        const x0 = centerX - (wx + gap + wu) / 2;
-        if (xCount > 0) {
-          if (muitosX) pesoNumerado(x0 + wx / 2, wx, 0.8, 0xe0483e, fmtInt(xCount) + 'x', '#ffffff', 'rgba(140,30,24,0.92)');
-          else addBlocksNormais(x0 + wx / 2, xCount, 0);
-        }
-        if (constCount > 0) {
-          if (muitasU) pesoNumerado(x0 + wx + gap + wu / 2, wu, 0.8, 0x4fc3f7, fmtInt(constCount), '#0a1c3a', 'rgba(216,240,252,0.95)');
-          else addBlocksNormais(x0 + wx + gap + wu / 2, 0, constCount);
-        }
-        return;
-      }
-      addBlocksNormais(centerX, xCount, constCount);
-    }
-    function addBlocksNormais(centerX, xCount, constCount) {
-      const BLOCK = 0.44, PER_ROW = 6, X_PER_ROW = 4, GROUP_GAP = 0.35;
-      const xGroupW = xCount > 0 ? Math.min(xCount, X_PER_ROW) * BLOCK : 0;
-      const constGroupW = constCount > 0 ? Math.min(constCount, PER_ROW) * BLOCK : 0;
-      const gap = (xCount > 0 && constCount > 0) ? GROUP_GAP : 0;
-      const totalW = xGroupW + gap + constGroupW;
-      const xGroupStart = centerX - totalW / 2;
-      const constGroupStart = xGroupStart + xGroupW + gap;
-      const posX = [], posC = [];
-      for (let i = 0; i < xCount; i++) {
-        const row = Math.floor(i / X_PER_ROW), col = i % X_PER_ROW;
-        const p = { x: xGroupStart + BLOCK / 2 + col * BLOCK, y: panY + 0.1 + BLOCK / 2 + row * BLOCK, z: 0 };
-        posX.push(p);
-        const lbl = makeTextSprite('x', { color: '#ffffff', bg: 'transparent', fontSize: 30, bold: true, scale: 0.24 });
-        lbl.position.set(p.x, p.y, 0.32);
-        group.add(lbl);
-      }
-      for (let i = 0; i < constCount; i++) {
-        const row = Math.floor(i / PER_ROW), col = i % PER_ROW;
-        const thisRowCount = Math.min(PER_ROW, constCount - row * PER_ROW);
-        const rowStart = constGroupStart + (constGroupW - thisRowCount * BLOCK) / 2;
-        posC.push({ x: rowStart + BLOCK / 2 + col * BLOCK, y: panY + 0.1 + BLOCK / 2 + row * BLOCK, z: 0 });
-      }
-      cubosInstanciados(group, posX, BLOCK * 0.9, 0xe0483e);
-      cubosInstanciados(group, posC, BLOCK * 0.9, 0x4fc3f7);
-    }
-    addBlocks(-armLen, step.leftX, step.leftConst);
-    addBlocks(armLen, 0, dirInteiro ? dir.num / dir.den : 0);
-    if (!dirInteiro) {
-      // Resultado não inteiro não vira blocos: mostra a fração exata (e o valor aproximado).
-      const decLbl = makeTextSprite(dirTexto, { color: '#3a2900', bg: 'rgba(255,217,61,0.95)', fontSize: 40, bold: true, scale: 0.46 });
-      decLbl.position.set(armLen, panY + 0.9, 0);
-      group.add(decLbl);
-    } else if (dir.num === 0) {
-      const zeroLbl = makeTextSprite('0 (prato vazio)', { color: '#0a1c3a', bg: 'rgba(216,222,233,0.95)', fontSize: 34, bold: true, scale: 0.36 });
-      zeroLbl.position.set(armLen, panY + 0.7, 0);
-      group.add(zeroLbl);
-    }
-
-    if (step.isFinal) {
-      const finalLbl = makeTextSprite(`x = ${dirTexto}`, { color: '#3a2900', bg: 'rgba(255,217,61,0.97)', fontSize: 54, bold: true, scale: 0.66 });
-      finalLbl.position.set(0, beamY + 1.5, 0.6);
-      group.add(finalLbl);
-    }
-
-    const equacao = `${textoLadoEsquerdo(st.a, st.b)} = ${fmtInt(st.c)}`;
-    document.getElementById('balStepIndicator').textContent = `Passo ${stepIdx + 1} de ${steps.length}`;
-    document.getElementById('balStatLines').innerHTML = `<div class="stat-line"><span class="lab">Equação</span><span class="num">${equacao}</span></div><div class="stat-line"><span class="lab">Passo atual</span><span class="num">${step.opLabel}</span></div>`;
-    const msg = document.getElementById('balResultMsg');
-    if (step.isFinal) {
-      msg.textContent = `x = ${dirTexto}` + (dirInteiro ? '' : ' (a divisão não é exata, então x é uma fração)');
-      msg.style.background = 'rgba(255,217,61,0.16)'; msg.style.color = '#ffd93d'; msg.style.border = '1px solid #ffd93d';
-    } else {
-      msg.textContent = `${leftExpr} = ${dirCurto} — continue até isolar o x.`;
-      msg.style.background = 'rgba(79,195,247,0.14)'; msg.style.color = '#4fc3f7'; msg.style.border = '1px dashed #4fc3f7';
-    }
-    // A resposta só aparece no último passo.
-    updateShapeNameBanner(step.isFinal ? `${equacao}  →  x = ${dirTexto}` : equacao);
-    return group;
-  }
-
-  // Fase 4b: a, b e c conferidos juntos; o que não serve fica marcado e a balança continua com a
-  // última equação válida.
-  function aplicarEntradasBalanca(campoAlterado) {
-    const st = state.balanca;
-    const ids = ['balA', 'balB', 'balC'];
-    const caixas = ids.map(id => document.getElementById(id));
-    const r = validarBalanca(caixas[0].value, caixas[1].value, caixas[2].value, campoAlterado);
-    ids.forEach((id, k) => marcar(caixas[k], r.erros ? (r.erros[id] || '') : ''));
-    if (!r.erros) {
-      caixas[0].value = fmtInt(r.a); caixas[1].value = fmtInt(r.b); caixas[2].value = fmtInt(r.c);
-      st.a = r.a; st.b = r.b; st.c = r.c; st.stepIndex = 0;
-      rebuild();
-    }
-    mostrarAvisos(document.getElementById('balAviso'), caixas, avisoTetoBalanca());
-  }
-  function avisoTetoBalanca() {
-    const st = state.balanca;
-    if (st.a <= TETO_X && st.b <= TETO_UNIDADES && st.c <= TETO_UNIDADES) return '';
-    return `Com mais de ${TETO_UNIDADES} unidades (ou mais de ${TETO_X} blocos x) num prato, mostro um peso com o número em vez dos blocos, que não caberiam. As contas usam os valores digitados.`;
-  }
-  ['balA', 'balB', 'balC'].forEach(id => document.getElementById(id).addEventListener('change', () => aplicarEntradasBalanca(id)));
-  // Sorteia a·x + b = c com x natural e c ≤ 30.
-  function sortearEquacaoBalanca() {
-    for (let k = 0; k < 200; k++) {
-      const a = 2 + Math.floor(Math.random() * 5);  // 2 a 6
-      const b = Math.floor(Math.random() * 13);     // 0 a 12
-      const xMax = Math.floor((BAL_LIM.cMax - b) / a);
-      if (xMax < 1) continue;
-      const x = 1 + Math.floor(Math.random() * xMax);
-      const st = state.balanca;
-      if (a === st.a && b === st.b && a * x + b === st.c) continue;
-      return { a, b, c: a * x + b };
-    }
-    return { a: 2, b: 3, c: 11 };
-  }
-  document.getElementById('balSortearBtn').addEventListener('click', () => {
-    const eq = sortearEquacaoBalanca();
-    document.getElementById('balA').value = eq.a;
-    document.getElementById('balB').value = eq.b;
-    document.getElementById('balC').value = eq.c;
-    aplicarEntradasBalanca(null);
-  });
-  document.getElementById('balStepBackBtn').addEventListener('click', () => {
-    state.balanca.stepIndex = Math.max(0, state.balanca.stepIndex - 1);
-    rebuild();
-  });
-  document.getElementById('balStepNextBtn').addEventListener('click', () => {
-    const steps = computeBalancaSteps(state.balanca.a, state.balanca.b, state.balanca.c);
-    state.balanca.stepIndex = Math.min(steps.length - 1, state.balanca.stepIndex + 1);
-    rebuild();
-  });
-
   function rebuild() {
     rebuildPendente = false;
     scene.remove(planeGroup);
@@ -5570,8 +5330,6 @@
       planeGroup.add(buildFracoesGroup());
     } else if (state.tab === 'dinheiro') {
       planeGroup.add(buildDinheiroGroup());
-    } else if (state.tab === 'balanca') {
-      planeGroup.add(buildBalancaGroup());
     } else if (state.tab === 'naturais') {
       planeGroup.add(buildNaturaisGroup());
     } else {
@@ -6181,17 +5939,6 @@
     if (state.tab === 'dinheiro') resetDinheiroCamera();
     rebuild();
   }
-  function aulaBalanca(a, b, c) {
-    document.getElementById('balA').value = a;
-    document.getElementById('balB').value = b;
-    document.getElementById('balC').value = c;
-    aplicarEntradasBalanca(null); // passo 1 da resolução
-  }
-  function aulaPassoBalanca(k) {
-    const n = computeBalancaSteps(state.balanca.a, state.balanca.b, state.balanca.c).length;
-    state.balanca.stepIndex = k < 0 ? n - 1 : Math.min(k, n - 1);
-    rebuild();
-  }
 
   // Números naturais (Fase 7a): cada preparar() deixa a ferramenta no ponto de partida (sem animação no ar).
   function aulaNatModo(m) {
@@ -6405,40 +6152,6 @@
         resposta: 'R$ 1.060,00.',
         porque: '1% de R$ 1.000,00 = R$ 10,00 por mês; em 6 meses, R$ 60,00 de juros. Montante = 1.000 + 60 = R$ 1.060,00.' },
     ],
-    'balanca-de-operacoes': [
-      { id: 'bal-primeiro-passo',
-        pergunta: 'A balança mostra <b>2x + 3 = 11</b>. Para começar a isolar o x, o que fazemos?',
-        alternativas: ['Tirar 3 dos dois pratos', 'Tirar 3 só do prato da esquerda', 'Dividir só o prato da esquerda por 2', 'Somar 3 nos dois pratos'],
-        correta: 0,
-        preparar() { aulaBalanca(2, 3, 11); },
-        fazer() { aulaPassoBalanca(1); return 'Tirei 3 dos dois pratos.'; },
-        resposta: 'Tirar 3 dos dois pratos: fica 2x = 8.',
-        porque: 'O que se faz de um lado tem de ser feito do outro, senão a balança desequilibra. Tirar 3 dos dois lados some com o + 3.' },
-      { id: 'bal-dividir',
-        pergunta: 'Agora a balança mostra <b>2x = 8</b>. Quanto vale cada x?',
-        alternativas: ['16', '6', '4', '10'],
-        correta: 2,
-        preparar() { aulaBalanca(2, 3, 11); aulaPassoBalanca(1); },
-        fazer() { aulaPassoBalanca(2); return 'Dividi os dois pratos por 2.'; },
-        resposta: 'x = 4.',
-        porque: 'Dois x pesam 8; dividindo os dois pratos por 2, um x pesa 8 ÷ 2 = 4. Conferindo: 2 × 4 + 3 = 11.' },
-      { id: 'bal-caju',
-        pergunta: 'Três sacos iguais de castanha de caju (x) e mais 2 kg pesam o mesmo que 14 kg: <b>3x + 2 = 14</b>. Quanto pesa cada saco?',
-        alternativas: ['4 kg', '12 kg', '16/3 kg (cerca de 5,33 kg)', '36 kg'],
-        correta: 0,
-        preparar() { aulaBalanca(3, 2, 14); },
-        fazer() { aulaPassoBalanca(-1); return 'Resolvi a balança: tirei 2 dos dois pratos e dividi os dois por 3.'; },
-        resposta: 'x = 4: cada saco pesa 4 kg.',
-        porque: 'Tirando 2 kg dos dois lados, 3x = 12; dividindo os dois lados por 3, x = 4. Conferindo: 3 × 4 + 2 = 14.' },
-      { id: 'bal-fracao',
-        pergunta: 'E na balança <b>2x + 1 = 6</b>: quanto vale x?',
-        alternativas: ['x = 2', 'x = 3', 'x = 5/2 = 2,5', 'Não tem solução: 5 não se divide por 2'],
-        correta: 2,
-        preparar() { aulaBalanca(2, 1, 6); },
-        fazer() { aulaPassoBalanca(-1); return 'Resolvi a balança: tirei 1 dos dois pratos e dividi os dois por 2.'; },
-        resposta: 'x = 5/2 = 2,5.',
-        porque: 'Tirando 1 dos dois lados, 2x = 5; dividindo por 2, x = 5/2 = 2,5 (a solução não precisa ser inteira). Conferindo: 2 × 2,5 + 1 = 6.' },
-    ],
     'numeros-naturais': [
       { id: 'nat-cooperativa',
         pergunta: 'Uma cooperativa de caju do interior do Ceará tem <b>230 cajus</b> para levar à feira em caixas de <b>12</b>. Quantas caixas, no mínimo, ela precisa para levar todos?',
@@ -6505,7 +6218,7 @@
     });
   }
   // Para os testes em node (revisao/testes-numeros).
-  window.__numeros = { state, PERGUNTAS_AULA, R, valueToWorld, computeBalancaSteps,
+  window.__numeros = { state, PERGUNTAS_AULA, R, valueToWorld,
     naturais: { anim: () => natAnim, exprAtual, avaliarBarras, BARRA_L, TETO_ARRANJO, TETO_LADO_ARRANJO, TETO_ITENS, TETO_CAIXAS_REP, TETO_POR_CAIXA, TETO_QUADRADO, TETO_CUBO, TETO_UNIDADES_BARRA, vista: () => vista.modo },
     mmcmdc: { xDaCasa, topoDegrau, frenteDegrau, zDegrau, escalaPiso, dadosFatores, REGIOES_VENN, VENN_R, VENN_D, VENN_CY, sapoAnim: () => sapoAnim, pisoAnim: () => pisoAnim, TETO_CASAS, TETO_PULOS, TETO_LAJOTAS, TETO_QUADRADOS, TETO_VENN, TETO_BOLINHAS, TETO_FATORAR } };
 

@@ -129,6 +129,18 @@
   let seqLayout = null;
   // Altura do cabeçalho já aplicada em --header-h (syncHeaderHeight) e o quadro pedido para medi-la de novo.
   let lastHeaderH = -1, headerRaf = 0;
+  // Fase 8a: cena apertada no modo aula do celular (conferirCenaApertada): px livres que a figura precisa acima de
+  // "Ver em 3D"/"Vista padrão" para os botões ficarem na cena.
+  const CENA_MIN_FIGURA = 64;
+  let apertoRaf = 0; // quadro pedido para refazer as Sequências depois que a cena ficou (ou deixou de ficar) apertada
+  // Fase 8a, aba Equações: última análise (texto → resolução, passo, figura) e caixa (no mundo) do que foi desenhado;
+  // altura do quadro da resolução no celular (a de --eq-quadro-cel no CSS, se a medida falhar), cores e teto de peças.
+  let eqUltima = null;
+  let eqLayout = null;
+  let eqReserva = null; // o que estava ocupado (quadro, botões, caneta) quando a figura foi montada (conferirReservaEq)
+  const EQ_QUADRO_CEL = 96;
+  const EQ_COR = { xPos: 0x3ecf8e, xNeg: 0xe0483e, uPos: 0xffc72c, uNeg: 0xe0483e, esq: 0x4fc3f7, dir: 0xf0891c, sol: 0x3ecf8e };
+  const EQ_PECAS_MAX = { x: 10, u: 40 }; // por lado, contando os pares em fantasma: acima disso, o gráfico
 
   // ---------------- Scene setup ----------------
   const container = document.getElementById('scene-container');
@@ -261,7 +273,7 @@
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
-    if (state.mode === 'seq' && planeGroup.children.length) { pendingRebuild = false; rebuild(); } // sequências: uma ou duas fileiras, rótulos do tamanho da tela nova
+    if ((state.mode === 'seq' || state.mode === 'eq') && planeGroup.children.length) { pendingRebuild = false; rebuild(); } // sequências e equações: rótulos do tamanho da tela nova
     applyFraming(true); // mesma direção de olhar, distância ajustada à nova proporção
     refitOrtho(false); // vista 2D: reenquadra na área livre nova
   }
@@ -529,7 +541,11 @@
     },
     // Sequências (Fase 7b): figura que cresce ou números; posição n; expressões da turma (texto);
     // procura = resultado do último "Procurar" ({ V, achou, n, passos }).
-    seq: { fonte: 'figura', fig: 'palitos', tipo: 'soma', a1: 2, r: 5, q: 3, termoGeral: 'n² + 3', n: 4, revelar: false, expr: ['', ''], procura: null }
+    seq: { fonte: 'figura', fig: 'palitos', tipo: 'soma', a1: 2, r: 5, q: 3, termoGeral: 'n² + 3', n: 4, revelar: false, expr: ['', ''], procura: null },
+    // Equações (Fase 8a): texto da última equação válida, passo da resolução (0 = a de partida; o último = conferir),
+    // figura ('auto' | 'pecas' | 'grafico'), valor testado (racional ou null), contagem (só naturais), problema (índice
+    // em EQ_PROBLEMAS ou null), opção escolhida pela turma, certa revelada, carregada (false: problema sem equação ainda).
+    eq: { texto: '2x + 3 = 11', passo: 0, figura: 'auto', teste: null, contagem: false, problema: null, escolha: null, revelada: false, carregada: true }
   };
 
   function makeLine(id, a, b) {
@@ -2334,7 +2350,7 @@
   let hintW = 10;   // janela com que a dica do topo foi escrita
 
   function ensureStaticGroup() {
-    const key = state.mode === 'seq' ? 'vazio' : (state.mode === 'expr' || state.mode === 'prop') ? 'floor' : 'grid' + janela.W;
+    const key = state.mode === 'seq' || state.mode === 'eq' ? 'vazio' : (state.mode === 'expr' || state.mode === 'prop') ? 'floor' : 'grid' + janela.W;
     if (key === staticKey) return;
     scene.remove(staticGroup);
     disposeTree(staticGroup);
@@ -2386,6 +2402,10 @@
       const A = seqAnalisar();
       seqConstruindo = true;
       try { updateSeqPanel(A); planeGroup.add(buildSeqGroup(A)); } finally { seqConstruindo = false; }
+    } else if (state.mode === 'eq') {
+      const A = eqAnalisar();
+      updateEqPanel(A);
+      planeGroup.add(buildEqGroup(A));
     } else if (state.mode === 'linear') {
       state.linear.lines.forEach(line => {
         planeGroup.add(buildLineGroup(line, R, line.id === state.linear.selectedId));
@@ -2419,7 +2439,7 @@
       aplicarOrtho('front', caixa2D()); // barras: a vista acompanha a altura delas até o aluno mexer no zoom
     } else if (view2DKind === 'front' && !camAnim && (state.mode === 'linear' || state.mode === 'quad') && orthoR !== janela.W) {
       aplicarOrtho('front', caixa2D()); // mudou o alcance dos eixos: a grade nova cabe inteira
-    } else if (view === '2d' && !camAnim && !viewTouched && state.mode === 'seq') {
+    } else if (view === '2d' && !camAnim && !viewTouched && (state.mode === 'seq' || state.mode === 'eq')) {
       aplicarOrtho('front', caixa2D()); // sequências: a vista acompanha a figura (posição n nova) até o aluno mexer no zoom
     }
     // Valor numérico: a vista 3D também acompanha as barras até o professor girar/aproximar
@@ -2427,7 +2447,7 @@
     // Piscina (27/12): idem, para o relógio e os rótulos não ficarem atrás do letreiro do topo.
     // Sequências na vista 2D (7c): a vista 3D só é enquadrada quando for usada (V), e não a cada posição n
     // nova (arrastar o deslizante refazia a conta da câmera 3D, com até 2 áreas livres, a cada quadro).
-    if (state.mode === 'seq' && view === '2d' && !camAnim) seq3DPendente = true;
+    if ((state.mode === 'seq' || state.mode === 'eq') && view === '2d' && !camAnim) seq3DPendente = true;
     else if (enquadraSozinha() && !camAnim && !toque3D) enquadrarAuto3D();
     syncVistas();
     needsRender = true;
@@ -2436,6 +2456,7 @@
   // Centro/raio padrão de enquadramento para a atividade atual (usado ao trocar de aba e no
   // botão "Resetar câmera").
   function defaultFramingCenter() {
+    if (state.mode === 'eq') { const b = eqLayout || { x0: -5, x1: 5, y0: -2, y1: 2 }; return new THREE.Vector3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 0); }
     if (state.mode === 'seq') { const b = seqLayout || { x0: -5, x1: 5, y0: -2, y1: 2 }; return new THREE.Vector3((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, 0); }
     if (state.mode === 'expr') {
       if (state.expr.mode === 'valor') return new THREE.Vector3(0, 1.8, 0);
@@ -2445,6 +2466,7 @@
     return new THREE.Vector3(0, 0, 0);
   }
   function defaultFramingRadius() {
+    if (state.mode === 'eq') { const b = eqLayout || { x0: -5, x1: 5, y0: -2, y1: 2 }; return Math.max(2, 0.55 * Math.hypot(b.x1 - b.x0, b.y1 - b.y0)); }
     if (state.mode === 'seq') { const b = seqLayout || { x0: -5, x1: 5, y0: -2, y1: 2 }; return Math.max(2, 0.55 * Math.hypot(b.x1 - b.x0, b.y1 - b.y0)); }
     if (state.mode === 'expr') return state.expr.mode === 'valor' ? 6.2 : 7;
     if (state.mode === 'prop') return state.prop.mode === 'direta' ? 8.5 : 3.8;
@@ -2489,7 +2511,7 @@
 
   // Vista padrão de cada atividade e qual vista 2D ela oferece.
   function viewInfo() {
-    if (state.mode === 'linear' || state.mode === 'quad' || state.mode === 'seq') return { kind: 'front', def: '2d' };
+    if (state.mode === 'linear' || state.mode === 'quad' || state.mode === 'seq' || state.mode === 'eq') return { kind: 'front', def: '2d' };
     if (state.mode === 'expr') {
       if (state.expr.mode === 'valor') return { kind: 'front', def: '2d' };
       if (state.expr.mode === 'fatoracao') return { kind: 'top', def: '2d' };
@@ -2518,6 +2540,7 @@
       });
       return { cx: 0, cy: (top + bot) / 2, w: 11.6, h: top - bot };
     }
+    if (state.mode === 'eq') { const b = eqLayout || { x0: -5, x1: 5, y0: -2, y1: 2 }; return { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, w: b.x1 - b.x0, h: b.y1 - b.y0 }; }
     if (state.mode === 'seq') { // a figura, os rótulos e as diferenças, com folga
       const b = seqLayout || { x0: -5, x1: 5, y0: -2, y1: 2 }, m = 0.25;
       return { cx: (b.x0 + b.x1) / 2, cy: (b.y0 + b.y1) / 2, w: b.x1 - b.x0 + 2 * m, h: b.y1 - b.y0 + 2 * m };
@@ -2571,7 +2594,7 @@
   const BOTOES_FOLGA = 8; // px entre os botões e a figura
   function retanguloBotoesVista(f) {
     const bar = document.getElementById('viewBar');
-    if (!bar || !bar.getBoundingClientRect || bar.classList.contains('hidden')) return null;
+    if (!bar || !bar.getBoundingClientRect || bar.classList.contains('hidden') || cenaApertada()) return null; // 8a: fora da cena
     const rb = bar.getBoundingClientRect(), rc = container.getBoundingClientRect();
     // escondido (tamanho 0) ou medida sem sentido: não tira nada da área livre
     if (!(rb.width > 0 && rb.height > 0) || rb.width > f.w * 0.6 || rb.height > f.h * 0.4) return null;
@@ -2838,8 +2861,8 @@
     if (r && (r.b > q.b + 1 || r.t < q.t - 1 || r.l < q.l - 1 || r.r > q.r + 1)) enquadrarInversa3D();
   }
   // Valor numérico e piscina: a vista 3D se enquadra sozinha (até o professor girar/aproximar).
-  function enquadraSozinha() { return ehValorNumerico() || ehInversa() || state.mode === 'seq'; }
-  function enquadrarAuto3D() { return ehValorNumerico() ? enquadrarValor3D() : state.mode === 'seq' ? enquadrarSeq3D() : enquadrarInversa3D(); }
+  function enquadraSozinha() { return ehValorNumerico() || ehInversa() || state.mode === 'seq' || state.mode === 'eq'; }
+  function enquadrarAuto3D() { return ehValorNumerico() ? enquadrarValor3D() : state.mode === 'seq' ? enquadrarSeq3D() : state.mode === 'eq' ? enquadrarEq3D() : enquadrarInversa3D(); }
 
   // Para o controle de vez (sem inércia sobrando de um arraste anterior).
   function assentar(ctl) { const d = ctl.enableDamping; ctl.enableDamping = false; ctl.update(); ctl.enableDamping = d; }
@@ -2847,7 +2870,7 @@
   // Enquadra a câmera ortográfica: a caixa inteira cabe na área livre, centrada nela.
   function aplicarOrtho(kind, box) {
     const usarBotoes = state.mode === 'expr' && state.expr.mode === 'valor';
-    const o = ORTHO[kind], cam = o.cam, f = usarBotoes ? freeRectSemBotoes(box) : (state.mode === 'seq' ? freeRectSeq(box) : freeRect());
+    const o = ORTHO[kind], cam = o.cam, f = usarBotoes ? freeRectSemBotoes(box) : (state.mode === 'seq' ? freeRectSeq(box) : state.mode === 'eq' ? freeRectEq(box) : freeRect());
     const fw = f.w - f.l - f.r, fh = f.h - f.t - f.b;
     const sc = Math.max(box.w / fw, box.h / fh); // unidades do mundo por pixel
     const fcx = f.l + fw / 2, fcy = f.t + fh / 2;
@@ -2863,7 +2886,7 @@
     // rótulos: o mesmo tamanho na tela que na vista 3D padrão e, no mínimo, 9 px de altura nos
     // números dos eixos (altura-base 0,347) — no celular a vista inteira fica pequena
     boost2D = THREE.MathUtils.clamp(Math.max(sc * pxRef3D(), 9 * sc / 0.347), 1, 2.2);
-    if (state.mode === 'seq') boost2D = 1; // sequências: os rótulos já nascem com o tamanho certo na tela
+    if (state.mode === 'seq' || state.mode === 'eq') boost2D = 1; // sequências e equações: os rótulos já nascem com o tamanho certo na tela
     viewTouched = false;
     orthoR = janela.W;
     requestRender();
@@ -2939,6 +2962,7 @@
     if (alvo === '2d' && !viewTouched) aplicarOrtho(view2DKind, caixa2D());
     if (alvo === '3d' && ehValorNumerico() && !toque3D) enquadrarValor3D(); // a 3D de agora, antes de animar até ela
     if (alvo === '3d' && state.mode === 'seq' && seq3DPendente && !toque3D) enquadrarSeq3D(); // idem (7c)
+    if (alvo === '3d' && state.mode === 'eq' && seq3DPendente && !toque3D) enquadrarEq3D(); // idem (8a)
     if (reducedMotion()) { setActiveView(alvo); return; }
     startCamAnim(alvo);
   }
@@ -3031,6 +3055,9 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
     if (e.key === 'v' || e.key === 'V') { toggleView(); if (e.preventDefault) e.preventDefault(); }
     else if (e.key === '0') { resetView(); if (e.preventDefault) e.preventDefault(); }
+    // Fase 8a: na aba Equações, N = próximo passo, P = passo anterior (o Modo aula usa as setas, PageUp/PageDown, Espaço e Enter)
+    else if (state.mode === 'eq' && (e.key === 'n' || e.key === 'N')) { eqPasso(1); if (e.preventDefault) e.preventDefault(); }
+    else if (state.mode === 'eq' && (e.key === 'p' || e.key === 'P')) { eqPasso(-1); if (e.preventDefault) e.preventDefault(); }
   });
 
   // ---------------- Stats panel ----------------
@@ -3081,6 +3108,7 @@
   function retVisivel(el) {
     if (!el || !el.getBoundingClientRect || el.hidden) return null;
     if (el.classList && el.classList.contains('caneta-recolhida')) return null; // 29/12 (b): no "✏️" da gaveta
+    if ((el.id === 'viewBar' || el.id === 'annotateToolbar') && cenaApertada()) return null; // Fase 8a: fora da cena
     const r = el.getBoundingClientRect();
     return r && r.width > 0 && r.height > 0 ? r : null;
   }
@@ -3110,6 +3138,7 @@
     conferirApertoCaneta(); // 29/12 (b): sem lugar abaixo do cartão do modo aula, ela se recolhe no "✏️"
     if (letreiroArrastado(el)) posicionarArrastado(el, voltarAoLugar);
     conferirApertoLetreiro(); // 29/12: sem lugar livre dos botões, ele se recolhe no "ⓘ"
+    conferirReservaEq(); // Fase 8a: a figura das Equações refaz o lugar dela se a caneta, os botões ou o quadro mudaram
   }
   function posicionarArrastado(el, voltarAoLugar) {
     if (voltarAoLugar) { soltarLetreiro(el); return; }
@@ -3148,7 +3177,8 @@
       if (r && r.width > 0 && r.height > 0) {
         const F = faixaDoLetreiro(r.left, r.right);
         const toca = ['viewBar', 'annotateToolbar'].some(id => { const o = retVisivel(document.getElementById(id)); return o && !separados4(r, o); });
-        recolher = toca || r.bottom > F.b - 4 + 0.5 || seqLetreiroSemLugar(r, el);
+        // Fase 8a: com a cena apertada (botões da vista e caneta fora dela), o letreiro vai direto para o "ⓘ"
+        recolher = cenaApertada() || toca || r.bottom > F.b - 4 + 0.5 || seqLetreiroSemLugar(r, el);
       }
     }
     const antes = letreiroRecolhido();
@@ -3208,10 +3238,62 @@
   // ligada). Fechar a gaveta, desligar o modo aula ou girar a tela também a trazem de volta sozinha.
   // Arrastada pelo professor, ela fica onde ele pôs. Fora do celular nada muda.
   function canetaMiniEl() { return document.getElementById('canetaMini'); }
+  // ---- Fase 8a: cena apertada (teste de 30/12, Sequências em 360×740 e 375×667, modo aula com a gaveta aberta) ----
+  // A cena fica entre o cartão da pergunta e a barra do Modo aula: 46–81 px em 360×740 e 18–52 px em 375×667 (cabeçalho
+  // de 96 a 130 px). "Ver em 3D"/"Vista padrão" (44 px, 12 px acima da base da cena) ocupavam quase toda ela e cobriam a
+  // faixa da figura (nas 5 abas). Como no Números naturais e no Dados e Chance (.cena-apertada), quando sobram menos de
+  // CENA_MIN_FIGURA px acima deles, os botões da vista e a caneta saem da cena (visibility: hidden, com o mesmo tamanho;
+  // V e 0 continuam valendo; a caneta fica no "✏️" da barra da gaveta, como antes), o letreiro vai para o "ⓘ", a figura
+  // usa a cena (pelas regras de sempre de cada aba) e um aviso aparece no alto da gaveta. Recolher a gaveta (ou tocar no
+  // "ⓘ"), sair do modo aula ou girar a tela faz a cena crescer e tudo volta sozinho. Em 412×915 (cena de 137–171 px) e na
+  // tela larga, nada muda. Conta só com a altura da cena e dos botões (não com a posição deles, que pode estar no meio
+  // de uma mudança de CSS), então dá o mesmo resultado em qualquer ordem dos toques.
+  function cenaApertada() { return document.body.classList.contains('cena-apertada'); }
+  function textoAvisoCena(ap) {
+    if (ap && state.mode === 'eq') return '🧊 Com a gaveta aberta a cena ficou baixa: o quadro da resolução, “Ver em 3D”, “Vista padrão” e a caneta saíram dela para não cobrir a figura. A resolução linha a linha está em “📊 Resultados” (e os passos, aqui embaixo); toque em “▾” para recolher a gaveta e trazer tudo de volta (no teclado, N, P, V e 0 continuam valendo).';
+    return ap ? '🧊 Com a gaveta aberta a cena ficou baixa: “Ver em 3D”, “Vista padrão” e a caneta saíram dela para não cobrir a figura. Toque em “▾” para recolher a gaveta e trazê-los de volta (no teclado, V e 0 continuam valendo; a caneta também está no “✏️” da barra da gaveta).' : '';
+  }
+  function apertoDaCena() {
+    const bc = document.body.classList;
+    if (window.innerWidth > 900 || !bc.contains('modo-aula') || bc.contains('drawer-collapsed')) return false;
+    const rc = container.getBoundingClientRect();
+    if (!rc || !(rc.bottom > rc.top)) return false; // sem layout (DOM falso dos testes antigos): nada a fazer
+    const vb = document.getElementById('viewBar');
+    const hv = vb ? Math.min(vb.offsetHeight || 44, 80) : 44; // (medida sem sentido: a altura do botão, 44 px)
+    // Fase 8a: na aba Equações, o quadro da resolução também ocupa o alto da cena
+    return rc.bottom - rc.top - 12 - hv - (state.mode === 'eq' ? eqQuadroAltura() : 0) < CENA_MIN_FIGURA;
+  }
+  // Devolve true se mudou.
+  function conferirCenaApertada() {
+    const ap = apertoDaCena(), b = document.body.classList;
+    if (ap === b.contains('cena-apertada')) return false;
+    b.toggle('cena-apertada', ap);
+    ['avisoCena', 'avisoCenaRes'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = textoAvisoCena(ap); });
+    // as Sequências montam a figura para a área livre: sem (ou com) os botões, refaz no próximo quadro (esta conferência
+    // pode rodar cedo, na inicialização: o resto do estado só é lido lá). Em geral a cena mudou de tamanho junto e o
+    // onResize já refez; refazer de novo dá o mesmo desenho.
+    if (!apertoRaf) apertoRaf = requestAnimationFrame(() => {
+      apertoRaf = 0;
+      if (!(ehSeq() || ehEq()) || seqConstruindo || camAnim || !planeGroup.children.length) return;
+      if (view === '2d' ? viewTouched : toque3D) return; // o professor mexeu no zoom/girou: a vista fica como ele deixou
+      pendingRebuild = false;
+      rebuild();
+      requestRender();
+    });
+    return true;
+  }
   function canetaRecolhida() { const b = document.getElementById('annotateToolbar'); return !!(b && b.classList.contains('caneta-recolhida')); }
   // y da tela acima do qual a caneta não pode chegar: 4 px abaixo do cartão do modo aula (o cartão
   // nunca passa de 4 px acima do topo da cena, css/aula.css); null sem modo aula ou sem cartão.
   function limiteDoCartao() {
+    // Fase 8a: no celular, na aba Equações, a caneta (aberta, com borracha e cores, ~210 px) também não sobe por cima
+    // do quadro da resolução, no alto da cena: sem lugar, ela vai para o "✏️" da barra da gaveta, como no modo aula.
+    const q = state.mode === 'eq' && window.innerWidth <= 900 ? eqRetanguloQuadro() : null;
+    const yq = q ? container.getBoundingClientRect().top + q.b + 4 : null;
+    const yc = limiteDoCartaoAula();
+    return yq === null ? yc : yc === null ? yq : Math.max(yq, yc);
+  }
+  function limiteDoCartaoAula() {
     if (!document.body.classList.contains('modo-aula')) return null;
     const cartao = document.getElementById('aulaCartao');
     if (!cartao || cartao.hidden || !cartao.getBoundingClientRect) return null;
@@ -3222,6 +3304,7 @@
     return y;
   }
   function conferirApertoCaneta() {
+    conferirCenaApertada(); // Fase 8a: antes de tudo (a caneta, o letreiro e a figura dependem dela)
     const bar = document.getElementById('annotateToolbar'), mini = canetaMiniEl();
     if (!bar || !mini) return;
     let recolher = false;
@@ -3229,6 +3312,7 @@
       const y = limiteDoCartao(), r = bar.getBoundingClientRect();
       recolher = y !== null && !!r && r.height > 0 && r.top < y - 0.5;
     }
+    if (cenaApertada()) recolher = true; // Fase 8a: fora da cena, também arrastada; o "✏️" da gaveta faz o papel dela
     bar.classList.toggle('caneta-recolhida', recolher);
     mini.classList.toggle('hidden', !recolher);
     conferirRotulosGaveta();
@@ -3990,7 +4074,8 @@
       direta: 'Arraste o sol no céu · arraste o topo de uma construção para mudar a altura · arraste o vazio: gira a câmera',
       inversa: 'Escolha 1 a 6 torneiras no painel, ou toque numa torneira da cena · arraste o vazio: gira a câmera'
     },
-    seq: 'Escolha a figura (ou os números) e a posição n · digite a expressão da turma e teste termo a termo · arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom'
+    seq: 'Escolha a figura (ou os números) e a posição n · digite a expressão da turma e teste termo a termo · arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom',
+    eq: 'Digite a equação (ou escolha um problema) · ◀ Passo ▶ ou as teclas P e N: resolve linha a linha · Peças ou Gráfico · arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom'
   };
   // A dica do topo acompanha a aba E o sub-modo (Direta/Inversa, Valor/Fatoração/Notáveis e o
   // tipo de produto notável): chamada em toda troca de aba ou de sub-modo.
@@ -4020,11 +4105,13 @@
       quad: 'y = ax² + bx + c · parábolas no plano cartesiano · raízes e vértice',
       expr: 'valor numérico · fatoração com blocos algébricos · produtos notáveis',
       prop: 'proporção direta e inversa · duas grandezas variando juntas',
-      seq: 'sequências de figuras e de números · regularidade · expressão do termo da posição n'
+      seq: 'sequências de figuras e de números · regularidade · expressão do termo da posição n',
+      eq: 'equações e inequações do 1º grau · do problema à equação · resolução linha a linha · peças e gráfico'
     };
     document.getElementById('topSubtitle').textContent = subtitles[mode];
     updateHint();
-    document.getElementById('rangeSlider').closest('.group').classList.toggle('hidden', mode === 'expr' || mode === 'prop' || mode === 'seq');
+    document.getElementById('rangeSlider').closest('.group').classList.toggle('hidden', mode === 'expr' || mode === 'prop' || mode === 'seq' || mode === 'eq');
+    document.getElementById('eqQuadro').classList.toggle('hidden', mode !== 'eq'); // Fase 8a: o quadro da resolução só nesta aba
     if (mode === 'prop' && state.prop.mode === 'inversa') inversaReset();
     renderPraticar();
     if (!semEndereco) gravarAbaNoEndereco();
@@ -4047,7 +4134,8 @@
   Object.assign(ABA_POR_SLUG, {
     'funcao-afim': 'linear', 'funcao-quadratica': 'quad', 'expressoes': 'expr', 'expressoes-algebricas': 'expr',
     'valor-numerico': 'expr', 'fatoracao': 'expr', 'produtos-notaveis': 'expr', 'proporcao': 'prop',
-    'sequencia': 'seq', 'regularidades': 'seq', 'padroes': 'seq'
+    'sequencia': 'seq', 'regularidades': 'seq', 'padroes': 'seq',
+    'equacao': 'eq', 'equacoes-e-inequacoes': 'eq', 'inequacoes': 'eq', 'inequacao': 'eq', 'equacao-do-1o-grau': 'eq'
   });
   function abaDoEndereco() {
     let s = null;
@@ -4075,7 +4163,8 @@
     quad: [['9A8', 'Equação do 2º grau: montar a equação do problema'], ['9A9', 'Equação do 2º grau: resolver problemas']],
     expr: [['9A4', 'Valor numérico de expressões'], ['9A3', 'Regularidades em sequências'], ['9A10', 'Fatoração e simplificação']],
     prop: [['9A1', 'Grandezas proporcionais']],
-    seq: [['9A3', 'Regularidades em sequências']]
+    seq: [['9A3', 'Regularidades em sequências']],
+    eq: [['9A2', 'Equações e inequações que representam problemas'], ['9A5', 'Problemas com equações do 1º grau']]
   };
   function renderPraticar() {
     const lista = document.getElementById('praticarLista');
@@ -4126,6 +4215,7 @@
   function setStatsCollapsed(collapsed) {
     statsPanel.classList.toggle('panel-collapsed', collapsed);
     statsToggle.classList.toggle('panel-collapsed', collapsed);
+    document.body.classList.toggle('stats-collapsed', collapsed); // Fase 8a: o quadro das Equações acompanha (CSS --stats-cur)
     statsToggle.textContent = collapsed ? '‹' : '›';
     statsToggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
     statsToggle.setAttribute('aria-label', collapsed ? 'Mostrar o painel de resultados' : 'Recolher o painel de resultados');
@@ -5509,7 +5599,7 @@
   // de baixo, que a base das Sequências não reserva mais). Escondidos (ou a caneta no "✏️"): não ocupam.
   function seqRetanguloCel(id, f) {
     const el = document.getElementById(id);
-    if (!el || !el.getBoundingClientRect || el.hidden || el.classList.contains('hidden') || el.classList.contains('caneta-recolhida')) return null;
+    if (!el || !el.getBoundingClientRect || el.hidden || el.classList.contains('hidden') || el.classList.contains('caneta-recolhida') || cenaApertada()) return null; // 8a: cena apertada, fora dela
     const rb = el.getBoundingClientRect(), rc = container.getBoundingClientRect();
     if (!(rb.width > 0 && rb.height > 0) || rb.width > f.w + 0.5 || rb.height > f.h + 0.5) return null;
     return { l: rb.left - rc.left, t: rb.top - rc.top, r: rb.right - rc.left, b: rb.bottom - rc.top };
@@ -5605,6 +5695,1230 @@
   }
   const SEQ_API = { SEQ_FIG, SEQ_FIG_ORDEM, SEQ_POS_TESTE, SEQ_N_MAX, lerExpressao, avaliarExpr, grauExpr, seqAtual, seqDiferencas, seqTestar, seqComparar, seqProcurar, seqFigura, seqLinearTexto,
     get ultima() { return seqUltima; }, get layout() { return seqLayout; } };
+
+  // ================= Equações e inequações do 1º grau (9A2, 9A5, Fase 8a) =================
+  // A turma lê um problema e escolhe a equação (4 opções); a aba resolve qualquer equação ou inequação do 1º grau
+  // numa letra só (x dos dois lados, negativos, decimais, frações como x/2 e parênteses simples) LINHA A LINHA, com a
+  // operação feita nos dois lados entre as linhas, e termina conferindo (substituindo na equação digitada). A figura
+  // é a das peças algébricas (barra = x, quadradinho = 1, vermelho = negativo; pares que se anulam em fantasma; na
+  // divisão, grupos iguais) ou o gráfico das duas retas (cada lado é uma reta; o encontro é a solução; na inequação,
+  // o trecho que serve pintado e a reta numérica com bolinha aberta ou fechada).
+  // ======== EQUAÇÕES: FUNÇÕES PURAS — início ========
+  // ---- Racionais exatos (numerador e denominador inteiros "seguros" do JavaScript) ----
+  function EqErro(codigo, msg) { this.codigo = codigo; this.msg = msg; }
+  const EQ_NUM_MAX = 1e9;   // números digitados até 1 bilhão (as contas exatas ficam abaixo de 2⁵³)
+  function eqMdc(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) { const t = b; b = a % b; a = t; } return a; }
+  function Q(n, d) {
+    if (d === undefined) d = 1;
+    if (d === 0) throw new EqErro('div0', 'Divisão por zero: nenhum número dividido por 0 dá resultado.');
+    if (d < 0) { n = -n; d = -d; }
+    const g = eqMdc(n, d) || 1;
+    n /= g; d /= g;
+    if (!Number.isSafeInteger(n) || !Number.isSafeInteger(d)) throw new EqErro('grande', 'Os números ficaram grandes demais para as contas exatas do laboratório. Use números menores.');
+    return { n: n === 0 ? 0 : n, d };
+  }
+  const Q0 = Q(0), Q1 = Q(1);
+  function qMul(a, b) {
+    const g1 = eqMdc(a.n, b.d) || 1, g2 = eqMdc(b.n, a.d) || 1;
+    return Q((a.n / g1) * (b.n / g2), (a.d / g2) * (b.d / g1));
+  }
+  function qDiv(a, b) { if (b.n === 0) throw new EqErro('div0', 'Divisão por zero: nenhum número dividido por 0 dá resultado.'); return qMul(a, Q(b.d, b.n)); }
+  function qAdd(a, b) { const g = eqMdc(a.d, b.d); return Q(a.n * (b.d / g) + b.n * (a.d / g), (a.d / g) * b.d); }
+  function qNeg(a) { return Q(-a.n, a.d); }
+  function qSub(a, b) { return qAdd(a, qNeg(b)); }
+  function qSinal(a) { return Math.sign(a.n); }
+  function qIgual(a, b) { return a.n === b.n && a.d === b.d; }
+  function qCmp(a, b) { return qSinal(qSub(a, b)); }
+  function qInt(a) { return a.d === 1; }
+  function qVal(a) { return a.n / a.d; }
+  function qAbs(a) { return Q(Math.abs(a.n), a.d); }
+  // Casas decimais exatas de a (null se a fração não termina: 1/3) — só 2 e 5 no denominador, até 6 casas.
+  function qCasas(a) {
+    let d = a.d, k = 0;
+    while (d % 10 === 0) { d /= 10; k++; }
+    while (d % 2 === 0) { d /= 2; k++; }
+    while (d % 5 === 0) { d /= 5; k++; }
+    return d === 1 && k <= 6 ? k : null;
+  }
+  // Texto pt-BR: inteiro, decimal exato ("2,5") ou fração ("10/3"); com aprox, a fração ganha "≈ 3,33".
+  function qTexto(a, aprox) {
+    const c = qCasas(a);
+    if (c !== null) return Lab.fmtE(qVal(a), c);
+    const s = (a.n < 0 ? MENOS : '') + Lab.fmtE(Math.abs(a.n), 0) + '/' + Lab.fmtE(a.d, 0);
+    return aprox ? s + ' (≈ ' + Lab.fmtE(qVal(a), 2) + ')' : s;
+  }
+  // Entre parênteses quando negativo ou fração (para substituir: 2·(−3), 3·(10/3)).
+  function qPar(a) { const s = qTexto(a); return a.n < 0 || qCasas(a) === null ? '(' + s + ')' : s; }
+
+  // ---- Leitura da equação digitada ----
+  const EQ_RELS = ['=', '<', '>', '≤', '≥'];
+  const EQ_ESPELHO = { '=': '=', '<': '>', '>': '<', '≤': '≥', '≥': '≤' }; // trocar os lados ou multiplicar por negativo
+  const EQ_TEXTO_MAX = 80;
+  // Número digitado: vírgula decimal; ponto seguido de 3 algarismos é de milhar ("12.000"); um ponto só, sem ser de
+  // milhar, é decimal ("2.5").
+  function eqLerNumero(t) {
+    let s = t;
+    if (s.indexOf(',') >= 0) {
+      if (s.indexOf(',') !== s.lastIndexOf(',')) return null;
+      const [ip, fp] = s.split(',');
+      if (ip.indexOf('.') >= 0 && !/^\d{1,3}(\.\d{3})+$/.test(ip)) return null;
+      s = ip.replace(/\./g, '') + '.' + fp;
+    } else if (s.indexOf('.') >= 0) {
+      if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
+      else if ((s.match(/\./g) || []).length > 1) return null;
+    }
+    if (!/^\d+(\.\d+)?$/.test(s)) return null;
+    const [i, f] = s.split('.');
+    if (f && f.length > 6) return { erro: 'Use até 6 casas decimais.' };
+    const n = Number(i + (f || '')), d = Math.pow(10, f ? f.length : 0);
+    if (n / d > EQ_NUM_MAX) return { erro: 'Use números de até 1 bilhão (1.000.000.000): acima disso as contas exatas do laboratório perdem algarismos.' };
+    return { q: Q(n, d) };
+  }
+  function eqTokens(txt) {
+    const t = String(txt).replace(/\u00a0/g, ' ');
+    const out = [];
+    let i = 0;
+    const erro = m => { throw new EqErro('sintaxe', m); };
+    while (i < t.length) {
+      const c = t[i];
+      if (/\s/.test(c)) { i++; continue; }
+      if (/\d/.test(c) || ((c === ',' || c === '.') && /\d/.test(t[i + 1] || ''))) {
+        let j = i; while (j < t.length && /[\d.,]/.test(t[j])) j++;
+        const raw = t.slice(i, j);
+        let s = raw.replace(/[.,]+$/, '');
+        if (/^[.,]/.test(s)) s = '0' + s;
+        const r = eqLerNumero(s);
+        if (!r) erro(`Não entendi o número “${raw}”. Use vírgula para decimais (2,5) e ponto só para milhar (12.000).`);
+        if (r.erro) erro(r.erro);
+        out.push({ k: 'num', q: r.q }); i = j;
+        continue;
+      }
+      if (/[a-zA-Z]/.test(c)) { out.push({ k: 'var', v: c }); i++; continue; }
+      if (/[À-ÿ]/.test(c)) erro(`Use uma letra sem acento para a incógnita (“${c}” não vale).`);
+      if (c === '²' || c === '³' || c === '^') erro('Esta aba resolve equações do 1º grau: a incógnita aparece sem expoente (x² é do 2º grau).');
+      const dois = t.slice(i, i + 2);
+      if (dois === '<=' || dois === '=<') { out.push({ k: 'rel', v: '≤' }); i += 2; continue; }
+      if (dois === '>=' || dois === '=>') { out.push({ k: 'rel', v: '≥' }); i += 2; continue; }
+      if (dois === '!=' || c === '≠') erro('“≠” (diferente) não é uma das relações desta aba: use =, <, >, ≤ ou ≥.');
+      if ('=<>≤≥⩽⩾'.indexOf(c) >= 0) { out.push({ k: 'rel', v: c === '⩽' ? '≤' : c === '⩾' ? '≥' : c }); i++; continue; }
+      if ('+'.indexOf(c) >= 0) { out.push({ k: 'op', v: '+' }); i++; continue; }
+      if ('-−–—‒﹣－'.indexOf(c) >= 0) { out.push({ k: 'op', v: '-' }); i++; continue; }
+      if ('*×·⋅∙'.indexOf(c) >= 0) { out.push({ k: 'op', v: '*' }); i++; continue; }
+      if ('/÷:'.indexOf(c) >= 0) { out.push({ k: 'op', v: '/' }); i++; continue; }
+      if (c === '(' || c === '[' || c === '{') { out.push({ k: '(' }); i++; continue; }
+      if (c === ')' || c === ']' || c === '}') { out.push({ k: ')' }); i++; continue; }
+      erro(`Não entendi o símbolo “${c}”. Use números, uma letra, + − · / ( ) e um de =, <, >, ≤, ≥.`);
+    }
+    return out;
+  }
+  // Árvore: num, var, neg, add, sub, mul (impl = escrito junto: 2x, 2(x + 1)), div, par (parênteses digitados).
+  function eqArvore(toks) {
+    let p = 0;
+    const erro = m => { throw new EqErro('sintaxe', m); };
+    const ver = () => toks[p];
+    const expr = () => {
+      let a = termo();
+      while (ver() && ver().k === 'op' && (ver().v === '+' || ver().v === '-')) {
+        const o = toks[p++].v, b = termo();
+        a = { t: o === '+' ? 'add' : 'sub', a, b };
+      }
+      return a;
+    };
+    const comeca = tk => tk && (tk.k === 'num' || tk.k === 'var' || tk.k === '(');
+    const termo = () => {
+      let a = unario();
+      for (;;) {
+        const tk = ver();
+        if (tk && tk.k === 'op' && (tk.v === '*' || tk.v === '/')) { p++; const b = unario(); a = { t: tk.v === '*' ? 'mul' : 'div', a, b }; }
+        else if (comeca(tk) && !(tk.k === 'num' && a.t !== 'par')) { const b = unario(); a = { t: 'mul', a, b, impl: true }; }
+        else if (comeca(tk) && tk.k === 'num') erro('Falta um sinal entre os termos (por exemplo, “x · 2” ou “2x”).');
+        else return a;
+      }
+    };
+    const unario = () => {
+      const tk = ver();
+      if (tk && tk.k === 'op' && tk.v === '-') { p++; return { t: 'neg', a: unario() }; }
+      if (tk && tk.k === 'op' && tk.v === '+') { p++; return unario(); }
+      return atomo();
+    };
+    const atomo = () => {
+      const tk = toks[p++];
+      if (!tk) erro('A equação terminou no meio: falta um número ou a letra depois do último sinal.');
+      if (tk.k === 'num') return { t: 'num', q: tk.q };
+      if (tk.k === 'var') return { t: 'var', v: tk.v };
+      if (tk.k === '(') {
+        const e = expr();
+        if (!ver() || ver().k !== ')') erro('Falta fechar um parêntese “)”.');
+        p++;
+        return { t: 'par', a: e };
+      }
+      if (tk.k === ')') erro('Há um “)” sem o “(” correspondente.');
+      if (tk.k === 'rel') erro('Falta um lado da equação: escreva algo dos dois lados do sinal.');
+      erro('Há dois sinais seguidos: escreva um número ou a letra entre eles.');
+    };
+    const e = expr();
+    if (p < toks.length) {
+      if (toks[p].k === ')') erro('Há um “)” sem o “(” correspondente.');
+      erro('Não entendi a equação a partir de “' + (toks[p].v || toks[p].k) + '”.');
+    }
+    return e;
+  }
+  // Parte linear de uma expressão: { x, c } (coeficiente de x e número), ou erro se não é do 1º grau.
+  function eqLin(e) {
+    switch (e.t) {
+      case 'num': return { x: Q0, c: e.q };
+      case 'var': return { x: Q1, c: Q0 };
+      case 'par': return eqLin(e.a);
+      case 'neg': { const a = eqLin(e.a); return { x: qNeg(a.x), c: qNeg(a.c) }; }
+      case 'add': case 'sub': {
+        const a = eqLin(e.a), b = eqLin(e.b), f = e.t === 'add' ? qAdd : qSub;
+        return { x: f(a.x, b.x), c: f(a.c, b.c) };
+      }
+      case 'mul': {
+        const a = eqLin(e.a), b = eqLin(e.b);
+        if (a.x.n !== 0 && b.x.n !== 0) throw new EqErro('grau', 'Aqui a incógnita aparece multiplicada por ela mesma (x · x = x²): é uma equação do 2º grau. Esta aba resolve as do 1º grau.');
+        return a.x.n !== 0 ? { x: qMul(a.x, b.c), c: qMul(a.c, b.c) } : { x: qMul(b.x, a.c), c: qMul(b.c, a.c) };
+      }
+      case 'div': {
+        const a = eqLin(e.a), b = eqLin(e.b);
+        if (b.x.n !== 0) throw new EqErro('grau', 'A incógnita aparece no denominador (dividindo): esta aba resolve só as equações do 1º grau em que ela fica no numerador (x/2, (x + 1)/3).');
+        if (b.c.n === 0) throw new EqErro('div0', 'Divisão por zero: nenhum número dividido por 0 dá resultado.');
+        return { x: qDiv(a.x, b.c), c: qDiv(a.c, b.c) };
+      }
+    }
+    throw new EqErro('sintaxe', 'Não entendi a equação.');
+  }
+  // Termos (na ordem digitada), com os parênteses e as divisões já feitos: 2(x + 5) → [2x, 10]; 50 − 3p → [50, −3p].
+  // `info` junta: tirou parênteses (dist) e os divisores inteiros digitados (dens).
+  function eqTermos(e, f, info) {
+    switch (e.t) {
+      case 'num': return [{ x: false, q: qMul(f, e.q) }];
+      case 'var': return [{ x: true, q: f }];
+      case 'par': {
+        const r = eqTermos(e.a, f, info);
+        if (r.length > 1 && !qIgual(f, Q1)) info.dist = true;
+        return r;
+      }
+      case 'neg': return eqTermos(e.a, qNeg(f), info);
+      case 'add': return eqTermos(e.a, f, info).concat(eqTermos(e.b, f, info));
+      case 'sub': return eqTermos(e.a, f, info).concat(eqTermos(e.b, qNeg(f), info));
+      case 'mul': {
+        const la = eqLin(e.a), lb = eqLin(e.b);
+        if (la.x.n === 0 && lb.x.n === 0) return [{ x: false, q: qMul(f, qMul(la.c, lb.c)) }]; // 2·3: um termo só
+        if (la.x.n === 0) return eqTermos(e.b, qMul(f, la.c), info);
+        return eqTermos(e.a, qMul(f, lb.c), info);
+      }
+      case 'div': {
+        const lb = eqLin(e.b), k = lb.c;
+        if (qInt(k) && Math.abs(k.n) > 1) info.dens.push(Math.abs(k.n));
+        const r = eqTermos(e.a, qDiv(f, k), info);
+        return r;
+      }
+    }
+    return [];
+  }
+  function eqVars(e, s) {
+    if (!e) return s;
+    if (e.t === 'var') s.add(e.v);
+    eqVars(e.a, s); eqVars(e.b, s);
+    return s;
+  }
+  // Texto da árvore como foi digitada (com espaços e sinais do padrão: "2(x + 5)", "x/2 + 7", "−3x").
+  // Com `val` (um racional), a letra vira o número (para conferir): "2·4 + 3", "5 − (−3)".
+  function eqTextoArvore(e, val) {
+    const T = n => eqTextoArvore(n, val);
+    switch (e.t) {
+      case 'num': return qTexto(e.q);
+      case 'var': return val ? qPar(val) : e.v;
+      case 'par': return '(' + T(e.a) + ')';
+      case 'neg': return MENOS + (val && e.a.t === 'var' && val.n === 0 ? '(0)' : T(e.a)); // "−(0)", e não "−0"
+      case 'add': return T(e.a) + ' + ' + T(e.b);
+      case 'sub': return T(e.a) + ' ' + MENOS + ' ' + T(e.b);
+      case 'mul': {
+        // junto: "2x", "−3x", "2(x + 5)"; com o valor no lugar da letra: "2·4", mas "2(4 + 5)"
+        const junto = val ? (e.b.t === 'par' && !contemVar(e.a)) : ((e.b.t === 'var' || e.b.t === 'par') && e.a.t !== 'div');
+        return T(e.a) + (junto ? '' : '·') + T(e.b);
+      }
+      case 'div': return T(e.a) + '/' + T(e.b);
+    }
+    return '';
+  }
+  function contemVar(e) { return !!e && (e.t === 'var' || contemVar(e.a) || contemVar(e.b)); }
+  function eqValor(e, v) { const l = eqLin(e); return qAdd(qMul(l.x, v), l.c); }
+
+  // Texto de uma lista de termos, com a letra: [2x, −3] → "2x − 3"; [] → "0".
+  function eqCoefX(q, letra) {
+    const a = qAbs(q);
+    const corpo = qIgual(a, Q1) ? letra : (qCasas(a) !== null ? qTexto(a) + letra : (a.n === 1 ? letra + '/' + a.d : a.n + letra + '/' + a.d));
+    return corpo;
+  }
+  function eqTextoTermos(ts, letra) {
+    let s = '';
+    ts.forEach(t => {
+      if (t.q.n === 0 && ts.length > 1) return;
+      const corpo = t.x ? eqCoefX(t.q, letra) : qTexto(qAbs(t.q));
+      if (!s) s = (t.q.n < 0 ? MENOS : '') + corpo;
+      else s += (t.q.n < 0 ? ' ' + MENOS + ' ' : ' + ') + corpo;
+    });
+    return s || '0';
+  }
+  function eqJuntar(ts) { // [x…, número…] → ax + b
+    let a = Q0, b = Q0;
+    ts.forEach(t => { if (t.x) a = qAdd(a, t.q); else b = qAdd(b, t.q); });
+    return { a, b };
+  }
+  function eqCanon(a, b) { // termos de ax + b, sem os nulos (ou [0])
+    const ts = [];
+    if (a.n !== 0) ts.push({ x: true, q: a });
+    if (b.n !== 0) ts.push({ x: false, q: b });
+    return ts.length ? ts : [{ x: false, q: Q0 }];
+  }
+  function eqVale(rel, s) { // s = sinal de (esquerda − direita)
+    return rel === '=' ? s === 0 : rel === '<' ? s < 0 : rel === '>' ? s > 0 : rel === '≤' ? s <= 0 : s >= 0;
+  }
+  const EQ_REL_NOME = { '=': 'igual a', '<': 'menor que', '>': 'maior que', '≤': 'menor ou igual a', '≥': 'maior ou igual a' };
+
+  // ---- Resolução linha a linha ----
+  // Cada linha: { texto, L, R (termos), rel, op (o que foi feito nos dois lados para chegar nela), vira (o sinal virou),
+  // detalhe (teste com dois valores), grupos (divisão: em quantos grupos iguais as peças se repartem), tipo }.
+  function eqResolver(texto, contagem) {
+    const bruto = String(texto || '').trim();
+    if (!bruto) throw new EqErro('vazio', 'Digite uma equação ou inequação, por exemplo 2x + 3 = 11 ou 3x − 2 > 7.');
+    if (bruto.length > EQ_TEXTO_MAX) throw new EqErro('longa', `A equação passou de ${EQ_TEXTO_MAX} letras: escreva uma mais curta.`);
+    const toks = eqTokens(bruto);
+    const rels = toks.filter(t => t.k === 'rel');
+    if (!rels.length) throw new EqErro('semRel', 'Falta o sinal da equação: =, <, >, ≤ (ou <=) ou ≥ (ou >=). Ex.: 2x + 3 = 11.');
+    if (rels.length > 1) throw new EqErro('duasRel', 'Use um sinal só (=, <, >, ≤ ou ≥): esta aba resolve uma equação ou inequação por vez.');
+    const ir = toks.findIndex(t => t.k === 'rel'), rel0 = toks[ir].v;
+    if (ir === 0 || ir === toks.length - 1) throw new EqErro('lado', 'Falta um lado da equação: escreva algo dos dois lados do sinal.');
+    const eL = eqArvore(toks.slice(0, ir)), eR = eqArvore(toks.slice(ir + 1));
+    const vars = eqVars(eR, eqVars(eL, new Set()));
+    if (vars.size === 0) throw new EqErro('semVar', 'Falta a incógnita: escreva a equação com uma letra (por exemplo, 2x + 3 = 11).');
+    if (vars.size > 1) throw new EqErro('duasVars', `Use uma letra só para a incógnita (aqui aparecem ${[...vars].join(' e ')}): esta aba resolve equações com uma incógnita.`);
+    const letra = [...vars][0];
+    const lin0L = eqLin(eL), lin0R = eqLin(eR);
+    const info = { dist: false, dens: [] };
+    let tL = eqTermos(eL, Q1, info), tR = eqTermos(eR, Q1, info);
+    const linhas = [];
+    const lin = (L, R, rel, op, extra) => { const o = Object.assign({ texto: eqTextoTermos(L, letra) + ' ' + rel + ' ' + eqTextoTermos(R, letra), L, R, rel, op }, extra || {}); linhas.push(o); return o; };
+    linhas.push({ texto: eqTextoArvore(eL) + ' ' + rel0 + ' ' + eqTextoArvore(eR), L: tL, R: tR, rel: rel0, op: null, tipo: 'inicio' });
+    let rel = rel0;
+    // 1) frações: multiplica os dois lados pelo mmc dos denominadores digitados
+    const mmcDen = info.dens.reduce((m, d) => m / eqMdc(m, d) * d, 1);
+    if (mmcDen > 1) {
+      const k = Q(mmcDen);
+      tL = tL.map(t => ({ x: t.x, q: qMul(t.q, k) })); tR = tR.map(t => ({ x: t.x, q: qMul(t.q, k) }));
+      lin(tL, tR, rel, `×${mmcDen} dos dois lados (para sair da fração)`, { tipo: 'mult', k });
+    } else if (info.dist) {
+      lin(tL, tR, rel, 'tirar os parênteses (distributiva: o número de fora multiplica cada termo de dentro)', { tipo: 'dist' });
+    }
+    // 2) juntar os termos parecidos de cada lado
+    const precisaJuntar = ts => ts.filter(t => t.x).length > 1 || ts.filter(t => !t.x).length > 1 || ts.some(t => t.q.n === 0) && ts.length > 1;
+    let jL = eqJuntar(tL), jR = eqJuntar(tR);
+    if (precisaJuntar(tL) || precisaJuntar(tR)) {
+      const ops = [];
+      [tL, tR].forEach(ts => {
+        const xs = ts.filter(t => t.x), ns = ts.filter(t => !t.x);
+        if (xs.length > 1) ops.push(eqTextoTermos(xs, letra) + ' = ' + eqTextoTermos(eqCanon(eqJuntar(xs).a, Q0), letra));
+        if (ns.length > 1) ops.push(eqTextoTermos(ns, letra) + ' = ' + qTexto(eqJuntar(ns).b));
+      });
+      tL = eqCanon(jL.a, jL.b); tR = eqCanon(jR.a, jR.b);
+      lin(tL, tR, rel, 'juntar os termos parecidos de cada lado' + (ops.length ? ': ' + ops.join('; ') : ''), { tipo: 'juntar' });
+    } else { tL = eqCanon(jL.a, jL.b); tR = eqCanon(jR.a, jR.b); }
+    let a = jL.a, b = jL.b, c = jR.a, d = jR.b;
+    // 3) a incógnita só à direita: troca os lados
+    if (a.n === 0 && c.n !== 0) {
+      const r2 = EQ_ESPELHO[rel];
+      lin(eqCanon(c, d), eqCanon(a, b), r2, rel === '=' ? 'trocar os lados (a incógnita fica à esquerda)'
+        : `trocar os lados: o sinal acompanha (${eqTextoTermos(eqCanon(a, b), letra)} ${rel} ${eqTextoTermos(eqCanon(c, d), letra)} é o mesmo que ${eqTextoTermos(eqCanon(c, d), letra)} ${r2} ${eqTextoTermos(eqCanon(a, b), letra)})`, { tipo: 'trocar' });
+      [a, b, c, d] = [c, d, a, b]; rel = r2;
+    }
+    // 4) juntar os x à esquerda: tira c·x dos dois lados
+    if (c.n !== 0) {
+      const opx = (c.n > 0 ? MENOS : '+') + eqCoefX(c, letra);
+      a = qSub(a, c);
+      lin(eqCanon(a, b), eqCanon(Q0, d), rel, `${opx} dos dois lados (juntar os ${letra} à esquerda)`, { tipo: 'somar', somaX: qNeg(c) });
+      c = Q0;
+    }
+    const sol = { tipo: null, v: null, rel };
+    if (a.n === 0) { // a incógnita sumiu: sobrou uma comparação de números
+      const s = qCmp(b, d), vale = eqVale(rel, s);
+      sol.tipo = vale ? 'todas' : 'nenhuma';
+    } else {
+      // 5) tira o número da esquerda
+      if (b.n !== 0) {
+        lin(eqCanon(a, Q0), eqCanon(Q0, qSub(d, b)), rel, `${b.n > 0 ? MENOS : '+'}${qTexto(qAbs(b))} dos dois lados`, { tipo: 'somar', somaU: qNeg(b) });
+        d = qSub(d, b); b = Q0;
+      }
+      // 6) divide pelo coeficiente (por −1: multiplica)
+      if (!qIgual(a, Q1)) {
+        const v = qDiv(d, a), vira = a.n < 0 && rel !== '=', r2 = a.n < 0 ? EQ_ESPELHO[rel] : rel;
+        const prev = { a, d, rel };
+        let op = qIgual(a, Q(-1)) ? `×(${MENOS}1) dos dois lados` : `÷${qPar(a)} dos dois lados`;
+        if (vira) op += `: o sinal vira (${rel} passa a ${r2}), porque ${qIgual(a, Q(-1)) ? 'multiplicamos' : 'dividimos'} por um número negativo`;
+        const extra = { tipo: 'dividir', k: a, vira };
+        if (vira) extra.detalhe = eqTesteVira(prev, v, r2, letra);
+        lin([{ x: true, q: Q1 }], [{ x: false, q: v }], r2, op, extra);
+        a = Q1; d = v; rel = r2;
+      }
+      sol.v = d; sol.rel = rel;
+      sol.tipo = rel === '=' ? 'unica' : 'intervalo';
+    }
+    sol.rel = rel;
+    const ult = linhas[linhas.length - 1];
+    ult.final = true;
+    const A = { texto: bruto, letra, rel0, eL, eR, lin0L, lin0R, linhas, sol, contagem: !!contagem };
+    A.frase = eqFrase(A);
+    A.conferir = eqConferir(A);
+    A.naturais = contagem ? eqNaturais(A) : null;
+    return A;
+  }
+  // Dois valores para mostrar que o sinal vira: um que serve e um que não serve.
+  function eqTesteVira(prev, v, r2, letra) {
+    const teste = w => {
+      const esq = qMul(prev.a, w), ok1 = eqVale(prev.rel, qCmp(esq, prev.d)), ok2 = eqVale(r2, qCmp(w, v));
+      return `${letra} = ${qTexto(w)}: ${qTexto(prev.a)}·${qPar(w)} = ${qTexto(esq)} ${prev.rel} ${qTexto(prev.d)} ${ok1 ? '✓' : '✗'} e ${qTexto(w)} ${r2} ${qTexto(v)} ${ok2 ? '✓' : '✗'}`;
+    };
+    return 'Teste: ' + teste(eqValorDentro(v, r2)) + ' · ' + teste(eqValorFora(v, r2));
+  }
+  // Um número inteiro que serve sem ser a borda (o 0, se serve e a borda está perto; senão o inteiro mais perto dela)
+  // e um que não serve (o inteiro mais perto do outro lado) para x rel v.
+  function eqValorDentro(v, rel) {
+    if (rel === '=') return v;
+    const sobe = rel === '>' || rel === '≥';
+    if (Math.abs(qVal(v)) <= 5 && qSinal(v) !== 0 && (sobe ? qSinal(v) < 0 : qSinal(v) > 0)) return Q0;
+    return sobe ? Q(Math.floor(qVal(v)) + 1) : Q(Math.ceil(qVal(v)) - 1);
+  }
+  function eqValorFora(v, rel) {
+    const sobe = rel === '>' || rel === '≥';
+    if (sobe) return qInt(v) ? qSub(v, Q1) : Q(Math.floor(qVal(v)));
+    return qInt(v) ? qAdd(v, Q1) : Q(Math.ceil(qVal(v)));
+  }
+  // A frase da solução, como o professor diria.
+  function eqFrase(A) {
+    const s = A.sol, L = A.letra;
+    if (s.tipo === 'nenhuma') return A.rel0 === '=' ? 'Nenhum número serve: a equação não tem solução.' : 'Nenhum número serve: a inequação não tem solução.';
+    if (s.tipo === 'todas') return A.rel0 === '=' ? 'Qualquer número serve: a equação tem infinitas soluções (os dois lados são sempre iguais).' : 'Qualquer número serve: a inequação vale para todos os números.';
+    const v = qTexto(s.v, true), vs = qTexto(s.v);
+    if (s.tipo === 'unica') return `Solução: ${L} = ${v}.`;
+    const t = {
+      '>': `${L} > ${vs}: todos os números maiores que ${vs}; o ${vs} não serve.`,
+      '≥': `${L} ≥ ${vs}: o ${vs} e todos os números maiores que ${vs}.`,
+      '<': `${L} < ${vs}: todos os números menores que ${vs}; o ${vs} não serve.`,
+      '≤': `${L} ≤ ${vs}: o ${vs} e todos os números menores que ${vs}.`,
+    }[s.rel];
+    return t;
+  }
+  // Problema de contagem (sacos, rifas): só os naturais 0, 1, 2, … servem.
+  function eqNaturais(A) {
+    const s = A.sol, L = A.letra;
+    if (s.tipo === 'nenhuma') return { lista: [], texto: `Nenhum número natural serve.` };
+    if (s.tipo === 'todas') return { de: 0, ate: Infinity, texto: `Todos os números naturais servem (0, 1, 2, …).` };
+    const v = qVal(s.v);
+    if (s.tipo === 'unica') {
+      const ok = qInt(s.v) && s.v.n >= 0;
+      return ok ? { de: s.v.n, ate: s.v.n, texto: `${L} = ${qTexto(s.v)} é um número natural: serve.` } : { de: 1, ate: 0, texto: `${L} = ${qTexto(s.v, true)} não é um número natural (0, 1, 2, …): contando coisas, nenhum valor serve.` };
+    }
+    let de, ate;
+    if (s.rel === '>') { de = Math.max(0, Math.floor(v) + 1); ate = Infinity; }
+    else if (s.rel === '≥') { de = Math.max(0, Math.ceil(v)); ate = Infinity; }
+    else if (s.rel === '<') { de = 0; ate = Math.ceil(v) - 1; }
+    else { de = 0; ate = Math.floor(v); }
+    if (ate < de) return { de, ate, texto: `Nenhum número natural serve.` };
+    const txt = ate === Infinity ? `contando, ${L} pode ser ${de}, ${de + 1}, ${de + 2}, …: no mínimo ${Lab.fmtE(de, 0)}.`
+      : (de === ate ? `contando, só ${L} = ${Lab.fmtE(de, 0)} serve.` : `contando, ${L} pode ser ${de === 0 ? '0, 1, …' : Lab.fmtE(de, 0) + ', …'}, ${Lab.fmtE(ate, 0)}: no máximo ${Lab.fmtE(ate, 0)}.`);
+    return { de, ate, texto: txt.charAt(0).toUpperCase() + txt.slice(1) };
+  }
+  // Conferir na equação digitada (a de partida): substitui e compara os dois lados.
+  function eqLados(A, v) {
+    const vl = eqValor(A.eL, v), vr = eqValor(A.eR, v);
+    const tl = contemVar(A.eL) ? eqTextoArvore(A.eL, v) + ' = ' + qTexto(vl) : null;
+    const tr = contemVar(A.eR) ? eqTextoArvore(A.eR, v) + ' = ' + qTexto(vr) : null;
+    return { vl, vr, tl, tr, s: qCmp(vl, vr) };
+  }
+  function eqLinhaTeste(A, v, rel) {
+    const k = eqLados(A, v), vale = eqVale(rel, k.s);
+    const contas = [k.tl, k.tr].filter(Boolean).join(' e ');
+    return { vale, texto: `${A.letra} = ${qTexto(v)}: ${contas}; ${qTexto(k.vl)} ${rel} ${qTexto(k.vr)}? ${vale ? 'Sim ✓' : 'Não ✗'}`, k };
+  }
+  function eqConferir(A) {
+    const s = A.sol, out = [], L = A.letra;
+    if (s.tipo === 'unica') {
+      const k = eqLados(A, s.v), ok = k.s === 0;
+      const contas = k.tl && k.tr ? k.tl + ' e ' + k.tr : (k.tl ? k.tl : k.tr);
+      out.push({ texto: `${L} = ${qTexto(s.v)}: ${contas} ${ok ? '✓' : '✗'}`, vale: ok });
+      return out;
+    }
+    if (s.tipo === 'nenhuma' || s.tipo === 'todas') { [Q0, Q1].forEach(v => { const t = eqLinhaTeste(A, v, A.rel0); out.push({ texto: t.texto, vale: t.vale }); }); return out; }
+    const borda = eqLinhaTeste(A, s.v, A.rel0);
+    out.push({ texto: borda.texto + (borda.vale ? ` (o ${qTexto(s.v)} serve)` : ` (o ${qTexto(s.v)} não serve)`), vale: borda.vale, borda: true });
+    const t = eqLinhaTeste(A, eqValorDentro(s.v, s.rel), A.rel0);
+    out.push({ texto: t.texto, vale: t.vale });
+    return out;
+  }
+  // Testar um valor na equação digitada: qual lado fica maior.
+  function eqTestar(A, v) {
+    const k = eqLados(A, v), L = A.letra;
+    const contas = [k.tl || ('lado esquerdo = ' + qTexto(k.vl)), k.tr || ('lado direito = ' + qTexto(k.vr))].join(' e ');
+    const comp = k.s === 0 ? `${qTexto(k.vl)} = ${qTexto(k.vr)}: os dois lados ficam iguais` : k.s > 0 ? `${qTexto(k.vl)} > ${qTexto(k.vr)}: o lado esquerdo fica maior` : `${qTexto(k.vl)} < ${qTexto(k.vr)}: o lado direito fica maior`;
+    const vale = eqVale(A.rel0, k.s);
+    return { k, vale, texto: `Teste ${L} = ${qTexto(v)}: ${contas}. ${comp}${vale ? ' (serve)' : ' (não serve)'}.` };
+  }
+  // ======== EQUAÇÕES: FUNÇÕES PURAS — fim ========
+
+  // ======== EQUAÇÕES: a aba (análise, figura, painel) ========
+  // Problemas curtos para "Do problema à equação" (9A2). Cada um: texto, 4 opções (uma certa), o porquê e, para
+  // conferir em node (revisao/testes-algebra/equacoes.js), o valor da solução da certa e a resposta com a unidade.
+  const EQ_PROBLEMAS = [
+    { titulo: 'Troco na feira', texto: 'Na feira de Coreaú, seu Zé comprou 4 rapaduras de mesmo preço p e pagou com uma nota de R$ 50,00. Recebeu R$ 18,00 de troco.',
+      opcoes: ['4p = 50', '50 − 4p = 18', '50 + 4p = 18', '4p − 18 = 50'], correta: 1, valor: 8,
+      porque: 'Do dinheiro dado (50) sai o que ele gastou (4 rapaduras: 4p) e sobra o troco (18): 50 − 4p = 18.', resposta: 'p = 8: cada rapadura custou R$ 8,00.' },
+    { titulo: 'Idades', texto: 'Hoje, a mãe de Caio tem o triplo da idade dele. A soma das idades dos dois é 48 anos. Seja c a idade de Caio.',
+      opcoes: ['c + 3 = 48', '3c = 48', 'c + 3c = 48', 'c + (c + 3) = 48'], correta: 2, valor: 12,
+      porque: 'Caio tem c anos e a mãe, o triplo: 3c. A soma das idades é c + 3c = 48.', resposta: 'c = 12: Caio tem 12 anos (a mãe, 36).' },
+    { titulo: 'Números consecutivos', texto: 'A soma de três números naturais consecutivos é 54. Seja n o menor deles.',
+      opcoes: ['n + n + n = 54', 'n + (n + 1) + (n + 2) = 54', '3n + 1 = 54', 'n(n + 1)(n + 2) = 54'], correta: 1, valor: 17,
+      porque: 'Consecutivos vêm um depois do outro: n, n + 1 e n + 2. A soma deles é 54.', resposta: 'n = 17: os números são 17, 18 e 19.' },
+    { titulo: 'Perímetro', texto: 'Um terreno retangular tem lados de x metros e x + 4 metros, e perímetro de 40 m.',
+      opcoes: ['x + (x + 4) = 40', 'x(x + 4) = 40', '2x + 2(x + 4) = 40', '4x + 4 = 40'], correta: 2, valor: 8,
+      porque: 'O perímetro é a volta inteira: dois lados de x e dois lados de x + 4.', resposta: 'x = 8: o terreno mede 8 m por 12 m.' },
+    { titulo: 'Elevador (carga máxima)', texto: 'O elevador de carga do mercado leva no máximo 600 kg. O carregador pesa 80 kg e cada caixa de mercadoria pesa 40 kg. Seja c o número de caixas.',
+      opcoes: ['80 + 40c ≥ 600', '40c ≤ 600', '80 + 40c ≤ 600', '80 + 40c < 600'], correta: 2, valor: 13, contagem: true,
+      porque: '“No máximo 600” deixa ser igual a 600 (≤), e o carregador também entra no peso.', resposta: 'c ≤ 13: até 13 caixas.' },
+    { titulo: 'Rifa para a bola', texto: 'Para comprar uma bola de R$ 180,00, o time já tem R$ 60,00 e ganha R$ 4,00 por rifa vendida. Seja r o número de rifas que faz o dinheiro chegar ao preço da bola.',
+      opcoes: ['60 + 4r ≥ 180', '60 + 4r ≤ 180', '4r ≥ 180', '60r + 4 ≥ 180'], correta: 0, valor: 30, contagem: true,
+      porque: 'O dinheiro (60 já guardados + 4 por rifa) tem de ser pelo menos 180: ≥.', resposta: 'r ≥ 30: no mínimo 30 rifas.' },
+    { titulo: 'Mototáxi', texto: 'Em Coreaú, um mototáxi cobra R$ 3,00 de saída e mais R$ 2,00 por quilômetro. A corrida de dona Francisca custou R$ 15,00. Seja k o número de quilômetros.',
+      opcoes: ['3k + 2 = 15', '2k + 3 = 15', '5k = 15', '2k − 3 = 15'], correta: 1, valor: 6,
+      porque: 'Cada quilômetro custa 2 (2k) e a saída, 3, que se paga uma vez só: 2k + 3 = 15.', resposta: 'k = 6: a corrida teve 6 km.' },
+    { titulo: 'Queijo coalho', texto: 'Na feira, uma banca vende o quilo do queijo coalho a R$ 30,00 e cobra R$ 5,00 de entrega; outra vende a R$ 32,00 o quilo, sem entrega. Seja q o número de quilos em que as duas cobram o mesmo.',
+      opcoes: ['30q + 5 = 32q', '30q = 32q + 5', '30 + 5q = 32q', '35q = 32q'], correta: 0, valor: 2.5,
+      porque: 'Na primeira, q quilos custam 30q mais a entrega (5); na segunda, 32q. “O mesmo” é o sinal de igual.', resposta: 'q = 2,5: com 2,5 kg as duas cobram R$ 80,00.' },
+    { titulo: 'Média das provas', texto: 'Nas duas primeiras provas, Rita tirou 5 e 8. Ela quer média 7 nas três provas. Seja n a nota da terceira prova.',
+      opcoes: ['5 + 8 + n/3 = 7', '(5 + 8 + n)/3 = 7', '(5 + 8 + n)/2 = 7', '5 + 8 + n = 7'], correta: 1, valor: 8,
+      porque: 'A média soma as três notas e divide por 3 (as três juntas, por isso os parênteses).', resposta: 'n = 8: ela precisa tirar 8.' },
+    { titulo: 'Venda de castanhas', texto: 'A metade do que João ganhou vendendo castanha de caju, mais R$ 12,00 de gorjeta, deu R$ 40,00. Seja g o que ele ganhou com as castanhas.',
+      opcoes: ['2g + 12 = 40', 'g/2 + 12 = 40', '(g + 12)/2 = 40', 'g/2 = 40 + 12'], correta: 1, valor: 56,
+      porque: 'Só a venda é dividida por 2 (g/2); a gorjeta entra inteira.', resposta: 'g = 56: ele ganhou R$ 56,00 com as castanhas.' },
+    { titulo: 'Câmara fria', texto: 'A câmara fria de um barco de pesca em Camocim estava a 4 °C e esfriou 3 °C por hora até chegar a −11 °C. Seja h o número de horas.',
+      opcoes: ['4 + 3h = −11', '4 − 3h = −11', '3h − 4 = −11', '−3h = −11'], correta: 1, valor: 5,
+      porque: 'A temperatura começa em 4 e cai 3 a cada hora: 4 − 3h.', resposta: 'h = 5: foram 5 horas.' },
+    { titulo: 'Plano de celular', texto: 'O plano A custa R$ 20,00 por mês mais R$ 0,50 por minuto de ligação; o plano B custa R$ 35,00 fixos. Seja m o número de minutos em que o plano A sai mais barato que o B.',
+      opcoes: ['20 + 0,5m < 35', '20 + 0,5m > 35', '20,5m < 35', '0,5m < 35'], correta: 0, valor: 30,
+      porque: 'O plano A custa 20 + 0,5m; “mais barato que o B” é menor que 35: <.', resposta: 'm < 30: menos de 30 minutos.' },
+    { titulo: 'Caminhonete para a feira', texto: 'Seu Antônio leva para a feira de Sobral, na caminhonete, no máximo 700 kg. Já há 160 kg de feijão, e cada saco de farinha pesa 50 kg. Seja s o número de sacos que ainda cabem.',
+      opcoes: ['160 + 50s ≥ 700', '50s ≤ 700', '160 + 50s < 700', '160 + 50s ≤ 700'], correta: 3, valor: 10.8, contagem: true,
+      porque: '“No máximo” deixa ser igual (≤), e o feijão que já está na caminhonete também conta.', resposta: 's ≤ 10,8: até 10 sacos.' },
+    { titulo: 'Rifa do São João', texto: 'Para pagar o ônibus de R$ 300,00 da quadrilha do São João, a turma já tem R$ 120,00 e ganha R$ 5,00 por rifa vendida. Seja r o número de rifas.',
+      opcoes: ['120 + 5r ≤ 300', '120 + 5r ≥ 300', '5r ≥ 300', '120r + 5 ≥ 300'], correta: 1, valor: 36, contagem: true,
+      porque: 'O dinheiro (120 já guardados + 5 por rifa) tem de chegar pelo menos a 300: ≥.', resposta: 'r ≥ 36: no mínimo 36 rifas.' },
+  ];
+  const EQ_EXEMPLOS = ['2x + 3 = 11', '3x + 2 = x + 10', '2x − 5 = 17', '2(x + 5) = 18', 'x/2 + 7 = 15', '0,5x + 1,2 = 2,4', '3x − 2 > 7', '−2x < 6', '2x + 3 = 2x + 5'];
+
+  // Sorteia uma equação (ou inequação) com solução inteira; rand injetável (testes).
+  function eqSortear(rand) {
+    rand = rand || Math.random;
+    const ri = (a, b) => a + Math.floor(rand() * (b - a + 1));
+    const nz = (a, b) => { let v = 0; while (!v) v = ri(a, b); return v; };
+    const v = ri(-5, 9), tipo = ri(0, 4);
+    const termo = (k, l) => (k === 1 ? '' : k === -1 ? '−' : String(k).replace('-', '−')) + l;
+    const soma = (s, n) => n === 0 ? s : s + (n < 0 ? ' − ' + (-n) : ' + ' + n);
+    if (tipo === 0) { const a = nz(2, 6), b = nz(-9, 12); return soma(termo(a, 'x'), b) + ' = ' + String(a * v + b).replace('-', '−'); }
+    if (tipo === 1) { let a = nz(2, 6), c = nz(1, 5); if (a === c) a++; const b = ri(-8, 10), d = a * v + b - c * v; return soma(termo(a, 'x'), b) + ' = ' + soma(termo(c, 'x'), d); }
+    if (tipo === 2) { const k = nz(2, 5), m = nz(-6, 6); return k + '(' + soma('x', m) + ') = ' + String(k * (v + m)).replace('-', '−'); }
+    const rel = ['<', '>', '≤', '≥'][ri(0, 3)], a = tipo === 3 ? nz(2, 5) : -nz(2, 5), b = nz(-9, 9);
+    return soma(termo(a, 'x'), b) + ' ' + rel + ' ' + String(a * v + b).replace('-', '−');
+  }
+
+  // Peças de um lado (termos com coeficientes inteiros): x positivos e negativos, unidades positivas e negativas.
+  function eqContar(ts) {
+    const c = { xp: 0, xn: 0, up: 0, un: 0 };
+    for (const t of ts) {
+      if (!qInt(t.q)) return null;
+      const n = t.q.n;
+      if (t.x) { if (n > 0) c.xp += n; else c.xn -= n; } else { if (n > 0) c.up += n; else c.un -= n; }
+    }
+    return c;
+  }
+  // As peças que a figura mostra em cada passo: as da linha de agora; num passo "dos dois lados" ou "juntar", as que se
+  // anularam ficam em fantasma, aos pares (+ com −), e as que entraram e ficaram, marcadas; na divisão, as peças da linha
+  // de antes repartidas em grupos iguais (o 1º grupo destacado é a linha de agora).
+  function eqPecasDoPasso(R, p) {
+    const n = R.linhas.length, i = Math.min(p, n - 1), lin = R.linhas[i];
+    const lado = ts => { const c = eqContar(ts); return c && { c, fant: { x: 0, u: 0 }, novo: { x: 0, u: 0 } }; };
+    const plano = () => ({ L: lado(lin.L), R: lado(lin.R), grupos: null, rel: lin.rel });
+    if (p >= n || i === 0 || !lin.op) return plano();
+    const ant = R.linhas[i - 1];
+    if (lin.tipo === 'somar' || lin.tipo === 'juntar') {
+      const add = lin.tipo === 'somar' ? (lin.somaX ? { x: lin.somaX, u: Q0 } : { x: Q0, u: lin.somaU }) : { x: Q0, u: Q0 };
+      const um = (tsAnt, tsNovo) => {
+        const c0 = eqContar(tsAnt), c1 = eqContar(tsNovo);
+        if (!c0 || !c1 || !qInt(add.x) || !qInt(add.u)) return null;
+        const r = { c: c1, fant: { x: 0, u: 0 }, novo: { x: 0, u: 0 } };
+        [['x', 'xp', 'xn'], ['u', 'up', 'un']].forEach(([k, p1, n1]) => {
+          const a = add[k].n, P = c0[p1] + Math.max(a, 0), N = c0[n1] + Math.max(-a, 0);
+          r.fant[k] = Math.min(P, N);
+          const sobra = c1[p1] || c1[n1];
+          r.novo[k] = a > 0 && c1[p1] > 0 ? Math.min(a, sobra) : a < 0 && c1[n1] > 0 ? Math.min(-a, sobra) : 0;
+        });
+        return r;
+      };
+      return { L: um(ant.L, lin.L), R: um(ant.R, lin.R), grupos: null, rel: lin.rel };
+    }
+    if (lin.tipo === 'dividir' && !qIgual(lin.k, Q(-1))) {
+      const k = lin.k;
+      if (!qInt(k)) return { L: null, R: null };
+      const g = Math.abs(k.n), cL = eqContar(ant.L), cR = eqContar(ant.R);
+      const divide = c => c && ['xp', 'xn', 'up', 'un'].every(q => c[q] % g === 0);
+      if (!divide(cL) || !divide(cR)) return { L: null, R: null };
+      return { L: { c: cL, fant: { x: 0, u: 0 }, novo: { x: 0, u: 0 } }, R: { c: cR, fant: { x: 0, u: 0 }, novo: { x: 0, u: 0 } }, grupos: g, rel: ant.rel };
+    }
+    return plano();
+  }
+  // As peças servem? Coeficientes inteiros em todas as linhas e poucas peças (cabem legíveis).
+  function eqPecasServem(R) {
+    if (R.linhas.some(l => l.tipo === 'mult')) return { ok: false, motivo: 'Com fração, as peças não servem (não há meia barra): veja no gráfico.' };
+    for (let p = 0; p <= R.linhas.length; p++) {
+      const e = eqPecasDoPasso(R, p);
+      if (!e.L || !e.R) return { ok: false, motivo: 'As peças só servem com números inteiros e quando a divisão reparte as peças em grupos iguais: veja no gráfico.' };
+      for (const s of [e.L, e.R]) {
+        const x = s.c.xp + s.c.xn + 2 * s.fant.x, u = s.c.up + s.c.un + 2 * s.fant.u;
+        if (x > EQ_PECAS_MAX.x || u > EQ_PECAS_MAX.u) return { ok: false, motivo: `As peças só servem com até ${EQ_PECAS_MAX.x} barras de x e ${EQ_PECAS_MAX.u} quadradinhos de cada lado (contando os que se anulam): com números maiores, o gráfico.` };
+      }
+    }
+    return { ok: true };
+  }
+
+  // ---- Estado da aba: o texto digitado vira a análise (A), guardada enquanto o texto não muda ----
+  function eqAnalisar() {
+    const st = state.eq;
+    const chave = st.texto + '|' + st.contagem;
+    let R = eqUltima && eqUltima.chave === chave ? eqUltima.R : null, erro = null;
+    if (!R && st.carregada) {
+      try { R = eqResolver(st.texto, st.contagem); } catch (e) { if (e instanceof EqErro) erro = e.msg; else throw e; }
+    }
+    const A = { st, R, erro, chave };
+    if (R) {
+      A.total = R.linhas.length + 1; // as linhas e o "conferir"
+      st.passo = Math.max(0, Math.min(st.passo, A.total - 1));
+      A.passo = st.passo;
+      A.final = A.passo >= R.linhas.length - 1;
+      A.conferindo = A.passo >= R.linhas.length;
+      A.pecas = eqUltima && eqUltima.R === R ? eqUltima.pecas : eqPecasServem(R);
+      const auto = A.pecas.ok && R.rel0 === '=' ? 'pecas' : 'grafico';
+      A.fig = st.figura === 'pecas' ? (A.pecas.ok ? 'pecas' : 'grafico') : st.figura === 'grafico' ? 'grafico' : auto;
+      A.figAviso = st.figura === 'pecas' && !A.pecas.ok ? A.pecas.motivo : null;
+      A.teste = st.teste ? eqTestar(R, st.teste) : null;
+    }
+    eqUltima = A;
+    return A;
+  }
+
+  // ---- Texto: quadro da cena, Resultados e Controles ----
+  function eqEsc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  // Linhas até o passo atual. Com `compacto` (celular), só o que leva à linha de agora fica à vista (CSS).
+  function eqLinhasHTML(A, comFrase) {
+    const R = A.R, out = [];
+    if (!R) return '';
+    const ate = Math.min(A.passo, R.linhas.length - 1);
+    for (let i = 0; i <= ate; i++) {
+      const l = R.linhas[i], atual = i === ate && !A.conferindo;
+      if (l.op) out.push(`<div class="eq-op${l.vira ? ' eq-vira' : ''}${atual ? ' eq-op-atual' : ''}">${eqEsc(l.op)}</div>`);
+      if (l.detalhe) out.push(`<div class="eq-detalhe${atual ? ' eq-op-atual' : ''}">${eqEsc(l.detalhe)}</div>`);
+      out.push(`<div class="eq-linha${i === 0 ? ' eq-l0' : ''}${l.final && A.final ? ' eq-final' : ''}${atual ? ' eq-atual' : ''}">${eqEsc(l.texto)}</div>`);
+    }
+    if (A.final && comFrase) {
+      out.push(`<div class="eq-frase${A.conferindo ? '' : ' eq-op-atual'}">${eqEsc(R.frase)}</div>`);
+      if (R.naturais) out.push(`<div class="eq-frase eq-naturais${A.conferindo ? '' : ' eq-op-atual'}">${eqEsc(R.naturais.texto)}</div>`);
+    }
+    if (A.conferindo) out.push(`<div class="eq-conferir eq-atual"><b>Conferir</b> na equação de partida: ${R.conferir.map(c => eqEsc(c.texto)).join('<br>')}</div>`);
+    if (A.teste && comFrase) out.push(`<div class="eq-teste-linha">${eqEsc(A.teste.texto)}</div>`);
+    return out.join('');
+  }
+  function eqProblemaAtual() { const i = state.eq.problema; return i === null || i === undefined ? null : EQ_PROBLEMAS[i] || null; }
+  function eqQuadroHTML(A) {
+    const pr = eqProblemaAtual();
+    if (!state.eq.carregada && pr) return `<div class="eq-problema"><b>${eqEsc(pr.titulo)}.</b> ${eqEsc(pr.texto)}</div><div class="eq-linha eq-atual eq-espera">Qual é a equação? (escolha no painel)</div>`;
+    if (!A.R) return `<div class="eq-linha eq-atual eq-espera">${eqEsc(A.erro || 'Digite uma equação no painel.')}</div>`;
+    return eqLinhasHTML(A, true);
+  }
+  function updateEqPanel(A) {
+    const q = document.getElementById('eqQuadroLinhas');
+    const html = eqQuadroHTML(A);
+    if (q.innerHTML !== html) {
+      q.innerHTML = html;
+      if (q.scrollHeight !== undefined) q.scrollTop = state.eq.carregada ? q.scrollHeight : 0; // a linha de agora à vista (no fim); o problema, do começo
+    }
+    const R = A.R, tot = R ? A.total : 0;
+    document.getElementById('eqPassoNum').textContent = R ? `${A.passo + 1}/${tot}` : '–';
+    ['eqPassoAnt', 'eqAntBtn', 'eqInicioBtn'].forEach(id => { document.getElementById(id).disabled = !R || A.passo <= 0; });
+    ['eqPassoProx', 'eqProxBtn', 'eqTudoBtn'].forEach(id => { document.getElementById(id).disabled = !R || A.passo >= tot - 1; });
+    // Controles: o passo de agora em palavras
+    let passoTxt = 'Escolha a equação do problema (ou digite uma) para resolver.';
+    if (R) {
+      const l = R.linhas[Math.min(A.passo, R.linhas.length - 1)];
+      passoTxt = A.conferindo ? `Passo ${tot} de ${tot}: conferir na equação de partida.` : A.passo === 0 ? `Passo 1 de ${tot}: a equação de partida.` : `Passo ${A.passo + 1} de ${tot}: ${l.op}.`;
+    }
+    document.getElementById('eqPassoTexto').textContent = passoTxt;
+    // Figura: qual está valendo
+    document.querySelectorAll('.eq-fig-btn').forEach(b => { const on = R && b.dataset.fig === A.fig; b.classList.toggle('active', !!on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    const fa = document.getElementById('eqFiguraAviso');
+    const fmsg = !R ? '' : A.figAviso ? '⚠ ' + A.figAviso : (state.eq.figura === 'auto' ? (A.fig === 'pecas' ? 'Escolhida sozinha: peças (números inteiros pequenos).' : (R.rel0 === '=' ? 'Escolhida sozinha: gráfico (' + (A.pecas.ok ? 'troque para Peças, se quiser' : A.pecas.motivo.replace(/^.*?: /, '').replace(/\.$/, '')) + ').' : 'Escolhida sozinha: gráfico (inequação: o trecho que serve aparece pintado).')) : '');
+    fa.textContent = fmsg; fa.classList.toggle('hidden', !fmsg); fa.classList.toggle('nota', !A.figAviso);
+    // Resultados
+    document.getElementById('eqStatEq').textContent = R ? R.linhas[0].texto : '—';
+    document.getElementById('eqStatTipo').textContent = R ? (R.rel0 === '=' ? 'equação' : 'inequação') + (R.contagem ? ' · só naturais' : '') : '—';
+    document.getElementById('eqStatPasso').textContent = R ? `${A.passo + 1} de ${tot}` : '—';
+    const solTxt = !R ? '—' : !A.final ? 'avance os passos' : R.sol.tipo === 'unica' ? `${R.letra} = ${qTexto(R.sol.v, true)}` : R.sol.tipo === 'intervalo' ? `${R.letra} ${R.sol.rel} ${qTexto(R.sol.v, true)}` : R.sol.tipo === 'todas' ? 'qualquer número' : 'nenhum número';
+    document.getElementById('eqStatSol').textContent = solTxt;
+    document.getElementById('eqStatFig').textContent = R ? (A.fig === 'pecas' ? 'peças' : 'gráfico das duas retas') : '—';
+    const rl = document.getElementById('eqResLinhas'), rh = R ? eqLinhasHTML(A, true) : eqQuadroHTML(A);
+    if (rl.innerHTML !== rh) rl.innerHTML = rh;
+    const pr = eqProblemaAtual();
+    document.getElementById('eqStatProblema').textContent = pr ? pr.titulo : '—';
+    updateShapeNameBanner(null); // nesta aba o quadro da resolução faz o papel do letreiro
+  }
+  // Controles que mostram o estado (sem refazer a cena): caixas, problema, opções.
+  function syncEqUI() {
+    const st = state.eq, ent = document.getElementById('eqEntrada');
+    if (document.activeElement !== ent && !ent.classList.contains('invalido')) ent.value = st.carregada ? st.texto : '';
+    document.getElementById('eqContagem').checked = !!st.contagem;
+    const pr = eqProblemaAtual();
+    document.getElementById('eqProbNum').textContent = pr ? `Problema ${st.problema + 1} de ${EQ_PROBLEMAS.length}` : `${EQ_PROBLEMAS.length} problemas`;
+    document.getElementById('eqProbTexto').textContent = pr ? pr.titulo + '. ' + pr.texto : 'Toque em ▶ para ver um problema e escolher a equação (ou inequação) que o representa.';
+    const ops = document.getElementById('eqProbOpcoes');
+    ops.classList.toggle('hidden', !pr);
+    ops.querySelectorAll('.eq-opcao-btn').forEach((b, i) => {
+      b.textContent = pr ? `${'ABCD'[i]}) ${pr.opcoes[i]}` : '';
+      const esc = st.escolha === i, certa = st.revelada && pr && i === pr.correta;
+      b.classList.toggle('active', esc); b.setAttribute('aria-pressed', esc ? 'true' : 'false');
+      b.classList.toggle('eq-certa', !!certa);
+      b.classList.toggle('eq-errada', !!(st.revelada && esc && pr && i !== pr.correta));
+    });
+    document.getElementById('eqRevelarBtn').disabled = !pr;
+    document.getElementById('eqResolverEstaBtn').disabled = !pr;
+    const pq = document.getElementById('eqProbPorque');
+    pq.classList.toggle('hidden', !(pr && st.revelada));
+    pq.textContent = pr && st.revelada ? `Certa: ${'ABCD'[pr.correta]}) ${pr.opcoes[pr.correta]}. ${pr.porque}` + (st.escolha !== null && st.escolha !== pr.correta ? ` A turma escolheu ${'ABCD'[st.escolha]}: resolva a escolhida para ver no que dá.` : '') : '';
+    const ti = document.getElementById('eqTesteInput');
+    if (document.activeElement !== ti && !ti.classList.contains('invalido')) ti.value = st.teste ? qTexto(st.teste) : '';
+  }
+  function eqAviso(id, msg, nota) {
+    const el = document.getElementById(id + 'Aviso'), cx = document.getElementById(id);
+    if (el) { el.textContent = msg ? (nota ? msg : '⚠ ' + msg) : ''; el.classList.toggle('hidden', !msg); el.classList.toggle('nota', !!nota); }
+    if (cx) cx.classList.toggle('invalido', !!msg && !nota);
+  }
+  // Carrega uma equação (digitada, exemplo, sorteio ou do problema): volta ao passo 1.
+  function eqCarregar(texto, op) {
+    op = op || {};
+    try { eqResolver(texto, op.contagem !== undefined ? op.contagem : state.eq.contagem); }
+    catch (e) { if (!(e instanceof EqErro)) throw e; if (!op.silencioso) eqAviso('eqEntrada', e.msg); return false; }
+    Object.assign(state.eq, { texto: String(texto).trim(), passo: op.passo || 0, carregada: true });
+    if (op.contagem !== undefined) state.eq.contagem = op.contagem;
+    if (!op.manterTeste) state.eq.teste = null;
+    eqAviso('eqEntrada', null);
+    eqAviso('eqTesteInput', null);
+    syncEqUI();
+    scheduleRebuild();
+    return true;
+  }
+  function eqPasso(d) {
+    const A = eqAnalisar(); // a análise do texto de agora (a cena pode ainda não ter sido refeita)
+    if (!A || !A.R) return;
+    const novo = Math.max(0, Math.min(A.total - 1, d === Infinity ? A.total - 1 : d === -Infinity ? 0 : state.eq.passo + d));
+    if (novo === state.eq.passo) return;
+    state.eq.passo = novo;
+    scheduleRebuild();
+  }
+  function ehEq() { return state.mode === 'eq'; }
+
+  // ---- Áreas livres da figura: fora do quadro, dos botões da vista, da caneta e das abas ‹ › dos painéis ----
+  function eqRetanguloQuadro() {
+    const el = document.getElementById('eqQuadro');
+    if (!el || !el.getBoundingClientRect || el.classList.contains('hidden') || cenaApertada()) return null;
+    const rb = el.getBoundingClientRect(), rc = container.getBoundingClientRect();
+    if (!(rb.width > 0 && rb.height > 0)) return null;
+    return { l: rb.left - rc.left, t: rb.top - rc.top, r: rb.right - rc.left, b: rb.bottom - rc.top };
+  }
+  function eqOcupados(f) {
+    const cel = window.innerWidth <= 900;
+    return [eqRetanguloQuadro(), cel ? seqRetanguloCel('viewBar', f) : retanguloBotoesVista(f), cel ? seqRetanguloCel('annotateToolbar', f) : retanguloCaneta(f),
+      retanguloAbaPainel('controlsToggle', f), retanguloAbaPainel('statsToggle', f)];
+  }
+  // Como areasLivres(), mas a área que sobra pode ser estreita (no computador, com os dois painéis abertos e o quadro
+  // ao lado, sobram ~300 px dos 1.366: menos que os 30% que areasLivres() exige).
+  function eqAreasLivres(f, ocupados) {
+    let areas = [f];
+    const g = BOTOES_FOLGA;
+    ocupados.forEach(bt => {
+      if (!bt) return;
+      const novas = [];
+      areas.forEach(a => {
+        if (bt.r <= a.l || bt.l >= a.w - a.r || bt.b <= a.t || bt.t >= a.h - a.b) { novas.push(a); return; }
+        const opcoes = [
+          Object.assign({}, a, { t: Math.max(a.t, bt.b + g) }), Object.assign({}, a, { b: Math.max(a.b, a.h - bt.t + g) }),
+          Object.assign({}, a, { l: Math.max(a.l, bt.r + g) }), Object.assign({}, a, { r: Math.max(a.r, a.w - bt.l + g) }),
+        ].filter(o => o.w - o.l - o.r >= 80 && o.h - o.t - o.b >= 30);
+        if (opcoes.length) opcoes.forEach(o => novas.push(o)); else novas.push(a);
+      });
+      areas = novas;
+    });
+    const vistas = new Set();
+    areas = areas.filter(a => { const k = [a.l, a.t, a.r, a.b].map(v => v.toFixed(2)).join(); if (vistas.has(k)) return false; vistas.add(k); return true; });
+    const cruza = a => ocupados.some(o => o && o.r > a.l && o.l < a.w - a.r && o.b > a.t && o.t < a.h - a.b);
+    const dentro = (a, b) => a !== b && a.l >= b.l - 1e-6 && a.r >= b.r - 1e-6 && a.t >= b.t - 1e-6 && a.b >= b.b - 1e-6;
+    const limpas = areas.filter(a => !cruza(a));
+    return limpas.length ? limpas.filter(a => !limpas.some(b => dentro(a, b))) : areas;
+  }
+  // Base: a cena menos 8 px de cada lado no celular (numa cena muito baixa, menos), a área livre de sempre no computador.
+  function eqBaseLivre() {
+    const f = seqBaseLivre();
+    if (window.innerWidth > 900) return f;
+    const m = Math.min(8, f.h / 6);
+    return Object.assign({}, f, { t: m, b: m });
+  }
+  function areasEq() { const f = eqBaseLivre(); return eqAreasLivres(f, eqOcupados(f)); }
+  // O que estava ocupado quando a figura foi montada (quadro, botões da vista, caneta…): se mudar (a caneta abriu, a
+  // gaveta abriu, o modo aula ligou), a figura é montada de novo para a área livre nova.
+  function eqChaveOcupados() { const f = seqBaseLivre(); return JSON.stringify([f.w, f.h].concat(eqOcupados(f).map(o => o && [o.l, o.t, o.r, o.b].map(v => Math.round(v))))); }
+  function conferirReservaEq() {
+    if (!ehEq() || camAnim || !planeGroup.children.length || eqReserva === null) return;
+    if (eqChaveOcupados() === eqReserva) return;
+    if (view === '2d' ? viewTouched : toque3D) return; // o professor mexeu no zoom/girou: a vista fica como ele deixou
+    pendingRebuild = false;
+    rebuild();
+    requestRender();
+  }
+  function freeRectEq(box) {
+    const opcoes = areasEq();
+    const unidPorPx = o => Math.max(box.w / Math.max(1, o.w - o.l - o.r), box.h / Math.max(1, o.h - o.t - o.b));
+    return opcoes.reduce((m, o) => (unidPorPx(o) < unidPorPx(m) - 1e-12 ? o : m));
+  }
+  function enquadrarEq3D() {
+    if (!ehEq() || !planeGroup.children.length) return false;
+    seq3DPendente = false;
+    baseCameraPadrao();
+    const pts = pontosSeq3D();
+    if (!pts.length) return false;
+    let melhor = null;
+    areasEq().forEach(a => { const k = camaraQueCabe(pts, a); if (k && (!melhor || k.dist < melhor.dist - 1e-9)) melhor = k; });
+    if (!melhor) { frameOn(defaultFramingCenter(), defaultFramingRadius(), false); return true; }
+    const vfov = THREE.MathUtils.degToRad(FOV3D), hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+    frameOn(melhor.target, melhor.dist * Math.sin(Math.min(vfov, hfov) / 2), false);
+    return true;
+  }
+  // Altura (px) que o quadro ocupa na cena do celular, com a folga até a figura (para a regra da cena apertada).
+  function eqQuadroAltura() {
+    const el = document.getElementById('eqQuadro');
+    if (!el || el.classList.contains('hidden')) return 0;
+    const h = el.offsetHeight || 0;
+    return Math.min(h > 0 ? h : EQ_QUADRO_CEL, 200) + 14;
+  }
+
+  // ---- Figura: desenho (itens no plano z = 0) e caixa, para um tamanho de rótulo h ----
+  // Tamanho dos rótulos na tela (px de altura do selo; a letra fica com ~2/3 disso).
+  function eqRotuloPx() {
+    const W = window.innerWidth || 1366;
+    let px = W >= 1600 ? 30 : (W <= 900 ? 22 : 25);
+    if (Lab.aula && Lab.aula.ativo && W > 900) px *= 1.15;
+    return px;
+  }
+  function eqLarg(t, h) { return getLabelTexture(t, '#fdf9f1', 'rgba(10,28,58,0.85)', 54, true).aspect * h; }
+  const EQ_U = 1, EQ_GAP = 0.2, EQ_XH = 3.4; // quadradinho, vão, altura da barra x (= coluna de 3 quadradinhos)
+  // Um lado das peças: barras (x) e colunas de 3 quadradinhos (1); pares que se anulam em fantasma; grupos.
+  function eqLadoPecas(s, x0, itens, grupos, chave) {
+    const c = s.c;
+    if (grupos && c.xp + c.xn + c.up + c.un === 0) grupos = null; // lado vazio (0): nada a repartir
+    const novoX = s.novo.x, novoU = s.novo.u;
+    // sólidos (os "novos" por último, para ficarem juntos)
+    const nx = c.xp || c.xn, sx = c.xp ? 1 : -1, nu = c.up || c.un, su = c.up ? 1 : -1;
+    let x = x0;
+    const G = grupos || 1;
+    for (let g = 0; g < G; g++) {
+      const gx0 = x;
+      const qx = Math.round((c.xp + c.xn) / G), qu = Math.round((c.up + c.un) / G);
+      const bxs = grupos ? qx : nx, bus = grupos ? qu : nu;
+      for (let i = 0; i < bxs; i++) {
+        const novo = !grupos && i >= bxs - novoX;
+        itens.push({ tipo: 'peca', kind: 'x', s: grupos ? (c.xp ? 1 : -1) : sx, x, y: 0, w: EQ_U, h: EQ_XH, grupo: g, novo, lado: chave });
+        x += EQ_U + EQ_GAP;
+      }
+      if (!grupos) for (let i = 0; i < s.fant.x; i++) { // par x com −x em fantasma
+        itens.push({ tipo: 'peca', kind: 'x', s: 1, x, y: 0, w: EQ_U, h: EQ_XH, fant: true, lado: chave });
+        itens.push({ tipo: 'peca', kind: 'x', s: -1, x: x + EQ_U + EQ_GAP / 2, y: 0, w: EQ_U, h: EQ_XH, fant: true, lado: chave });
+        itens.push({ tipo: 'moldura', x0: x - 0.1, y0: -0.1, x1: x + 2 * EQ_U + EQ_GAP / 2 + 0.1, y1: EQ_XH + 0.1, cor: 0xa9b7d1, papel: 'par' });
+        x += 2 * EQ_U + EQ_GAP / 2 + EQ_GAP + 0.1;
+      }
+      const sgU = grupos ? (c.up ? 1 : -1) : su;
+      for (let i = 0; i < bus; i++) {
+        const col = Math.floor(i / 3), row = i % 3;
+        const novo = !grupos && i >= bus - novoU;
+        itens.push({ tipo: 'peca', kind: 'u', s: sgU, x: x + col * (EQ_U + EQ_GAP), y: row * (EQ_U + EQ_GAP), w: EQ_U, h: EQ_U, grupo: g, novo, lado: chave });
+      }
+      if (bus) x += Math.ceil(bus / 3) * (EQ_U + EQ_GAP);
+      if (!grupos) for (let i = 0; i < s.fant.u; i++) { // par 1 com −1 em fantasma: uma coluna de dois
+        itens.push({ tipo: 'peca', kind: 'u', s: 1, x, y: EQ_U + EQ_GAP / 2, w: EQ_U, h: EQ_U, fant: true, lado: chave });
+        itens.push({ tipo: 'peca', kind: 'u', s: -1, x, y: 0, w: EQ_U, h: EQ_U, fant: true, lado: chave });
+        itens.push({ tipo: 'moldura', x0: x - 0.1, y0: -0.1, x1: x + EQ_U + 0.1, y1: 2 * EQ_U + EQ_GAP / 2 + 0.1, cor: 0xa9b7d1, papel: 'par' });
+        x += EQ_U + EQ_GAP + 0.1;
+      }
+      if (grupos) {
+        itens.push({ tipo: 'moldura', x0: gx0 - 0.18, y0: -0.18, x1: x - EQ_GAP + 0.18, y1: EQ_XH + 0.18, cor: g === 0 ? 0xffc72c : 0x6c85ad, papel: 'grupo', grupo: g });
+        x += 0.6;
+      }
+    }
+    if (x === x0) return { x0, x1: x0 + 1.6, vazio: true };
+    return { x0, x1: x - (grupos ? 0.6 : EQ_GAP) };
+  }
+  function eqLayoutPecas(A, h) {
+    const e = eqPecasDoPasso(A.R, A.passo), itens = [];
+    const lados = [];
+    let x = 0;
+    ['L', 'R'].forEach((k, i) => {
+      if (i === 1) { x += 0.7; const hs = Math.max(1.5 * h, 1.1); itens.push({ tipo: 'texto', t: e.rel, x: x + eqLarg(e.rel, hs) / 2, y: EQ_XH / 2, h: hs, papel: 'rel', bg: 'rgba(10,28,58,0.0)' }); x += eqLarg(e.rel, hs) + 0.7; }
+      const r = eqLadoPecas(e[k], x, itens, e.grupos, k);
+      if (r.vazio) itens.push({ tipo: 'texto', t: '0', x: r.x0 + 0.8, y: EQ_XH / 2, h: Math.max(h, 0.9), papel: 'zero' });
+      itens.push({ tipo: 'mesa', x0: r.x0 - 0.35, y0: -0.4, x1: r.x1 + 0.35, y1: EQ_XH + 0.4, lado: k });
+      lados.push(r);
+      x = r.x1 + 0.35;
+    });
+    const cx = x / 2;
+    itens.forEach(it => { if ('x' in it && it.tipo !== 'moldura' && it.tipo !== 'mesa') it.x -= cx; if (it.tipo === 'moldura' || it.tipo === 'mesa') { it.x0 -= cx; it.x1 -= cx; } });
+    if (A.final && A.R.rel0 !== '=' && A.R.sol.tipo !== 'unica') eqRetaNumerica(A, itens, h, -0.4 - 0.9 - 1.2 * h, null);
+    return eqFecharLayout(itens, h, window.innerWidth <= 900 ? 2 : 1.2); // celular: rótulos maiores, mesmo que a figura encolha
+  }
+  function eqFecharLayout(itens, h, hMax) {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const inc = (a, b, c, d) => { x0 = Math.min(x0, a, c); x1 = Math.max(x1, a, c); y0 = Math.min(y0, b, d); y1 = Math.max(y1, b, d); };
+    itens.forEach(it => {
+      if (it.tipo === 'peca') inc(it.x, it.y, it.x + it.w, it.y + it.h);
+      else if (it.tipo === 'moldura' || it.tipo === 'mesa') inc(it.x0, it.y0, it.x1, it.y1);
+      else if (it.tipo === 'texto') { const w = eqLarg(it.t, it.h) / 2; inc(it.x - w, it.y - it.h / 2, it.x + w, it.y + it.h / 2); }
+      else if (it.tipo === 'seg') inc(it.x0 - it.r, it.y0 - it.r, it.x1 + it.r, it.y1 + it.r);
+      else if (it.tipo === 'ponto') inc(it.x - it.r, it.y - it.r, it.x + it.r, it.y + it.r);
+      else if (it.tipo === 'seta') inc(it.x - 0.3, it.y - 0.2, it.x + 0.3, it.y + 0.2);
+    });
+    const m = 0.3;
+    return { itens, h, hMax, box: { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m }, x0: x0 - m, x1: x1 + m, y0: y0 - m, y1: y1 + m };
+  }
+  // Janela do eixo x (a mesma em todos os passos: o x do encontro não muda de lugar) e marcas "redondas".
+  function eqJanelaX(A) {
+    const R = A.R, c = [0];
+    if (R.sol.v) c.push(qVal(R.sol.v));
+    if (A.teste) c.push(qVal(state.eq.teste));
+    let lo = Math.min(...c), hi = Math.max(...c);
+    if (hi - lo < 4) { const m = (lo + hi) / 2; lo = Math.min(lo, m - 2); hi = Math.max(hi, m + 2); }
+    const pad = (hi - lo) * 0.3;
+    return [lo - pad, hi + pad];
+  }
+  function eqMarcas(lo, hi, larguraMundo, espacoMin) { // marcas com pelo menos espacoMin (mundo) entre elas
+    const span = hi - lo;
+    let passo = Math.max(passoBonitoAbaixo(span / 4), passoBonito(span * espacoMin / larguraMundo)); // 4 a 8 marcas, sem os números se tocarem
+    const out = [];
+    for (let k = Math.ceil(lo / passo - 1e-9); k * passo <= hi + 1e-9 && out.length < 40; k++) out.push(k === 0 ? 0 : limpo(k * passo));
+    return { passo, marcas: out };
+  }
+  // Reta numérica (inequação e contagem) no y dado, com a mesma janela X do gráfico (ou uma própria, nas peças).
+  function eqRetaNumerica(A, itens, h, y, J) {
+    const R = A.R, GW = 10;
+    let lo, hi;
+    if (J) { lo = J.lo; hi = J.hi; } else { const v = R.sol.v ? qVal(R.sol.v) : 0; lo = Math.min(0, v) - 3; hi = Math.max(0, v) + 3; }
+    const X = v => (v - (lo + hi) / 2) / (hi - lo) * GW;
+    itens.push({ tipo: 'seg', x0: -GW / 2, y0: y, x1: GW / 2, y1: y, r: 0.035, cor: 0xd8dee9, papel: 'reta' });
+    const mk = eqMarcas(lo, hi, GW, Math.max(1.6, ...[lo, hi].map(v => eqLarg(num(v), h))) * 1.3);
+    mk.marcas.forEach(v => {
+      itens.push({ tipo: 'seg', x0: X(v), y0: y - 0.15, x1: X(v), y1: y + 0.15, r: 0.025, cor: 0xd8dee9, papel: 'marca' });
+      itens.push({ tipo: 'texto', t: num(v), x: X(v), y: y - 0.25 - h / 2, h, papel: 'marcaReta' });
+    });
+    const s = R.sol, cor = EQ_COR.sol;
+    if (R.contagem && R.naturais) {
+      const nat = R.naturais;
+      for (let k = Math.max(0, Math.ceil(lo)); k <= Math.min(hi, 1e6) && k - Math.max(0, Math.ceil(lo)) < 200; k++) {
+        if (k >= nat.de && k <= nat.ate) itens.push({ tipo: 'ponto', x: X(k), y, r: 0.13, cor, papel: 'natural', valor: k });
+      }
+      return;
+    }
+    if (s.tipo === 'todas') { itens.push({ tipo: 'seg', x0: -GW / 2, y0: y, x1: GW / 2, y1: y, r: 0.09, cor, papel: 'solucao' }); return; }
+    if (s.tipo !== 'intervalo') return;
+    const v = qVal(s.v), sobe = s.rel === '>' || s.rel === '≥', xv = X(v);
+    itens.push({ tipo: 'seg', x0: sobe ? xv : -GW / 2, y0: y, x1: sobe ? GW / 2 : xv, y1: y, r: 0.09, cor, papel: 'solucao' });
+    itens.push({ tipo: 'seta', x: sobe ? GW / 2 : -GW / 2, y, dir: sobe ? 1 : -1, cor });
+    itens.push({ tipo: 'ponto', x: xv, y, r: 0.2, cor, aberto: s.rel === '<' || s.rel === '>', papel: 'borda' });
+  }
+  // forma: { GH, lado } — altura do gráfico (no mundo; a largura é sempre 10) e legenda ao lado (área baixa e larga,
+  // como a do celular), para os rótulos ficarem maiores na tela.
+  function eqLayoutGrafico(A, h, forma) {
+    forma = forma || { GH: 6, lado: false };
+    const R = A.R, itens = [], GW = 10, GH = forma.GH;
+    const i = Math.min(A.passo, R.linhas.length - 1), lin = R.linhas[i];
+    const jl = eqJuntar(lin.L), jr = eqJuntar(lin.R);
+    const fL = x => qVal(jl.a) * x + qVal(jl.b), fR = x => qVal(jr.a) * x + qVal(jr.b);
+    const [xlo, xhi] = eqJanelaX(A);
+    const ys = [0, fL(xlo), fL(xhi), fR(xlo), fR(xhi)];
+    if (R.sol.v) ys.push(fL(qVal(R.sol.v)));
+    let ylo = Math.min(...ys), yhi = Math.max(...ys);
+    if (yhi - ylo < 1e-9) { ylo -= 5; yhi += 5; }
+    const py = (yhi - ylo) * 0.12; ylo -= py; yhi += py;
+    const X = x => (x - (xlo + xhi) / 2) / (xhi - xlo) * GW, Y = y => (y - (ylo + yhi) / 2) / (yhi - ylo) * GH;
+    const eixoY = ylo <= 0 && yhi >= 0 ? Y(0) : -GH / 2, eixoX = xlo <= 0 && xhi >= 0 ? X(0) : -GW / 2;
+    itens.push({ tipo: 'seg', x0: -GW / 2, y0: eixoY, x1: GW / 2, y1: eixoY, r: 0.035, cor: 0xd8dee9, papel: 'eixo' });
+    itens.push({ tipo: 'seg', x0: eixoX, y0: -GH / 2, x1: eixoX, y1: GH / 2, r: 0.035, cor: 0xd8dee9, papel: 'eixo' });
+    const mx = eqMarcas(xlo, xhi, GW, 1.3 * Math.max(...[xlo, xhi].map(v => eqLarg(num(limpo(v)), h)), 1.2 * h));
+    const vSol = R.sol.v ? qVal(R.sol.v) : null, mostraSol = A.final && R.sol.tipo !== 'nenhuma' && R.sol.tipo !== 'todas' && vSol !== null;
+    mx.marcas.forEach(v => {
+      itens.push({ tipo: 'seg', x0: X(v), y0: -GH / 2, x1: X(v), y1: GH / 2, r: 0.008, cor: 0x2c4570, papel: 'grade' });
+      if (mostraSol && Math.abs(X(v) - X(vSol)) < (eqLarg(num(v), h) + eqLarg(`${R.letra} = ${qTexto(R.sol.v)}`, h)) / 2 + 0.15 * h) return; // o valor da solução fica no lugar
+      itens.push({ tipo: 'texto', t: num(v), x: X(v), y: eixoY - 0.2 - h / 2, h, papel: 'marcaX' });
+    });
+    const my = eqMarcas(ylo, yhi, GH, 1.5 * h);
+    my.marcas.forEach(v => {
+      itens.push({ tipo: 'seg', x0: -GW / 2, y0: Y(v), x1: GW / 2, y1: Y(v), r: 0.008, cor: 0x2c4570, papel: 'grade' });
+      if (Math.abs(v) < 1e-12 && xlo <= 0 && xhi >= 0) return;
+      const t = num(v);
+      itens.push({ tipo: 'texto', t, x: eixoX - 0.2 - eqLarg(t, h) / 2, y: Y(v), h, papel: 'marcaY' });
+    });
+    // as duas retas (cada lado da linha de agora), cortadas na janela
+    const reta = (f, cor, papel) => {
+      const pts = [];
+      [xlo, xhi].forEach(x => pts.push([x, f(x)]));
+      const a = (f(xhi) - f(xlo)) / (xhi - xlo);
+      let [p, q] = pts;
+      const clip = (pt, outro) => {
+        if (pt[1] > yhi && a !== 0) return [pt[0] + (yhi - pt[1]) / a, yhi];
+        if (pt[1] < ylo && a !== 0) return [pt[0] + (ylo - pt[1]) / a, ylo];
+        return pt;
+      };
+      p = clip(p, q); q = clip(q, p);
+      itens.push({ tipo: 'seg', x0: X(p[0]), y0: Y(p[1]), x1: X(q[0]), y1: Y(q[1]), r: 0.06, cor, papel });
+    };
+    reta(fL, EQ_COR.esq, 'retaEsq');
+    reta(fR, EQ_COR.dir, 'retaDir');
+    const nomeL = 'esquerdo: y = ' + eqTextoTermos(lin.L, R.letra), nomeR = 'direito: y = ' + eqTextoTermos(lin.R, R.letra);
+    const yLeg = GH / 2 + 0.25 + h / 2, wl = eqLarg(nomeL, h), wr = eqLarg(nomeR, h);
+    if (forma.lado) { // à direita do gráfico, uma embaixo da outra
+      itens.push({ tipo: 'texto', t: nomeL, x: GW / 2 + 0.4 + wl / 2, y: 0.65 * h, h, cor: '#0a1c3a', bg: 'rgba(79,195,247,0.95)', papel: 'legendaEsq' });
+      itens.push({ tipo: 'texto', t: nomeR, x: GW / 2 + 0.4 + wr / 2, y: -0.65 * h, h, cor: '#0a1c3a', bg: 'rgba(240,137,28,0.95)', papel: 'legendaDir' });
+    } else if (wl + wr + 0.4 <= GW + 1) {
+      itens.push({ tipo: 'texto', t: nomeL, x: -GW / 2 + wl / 2, y: yLeg, h, cor: '#0a1c3a', bg: 'rgba(79,195,247,0.95)', papel: 'legendaEsq' });
+      itens.push({ tipo: 'texto', t: nomeR, x: GW / 2 - wr / 2, y: yLeg, h, cor: '#0a1c3a', bg: 'rgba(240,137,28,0.95)', papel: 'legendaDir' });
+    } else {
+      itens.push({ tipo: 'texto', t: nomeR, x: -GW / 2 + wr / 2, y: yLeg, h, cor: '#0a1c3a', bg: 'rgba(240,137,28,0.95)', papel: 'legendaDir' });
+      itens.push({ tipo: 'texto', t: nomeL, x: -GW / 2 + wl / 2, y: yLeg + 1.25 * h, h, cor: '#0a1c3a', bg: 'rgba(79,195,247,0.95)', papel: 'legendaEsq' });
+    }
+    // teste de um valor (no passo 1): os dois lados naquele x
+    if (A.teste && A.passo === 0) {
+      const t = qVal(state.eq.teste);
+      if (t >= xlo && t <= xhi) {
+        for (let y = -GH / 2; y < GH / 2; y += 0.4) itens.push({ tipo: 'seg', x0: X(t), y0: y, x1: X(t), y1: Math.min(y + 0.22, GH / 2), r: 0.025, cor: 0xffd93d, papel: 'teste' });
+        [[fL(t), EQ_COR.esq, A.teste.k.vl], [fR(t), EQ_COR.dir, A.teste.k.vr]].forEach(([y, cor, v]) => {
+          if (y < ylo || y > yhi) return;
+          itens.push({ tipo: 'ponto', x: X(t), y: Y(y), r: 0.16, cor, papel: 'testePonto' });
+          const tx = qTexto(v);
+          itens.push({ tipo: 'texto', t: tx, x: X(t) + 0.3 + eqLarg(tx, h) / 2, y: Y(y), h, cor: '#0a1c3a', bg: cor === EQ_COR.esq ? 'rgba(79,195,247,0.95)' : 'rgba(240,137,28,0.95)', papel: 'testeValor' });
+        });
+      }
+    }
+    let yBase = eixoY - 0.2 - h - 0.1;
+    if (A.final) {
+      if (R.sol.tipo === 'unica' || (R.sol.tipo === 'intervalo')) {
+        const yv = fL(vSol), xv = X(vSol);
+        if (R.sol.tipo === 'unica' && yv >= ylo && yv <= yhi) {
+          itens.push({ tipo: 'ponto', x: xv, y: Y(yv), r: 0.2, cor: 0xffd93d, papel: 'encontro' });
+          for (let y = Math.min(eixoY, Y(yv)); y < Math.max(eixoY, Y(yv)); y += 0.4) itens.push({ tipo: 'seg', x0: xv, y0: y, x1: xv, y1: Math.min(y + 0.22, Math.max(eixoY, Y(yv))), r: 0.025, cor: 0xffd93d, papel: 'tracejado' });
+        }
+        const tv = `${R.letra} = ${qTexto(R.sol.v, false)}`;
+        itens.push({ tipo: 'texto', t: tv, x: xv, y: eixoY - 0.2 - h / 2, h, cor: '#0a1c3a', bg: 'rgba(255,199,44,0.95)', papel: 'valorSol' });
+        if (R.sol.tipo === 'intervalo') { // o trecho do eixo x que serve, pintado
+          const sobe = R.sol.rel === '>' || R.sol.rel === '≥';
+          itens.push({ tipo: 'seg', x0: sobe ? xv : -GW / 2, y0: eixoY, x1: sobe ? GW / 2 : xv, y1: eixoY, r: 0.08, cor: EQ_COR.sol, papel: 'trecho' });
+          itens.push({ tipo: 'ponto', x: xv, y: eixoY, r: 0.17, cor: EQ_COR.sol, aberto: R.sol.rel === '<' || R.sol.rel === '>', papel: 'bordaEixo' });
+        }
+      } else {
+        const tt = R.sol.tipo === 'todas' ? 'as retas coincidem: qualquer ' + R.letra + ' serve' : 'retas paralelas: não se encontram';
+        itens.push({ tipo: 'texto', t: tt, x: 0, y: GH / 2 - 0.3 - h / 2, h, cor: '#0a1c3a', bg: 'rgba(255,199,44,0.95)', papel: 'semEncontro' });
+      }
+      if (R.rel0 !== '=') eqRetaNumerica(A, itens, h, yBase - 0.5 - 0.15 - 0.2, { lo: xlo, hi: xhi });
+    }
+    return eqFecharLayout(itens, h, window.innerWidth <= 900 ? 1.3 : 0.9);
+  }
+  // Escolhe o tamanho dos rótulos (no mundo) para eles terem eqRotuloPx() na tela, sem passar de hMax.
+  function eqMontar(A) {
+    // a forma do gráfico acompanha a maior área livre: numa faixa baixa e larga (celular), gráfico mais baixo e legenda ao lado
+    let forma = { GH: 6, lado: false };
+    if (A.fig !== 'pecas') {
+      const ar = areasEq().reduce((m, o) => { const w = o.w - o.l - o.r, hh = o.h - o.t - o.b; return !m || w * hh > m.w * m.h ? { w, h: hh } : m; }, null);
+      if (ar && ar.w > 0 && ar.h > 0) { const asp = ar.w / ar.h, lado = asp > 2.6; forma = { GH: THREE.MathUtils.clamp(10 / asp * (lado ? 1.7 : 1.1), 2.5, 6), lado }; }
+    }
+    const lay = h => A.fig === 'pecas' ? eqLayoutPecas(A, h) : eqLayoutGrafico(A, h, forma);
+    const px = eqRotuloPx();
+    let h = 0.5, L = lay(h);
+    for (let it = 0; it < 6; it++) {
+      const f = freeRectEq(L.box), fw = Math.max(40, f.w - f.l - f.r), fh = Math.max(40, f.h - f.t - f.b);
+      const sc = Math.max(L.box.w / fw, L.box.h / fh);
+      const h2 = THREE.MathUtils.clamp(px * sc, 0.12, L.hMax);
+      if (Math.abs(h2 - h) <= 0.01 * h) break;
+      h = h2; L = lay(h);
+    }
+    return L;
+  }
+  // Peças: corpo (caixa) e a face da frente com o símbolo (x, −x, 1, −1), materiais e texturas reaproveitados.
+  const eqTexturas = new Map();
+  function eqTexturaPeca(simb, alta, corTexto) {
+    const chave = simb + (alta ? '|a' : '|b') + corTexto;
+    let t = eqTexturas.get(chave);
+    if (!t) {
+      const cv = document.createElement('canvas'), W = 128, H = alta ? Math.round(128 * EQ_XH) : 128;
+      cv.width = W; cv.height = H;
+      const g = cv.getContext('2d');
+      g.clearRect(0, 0, W, H);
+      g.fillStyle = corTexto; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = 'bold ' + (simb.length > 1 ? 64 : 84) + 'px Manrope, sans-serif';
+      g.fillText(simb, W / 2, H / 2 + 4);
+      t = new THREE.CanvasTexture(cv);
+      t.__labCached = true;
+      eqTexturas.set(chave, t);
+    }
+    return t;
+  }
+  const eqMatsFace = new Map();
+  function eqMatFace(simb, alta, corTexto, fant) {
+    const chave = simb + alta + corTexto + fant;
+    let m = eqMatsFace.get(chave);
+    if (!m) {
+      m = new THREE.MeshBasicMaterial({ map: eqTexturaPeca(simb, alta, corTexto), transparent: true, opacity: fant ? 0.3 : 1, depthWrite: !fant });
+      m.userData.shared = true;
+      eqMatsFace.set(chave, m);
+    }
+    return m;
+  }
+  function eqCorPeca(it) { return it.kind === 'x' ? (it.s > 0 ? EQ_COR.xPos : EQ_COR.xNeg) : (it.s > 0 ? EQ_COR.uPos : EQ_COR.uNeg); }
+  function buildEqGroup(A) {
+    const g = new THREE.Group();
+    eqLayout = null;
+    if (!A.R) return g;
+    const L = eqMontar(A);
+    const D = 0.5; // profundidade das peças (relevo na vista 3D)
+    L.itens.forEach(it => {
+      let o = null;
+      if (it.tipo === 'peca') {
+        const cor = eqCorPeca(it), fant = !!it.fant, fraco = A.fig === 'pecas' && it.grupo > 0;
+        const mat = fant || fraco ? stdMat(cor, { transparent: true, opacity: 0.3, depthWrite: false }) : stdMat(cor);
+        o = new THREE.Group();
+        const corpo = new THREE.Mesh(SEQ_GEO.caixa, mat);
+        corpo.scale.set(it.w * 0.96, it.h * 0.98, D);
+        o.add(corpo);
+        const simb = it.kind === 'x' ? (it.s > 0 ? '' : MENOS) + A.R.letra : (it.s > 0 ? '1' : MENOS + '1');
+        const face = new THREE.Mesh(EQ_GEO.face, eqMatFace(simb, it.kind === 'x', textoSobre(cor), fant || fraco));
+        face.scale.set(it.w * 0.96, it.h * 0.98, 1);
+        face.position.z = D / 2 + 0.01;
+        o.add(face);
+        if (it.novo) { // entrou neste passo e ficou: contorno claro
+          const ln = eqContorno(-it.w / 2 - 0.06, -it.h / 2 - 0.06, it.w / 2 + 0.06, it.h / 2 + 0.06, 0xffffff, D / 2 + 0.02);
+          ln.userData.eqNovo = true; o.add(ln);
+        }
+        o.position.set(it.x + it.w / 2, it.y + it.h / 2, 0);
+        o.userData.eqPeca = { kind: it.kind, s: it.s, fant, grupo: it.grupo, novo: !!it.novo, lado: it.lado, fraco };
+      } else if (it.tipo === 'moldura') {
+        o = eqContorno(it.x0, it.y0, it.x1, it.y1, it.cor, D / 2 + 0.03);
+        o.userData.eqMoldura = { papel: it.papel, grupo: it.grupo };
+      } else if (it.tipo === 'mesa') {
+        o = new THREE.Mesh(SEQ_GEO.caixa, stdMat(it.lado === 'L' ? 0x163a72 : 0x1d3f6e));
+        o.scale.set(it.x1 - it.x0, it.y1 - it.y0, 0.12);
+        o.position.set((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2, -D / 2 - 0.1);
+        o.userData.eqMesa = it.lado;
+      } else if (it.tipo === 'texto') {
+        o = makeTextSprite(it.t, { scale: it.h / 0.62, color: it.cor || '#fdf9f1', bg: it.bg || 'rgba(10,28,58,0.85)', fontSize: 54 });
+        o.position.set(it.x, it.y, 0.6);
+        o.userData.eqRotulo = it.papel;
+      } else if (it.tipo === 'seg') {
+        o = makeEdgeCylinder({ x: it.x0, y: it.y0, z: 0 }, { x: it.x1, y: it.y1, z: 0 }, it.r, it.cor);
+        o.userData.eqSeg = { papel: it.papel, x0: it.x0, y0: it.y0, x1: it.x1, y1: it.y1 };
+      } else if (it.tipo === 'ponto') {
+        if (it.aberto) { // bolinha aberta: anel com o miolo da cor do fundo
+          o = new THREE.Group();
+          const anel = new THREE.Mesh(EQ_GEO.anel, stdMat(it.cor));
+          anel.scale.setScalar(it.r); o.add(anel);
+          const miolo = new THREE.Mesh(EQ_GEO.disco, new THREE.MeshBasicMaterial({ color: 0x0a1c3a }));
+          miolo.scale.setScalar(it.r * 0.62); miolo.position.z = 0.02; o.add(miolo);
+        } else {
+          o = new THREE.Mesh(GEO.point, stdMat(it.cor));
+          o.scale.setScalar(it.r / 0.2);
+        }
+        o.position.set(it.x, it.y, 0.05);
+        o.userData.eqPonto = { papel: it.papel, aberto: !!it.aberto, valor: it.valor };
+      } else if (it.tipo === 'seta') {
+        o = new THREE.Mesh(EQ_GEO.seta, stdMat(it.cor));
+        o.rotation.z = it.dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+        o.position.set(it.x, it.y, 0);
+        o.userData.eqSeta = it.dir;
+      }
+      if (o) g.add(o);
+    });
+    eqLayout = { x0: L.x0, x1: L.x1, y0: L.y0, y1: L.y1, h: L.h, fig: A.fig, box: L.box };
+    eqReserva = eqChaveOcupados();
+    return g;
+  }
+  function eqContorno(x0, y0, x1, y1, cor, z) {
+    const pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]].map(([a, b]) => new THREE.Vector3(a, b, z));
+    return new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: cor }));
+  }
+  const EQ_GEO = {
+    face: sharedGeo(new THREE.PlaneGeometry(1, 1)),
+    anel: sharedGeo(new THREE.TorusGeometry(1, 0.28, 8, 24)),
+    disco: sharedGeo(new THREE.CircleGeometry(1, 24)),
+    seta: sharedGeo(new THREE.ConeGeometry(0.2, 0.45, 12)),
+  };
+
+  // ---- Controles ----
+  const eqEntrada = document.getElementById('eqEntrada');
+  eqEntrada.addEventListener('input', () => { // aplica ao digitar, quando já é uma equação que a aba resolve
+    const t = eqEntrada.value;
+    try { eqResolver(t, state.eq.contagem); } catch (e) { if (e instanceof EqErro) return; throw e; }
+    if (t.trim() !== state.eq.texto || !state.eq.carregada) eqCarregar(t, { silencioso: true });
+  });
+  eqEntrada.addEventListener('change', () => { if (eqEntrada.value.trim() !== state.eq.texto || !state.eq.carregada || eqEntrada.classList.contains('invalido')) eqCarregar(eqEntrada.value); });
+  eqEntrada.addEventListener('keydown', e => { if (e.key === 'Enter') eqCarregar(eqEntrada.value); });
+  document.querySelectorAll('.eq-exemplo-btn').forEach(b => b.addEventListener('click', () => { eqEntrada.value = b.dataset.eq; eqCarregar(b.dataset.eq); }));
+  document.getElementById('eqSortearBtn').addEventListener('click', () => { const t = eqSortear(); eqEntrada.value = t; eqCarregar(t, { contagem: false }); });
+  document.getElementById('eqContagem').addEventListener('change', e => { state.eq.contagem = !!e.target.checked; scheduleRebuild(); });
+  document.querySelectorAll('.eq-fig-btn').forEach(b => b.addEventListener('click', () => { state.eq.figura = b.dataset.fig; scheduleRebuild(); }));
+  document.getElementById('eqInicioBtn').addEventListener('click', () => eqPasso(-Infinity));
+  document.getElementById('eqTudoBtn').addEventListener('click', () => eqPasso(Infinity));
+  ['eqAntBtn', 'eqPassoAnt'].forEach(id => document.getElementById(id).addEventListener('click', () => eqPasso(-1)));
+  ['eqProxBtn', 'eqPassoProx'].forEach(id => document.getElementById(id).addEventListener('click', () => eqPasso(1)));
+  function eqTestarAgora() {
+    const cx = document.getElementById('eqTesteInput'), t = cx.value.trim();
+    if (!t) { state.eq.teste = null; eqAviso('eqTesteInput', null); scheduleRebuild(); return; }
+    let v = null;
+    try { const tk = eqTokens(t.replace(/^[a-zA-Z]\s*=\s*/, '')); const neg = tk.length === 2 && tk[0].k === 'op' && tk[0].v === '-' && tk[1].k === 'num'; if (tk.length === 1 && tk[0].k === 'num') v = tk[0].q; else if (neg) v = qNeg(tk[1].q); } catch (e) { if (!(e instanceof EqErro)) throw e; }
+    if (!v) { eqAviso('eqTesteInput', 'Digite só um número para pôr no lugar da letra (por exemplo, 5, −2 ou 1,5).'); return; }
+    eqAviso('eqTesteInput', null);
+    state.eq.teste = v;
+    state.eq.passo = 0; // o teste é na equação de partida
+    scheduleRebuild();
+  }
+  document.getElementById('eqTestarBtn').addEventListener('click', eqTestarAgora);
+  document.getElementById('eqTesteInput').addEventListener('keydown', e => { if (e.key === 'Enter') eqTestarAgora(); });
+  document.getElementById('eqTesteLimparBtn').addEventListener('click', () => { document.getElementById('eqTesteInput').value = ''; state.eq.teste = null; eqAviso('eqTesteInput', null); scheduleRebuild(); });
+  // Do problema à equação
+  function eqIrProblema(i) {
+    Object.assign(state.eq, { problema: ((i % EQ_PROBLEMAS.length) + EQ_PROBLEMAS.length) % EQ_PROBLEMAS.length, escolha: null, revelada: false, carregada: false, passo: 0, teste: null });
+    syncEqUI(); scheduleRebuild();
+  }
+  document.getElementById('eqProbAnt').addEventListener('click', () => eqIrProblema(state.eq.problema === null ? EQ_PROBLEMAS.length - 1 : state.eq.problema - 1));
+  document.getElementById('eqProbProx').addEventListener('click', () => eqIrProblema(state.eq.problema === null ? 0 : state.eq.problema + 1));
+  document.querySelectorAll('.eq-opcao-btn').forEach(b => b.addEventListener('click', () => { if (!eqProblemaAtual()) return; state.eq.escolha = +b.dataset.i; syncEqUI(); }));
+  document.getElementById('eqRevelarBtn').addEventListener('click', () => { if (!eqProblemaAtual()) return; state.eq.revelada = true; syncEqUI(); });
+  document.getElementById('eqResolverEstaBtn').addEventListener('click', () => {
+    const pr = eqProblemaAtual();
+    if (!pr) return;
+    const i = state.eq.escolha !== null ? state.eq.escolha : pr.correta;
+    if (state.eq.escolha === null) { state.eq.escolha = i; state.eq.revelada = true; }
+    eqCarregar(pr.opcoes[i], { contagem: !!pr.contagem });
+  });
+  const EQ_API = { eqResolver, eqTestar, eqSortear, eqPecasDoPasso, eqPecasServem, Q, qTexto, qVal, EqErro, EQ_PROBLEMAS, EQ_EXEMPLOS, EQ_PECAS_MAX,
+    eqTextoTermos, get ultima() { return eqUltima; }, get layout() { return eqLayout; }, carregar: eqCarregar, passo: eqPasso, irProblema: eqIrProblema,
+    irPasso(p) { state.eq.passo = p; scheduleRebuild(); } };
 
   // ---------------- Make every slider's value directly typeable ----------------
   // Aceita vírgula ou ponto ("2,5" ou "2.5"), "−" ou "-", e mostra no padrão brasileiro. O valor
@@ -5925,6 +7239,24 @@
   function aulaSeqTestar(txt) { document.getElementById('seqExpr1').value = txt; clicar('#seqTestarBtn'); aulaRefazer(false); }
   function aulaSeqProcurar(v) { document.getElementById('seqAlvoInput').value = v; clicar('#seqProcurarBtn'); aulaRefazer(false); }
 
+  // Equações (Fase 8a): a equação no passo 1 (sem teste e sem problema), ou um problema ainda sem equação.
+  function aulaEq(texto, op) {
+    op = op || {};
+    Object.assign(state.eq, { texto, passo: 0, figura: op.figura || 'auto', teste: null, contagem: !!op.contagem, problema: null, escolha: null, revelada: false, carregada: true });
+    eqAviso('eqEntrada', null); eqAviso('eqTesteInput', null);
+    syncEqUI();
+    aulaRefazer(true);
+  }
+  function aulaEqProblema(titulo) {
+    const i = EQ_PROBLEMAS.findIndex(p => p.titulo === titulo);
+    Object.assign(state.eq, { problema: i, escolha: null, revelada: false, carregada: false, passo: 0, teste: null, figura: 'auto' });
+    syncEqUI();
+    aulaRefazer(true);
+  }
+  function aulaEqTudo() { state.eq.passo = Infinity; eqAnalisar(); const A = eqUltima; if (A && A.R) state.eq.passo = A.R.linhas.length - 1; aulaRefazer(false); }
+  function aulaEqResolverCerta() { clicar('#eqResolverEstaBtn'); aulaEqTudo(); }
+  function aulaEqTestar(v) { document.getElementById('eqTesteInput').value = v; clicar('#eqTestarBtn'); aulaRefazer(false); }
+
   const M = MENOS;
   const PERGUNTAS_AULA = {
     'funcao-afim-1o-grau': [
@@ -6079,6 +7411,48 @@
         resposta: '2 min 24 s: 12 ÷ 5 = 2,4 min.',
         porque: 'Torneiras × minutos dá sempre 12, então são 12 ÷ 5 = 2,4 min. E 0,4 min é 0,4 × 60 = 24 s, e não 40 s.' },
     ],
+    'equacoes': [
+      { id: 'eq-testar',
+        pergunta: 'Na equação <b>2x + 3 = 11</b>, vou pôr <b>x = 5</b> no lugar do x. O que acontece com os dois lados?',
+        alternativas: ['Ficam iguais', 'O lado esquerdo fica maior', 'O lado direito fica maior', 'Não dá para saber sem resolver'],
+        correta: 1,
+        preparar() { aulaEq('2x + 3 = 11', { figura: 'grafico' }); },
+        fazer() { aulaEqTestar('5'); return 'Testei x = 5: no gráfico, a reta da esquerda passa por cima da da direita nesse x.'; },
+        resposta: 'O lado esquerdo fica maior: 2 · 5 + 3 = 13, e 13 &gt; 11.',
+        porque: 'Com x = 5 o lado esquerdo vale 13 e o direito, 11: x = 5 não serve. Os dois lados só ficam iguais com x = 4 (2 · 4 + 3 = 11).' },
+      { id: 'eq-bolinha',
+        pergunta: 'Resolvendo <b>3x − 2 &gt; 7</b>, como fica a solução na reta numérica?',
+        alternativas: ['Bolinha aberta no 3, pintado para a direita', 'Bolinha fechada no 3, pintado para a direita', 'Bolinha aberta no 3, pintado para a esquerda', 'Só o ponto 3'],
+        correta: 0,
+        preparar() { aulaEq('3x − 2 > 7'); },
+        fazer() { aulaEqTudo(); return 'Resolvi passo a passo até o fim e mostrei a solução na reta numérica.'; },
+        resposta: 'Bolinha aberta no 3 e a reta pintada para a direita: x &gt; 3.',
+        porque: 'Fica 3x &gt; 9, então x &gt; 3, e o 3 não serve: 3 · 3 − 2 = 7, que não é maior que 7 (por isso a bolinha aberta). O 4 serve: 3 · 4 − 2 = 10 &gt; 7.' },
+      { id: 'eq-caminhonete',
+        pergunta: 'Seu Antônio leva para a feira de Sobral, na caminhonete, <b>no máximo 700 kg</b>. Já há 160 kg de feijão, e cada saco de farinha pesa 50 kg. Qual inequação dá o número <b>s</b> de sacos que ainda cabem?',
+        alternativas: ['160 + 50s ≥ 700', '50s ≤ 700', '160 + 50s &lt; 700', '160 + 50s ≤ 700'],
+        correta: 3,
+        preparar() { aulaEqProblema('Caminhonete para a feira'); },
+        fazer() { aulaEqResolverCerta(); return 'Carreguei 160 + 50s ≤ 700 e resolvi até o fim (contando sacos: só 0, 1, 2, …).'; },
+        resposta: '160 + 50s ≤ 700: s ≤ 10,8, então cabem até 10 sacos.',
+        porque: '“No máximo” deixa ser igual (≤), e o feijão já conta. 160 + 50 · 10 = 660 cabe; 160 + 50 · 11 = 710 passa de 700.' },
+      { id: 'eq-negativo',
+        pergunta: `Em <b>${M}2x &lt; 6</b>, divido os dois lados por ${M}2. Qual é a solução?`,
+        alternativas: [`x &lt; ${M}3`, 'x &lt; 3', `x &gt; ${M}3`, 'x &gt; 3'],
+        correta: 2,
+        preparar() { aulaEq(`${M}2x < 6`); },
+        fazer() { aulaEqTudo(); return `Dividi os dois lados por ${M}2: o sinal virou, e o laboratório testou x = 0 e x = ${M}4.`; },
+        resposta: `x &gt; ${M}3: ao dividir por ${M}2, o sinal vira.`,
+        porque: `Dividindo (ou multiplicando) por um número negativo, o sinal da desigualdade vira. Teste: x = 0 dá 0 &lt; 6, verdade, e 0 &gt; ${M}3 ✓; x = ${M}4 dá 8 &lt; 6, falso, e ${M}4 não é maior que ${M}3 ✓.` },
+      { id: 'eq-rifa',
+        pergunta: 'Para pagar o ônibus de R$ 300,00 da quadrilha do São João, a turma já tem R$ 120,00 e ganha R$ 5,00 por rifa vendida. Quantas rifas, <b>no mínimo</b>, precisa vender?',
+        alternativas: ['35', '36', '37', '84'],
+        correta: 1,
+        preparar() { aulaEqProblema('Rifa do São João'); },
+        fazer() { aulaEqResolverCerta(); return 'Montei 120 + 5r ≥ 300 e resolvi até o fim (contando rifas: só 0, 1, 2, …).'; },
+        resposta: '36 rifas: 5r ≥ 180, então r ≥ 36.',
+        porque: 'Com 36 rifas são exatamente R$ 300,00 (≥ deixa ser igual); com 35, R$ 295,00 não basta. O 84 vem de somar 300 + 120 em vez de subtrair.' },
+    ],
     'sequencias': [
       { id: 'seq-palitos-30',
         pergunta: 'Os quadrados de palitos têm 4, 7 e 10 palitos nas figuras 1, 2 e 3. Seguindo o padrão, quantos palitos terá a <b>Figura 30</b>?',
@@ -6156,13 +7530,14 @@
     observarParaLetreiro(); // a barra do modo aula (#aulaBarra) só existe depois do iniciar
   }
   // Para os testes em node (revisao/testes-algebra).
-  window.__algebra = { state, PERGUNTAS_AULA, seq: SEQ_API };
+  window.__algebra = { state, PERGUNTAS_AULA, seq: SEQ_API, eq: EQ_API };
 
   // ---------------- Init ----------------
   // Daqui para baixo tudo já está declarado: a carga que monta a cena e confere o letreiro começa aqui.
   setDrawer('controls', false);
   syncLinePanelToSelection();
   syncSeqUI();
+  syncEqUI();
   updateHint();
   onResize();
   const abaPedida = abaDoEndereco();

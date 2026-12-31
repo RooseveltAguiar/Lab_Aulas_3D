@@ -1,6 +1,12 @@
 <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Laboratório de Números 3D · Prof. Roosevelt Aguiar</title><style>  :root {
+<title>Laboratório de Números 3D · Prof. Roosevelt Aguiar</title>
+<script>
+  // Fase 8a: a aba "Balança de Operações" saiu deste laboratório; o endereço antigo abre a aba Equações da Álgebra
+  // antes de a página ser montada (location.replace: o Voltar não cai de novo aqui).
+  if (/(?:^|[#&])aba=(?:balanca-de-operacoes|balanca)(?:&|$)/i.test(location.hash)) location.replace('algebra.html#aba=equacoes');
+</script>
+<style>  :root {
     --navy: #0f2a54;
     --navy-deep: #0a1c3a;
     --navy-mid: #163a72;
@@ -468,7 +474,7 @@
   .nat-erro-comum { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px dashed #ff7a70; color: #ffb4ad; font-size: 12.5px; line-height: 1.5; }
   .nat-leituras { margin: 6px 0 0; padding-left: 18px; line-height: 1.55; }
 
-  /* ---------- Barra de abas no celular (Fase 7a): as 6 abas cabem numa linha em 360 px, cada uma com um
+  /* ---------- Barra de abas no celular (Fase 7a; Fase 8a: 5 abas, sem a Balança): as abas cabem numa linha em 360 px, cada uma com um
      nome curto (o nome inteiro continua sendo o nome do botão para o leitor de tela, os endereços e a matriz) ---------- */
   .tab-curto { display: none; }
   @media (max-width: 900px) {
@@ -477,7 +483,7 @@
     .tab-btn, html body.modo-aula .topbar .tab-btn { font-size: 0; padding: 7px 5px; line-height: 1.15; text-align: center; }
     .tab-curto { display: block; font-size: 11.5px; }
   }
-  /* No modo aula do notebook, as 6 abas cabem numa linha (a letra da aula é 1,5 ×; aqui, 1,28 ×). */
+  /* No modo aula do notebook, as 5 abas cabem numa linha (a letra da aula é 1,5 ×; aqui, 1,28 ×). */
   @media (min-width: 901px) and (max-width: 1500px) {
     html body.modo-aula .topbar .tab-btn { font-size: 16px; padding: 10px 12px; }
   }
@@ -521,7 +527,6 @@
     <button class="tab-btn" data-tab="mmcmdc">MMC e MDC<span class="tab-curto" aria-hidden="true">MMC</span></button>
     <button class="tab-btn" data-tab="fracoes">Frações Equivalentes<span class="tab-curto" aria-hidden="true">Frações</span></button>
     <button class="tab-btn" data-tab="dinheiro">Descontos e Juros<span class="tab-curto" aria-hidden="true">Juros</span></button>
-    <button class="tab-btn" data-tab="balanca">Balança de Operações<span class="tab-curto" aria-hidden="true">Balança</span></button>
     <button class="tab-btn" data-tab="naturais">Números naturais<span class="tab-curto" aria-hidden="true">Naturais</span></button>
   </div>
   <div class="hint" id="hintText"><span class="dot"></span> Zoom: botões + e −, pinça ou roda do mouse · arraste o vazio para deslizar a régua · arraste a bolinha (ou use as setas ← →)</div>
@@ -775,40 +780,6 @@
     <div class="group praticar" data-praticar="dinheiro"></div>
   </div>
 
-  <div class="tabpanel hidden" data-tab="balanca">
-    <div class="group">
-      <div class="group-title"><span class="num">1</span> Equação: a·x + b = c</div>
-      <div style="display:flex; gap:8px; align-items:flex-end;">
-        <div style="flex:1;">
-          <label for="balA" style="display:block; font-size:11px; color:var(--ink-soft); margin-bottom:3px;">a (coeficiente de x)</label>
-          <input type="text" id="balA" class="campo" inputmode="numeric" autocomplete="off" value="2" style="padding:9px;">
-        </div>
-        <div style="font-size:20px; color:var(--ink-soft); padding-bottom:8px;">x +</div>
-        <div style="flex:1;">
-          <label for="balB" style="display:block; font-size:11px; color:var(--ink-soft); margin-bottom:3px;">b</label>
-          <input type="text" id="balB" class="campo" inputmode="numeric" autocomplete="off" value="3" style="padding:9px;">
-        </div>
-        <div style="font-size:20px; color:var(--ink-soft); padding-bottom:8px;">=</div>
-        <div style="flex:1;">
-          <label for="balC" style="display:block; font-size:11px; color:var(--ink-soft); margin-bottom:3px;">c</label>
-          <input type="text" id="balC" class="campo" inputmode="numeric" autocomplete="off" value="11" style="padding:9px;">
-        </div>
-      </div>
-      <div style="font-size:11.5px; color:var(--ink-soft); margin-top:8px; line-height:1.45;">Números naturais: a a partir de 1, b e c a partir de 0, com c ≥ b (assim nenhum prato fica com quantidade negativa).</div>
-      <button class="ctrl-btn" id="balSortearBtn" style="width:100%; margin-top:10px;">🎲 Sortear equação (x inteiro)</button>
-      <div class="aviso" id="balAviso" aria-live="polite"></div>
-    </div>
-
-    <div class="group">
-      <div class="group-title"><span class="num">2</span> Resolva passo a passo</div>
-      <button class="ctrl-btn" id="balStepBackBtn" style="width:48%; margin-right:4%;">◀ Anterior</button>
-      <button class="ctrl-btn" id="balStepNextBtn" style="width:48%; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">Próximo ▶</button>
-      <div style="text-align:center; margin-top:8px; font-size:13px; color:var(--ink-soft);" id="balStepIndicator">Passo 1 de 3</div>
-    </div>
-
-    <div class="group praticar" data-praticar="balanca"></div>
-  </div>
-
   <div class="tabpanel hidden" data-tab="naturais">
     <div class="group">
       <div class="group-title"><span class="num">1</span> Ferramenta</div>
@@ -975,14 +946,6 @@
     </div>
   </div>
 
-  <div class="statspanel hidden" data-tab="balanca">
-    <h2><span class="ico">◆</span> Balança de Operações</h2>
-    <div id="balStatLines"></div>
-    <div id="balResultMsg" style="margin:10px 0; padding:12px 14px; border-radius:10px; font-weight:700; font-size:14px;"></div>
-    <div class="formula-box" id="balFormulaBox">
-      Tudo que você faz de um lado da balança precisa ser feito do outro lado também — assim ela nunca desequilibra. É exatamente essa regra que resolve a equação: soma, subtração, multiplicação ou divisão, sempre nos dois lados ao mesmo tempo.
-    </div>
-  </div>
   <div class="statspanel hidden" data-tab="naturais">
     <h2><span class="ico">◆</span> <span id="natStatTitulo">Números naturais</span></h2>
     <div id="natStatLinhas"></div>
@@ -998,5 +961,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/numeros.js?v=2026-12-fase7c2"></script>
+<script src="js/numeros.js?v=2026-12-fase8a"></script>
 </body></html>

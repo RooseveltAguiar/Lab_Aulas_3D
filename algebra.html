@@ -158,6 +158,7 @@
   }
   #shapeNameBanner:active { cursor: grabbing; }
   #shapeNameBanner.hidden-banner { opacity: 0; }
+  #shapeNameBanner.hidden-banner { pointer-events: none; } /* Fase 8a: invisível não pega toque (na aba Equações o quadro faz o papel dele) */
   /* 29/12: celular pequeno no modo aula com a gaveta aberta: os botões da vista e a caneta ocupam
      quase toda a altura da cena e não sobra lugar (nem de 44 px) para o letreiro sem encostar neles.
      Ele se recolhe (invisível, mas com o mesmo tamanho, para o JS saber quando volta a caber) e o
@@ -384,6 +385,7 @@
   .hidden { display: none !important; }
 
   #drawerBar, .hint-mobile { display: none; }
+  .aviso-cena { display: none; }
 
   /* ---------- Vista da cena: 2D (de frente/de cima, sem perspectiva) ou 3D ---------- */
   /* Canto superior esquerdo da área livre, abaixo do cabeçalho e do letreiro da equação. */
@@ -478,6 +480,16 @@
     /* 29/12 (b): no modo aula, sem lugar abaixo do cartão da pergunta (gaveta aberta em celular
        pequeno), a caneta se recolhe e o "✏️" da barra da gaveta faz o papel dela (js/algebra.js). */
     #annotateToolbar.caneta-recolhida { visibility: hidden; }
+    /* Fase 8a (teste de 30/12, 360×740 e 375×667, modo aula com a gaveta aberta): a cena fica com 18–81 px e
+       "Ver em 3D"/"Vista padrão" (44 px, 12 px acima da base dela) cobriam a faixa da figura. Quando sobram menos
+       de 64 px acima deles (classe posta em js/algebra.js, conferirCenaApertada), os botões da vista e a caneta saem
+       da cena, como no Números e no Dados e Chance (V e 0 continuam valendo; a caneta fica no "✏️" da barra da
+       gaveta), o letreiro vai para o "ⓘ" e o aviso abaixo aparece no alto da gaveta. Recolher a gaveta os traz de volta. */
+    body.cena-apertada #viewBar, body.cena-apertada #viewBar > *, body.cena-apertada #annotateToolbar { visibility: hidden; pointer-events: none; }
+    body.cena-apertada .aviso-cena {
+      display: block; margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; font-size: 13px; font-weight: 700; line-height: 1.4;
+      background: rgba(255,199,44,0.12); border: 1px solid rgba(255,199,44,0.5); color: var(--cream);
+    }
     .drawer-btn.drawer-info.drawer-caneta { font-family: inherit; font-size: 18px; }
     .drawer-btn.drawer-info.drawer-caneta.active { background: var(--red-strong); border-color: var(--red-strong); color: #fff; }
     /* Fase 7b: com o "✏️" e/ou o "ⓘ" na barra, "⚙️ Controles" e "📊 Resultados" ficam com 92–118 px e
@@ -531,6 +543,84 @@
   .seq-caixa-texto b { color: var(--cream); }
   @media (min-width: 1600px) { input.seq-texto { font-size: 15px; } .seq-caixa-texto { font-size: 15px; } .seq-nota { font-size: 13px; } }
 
+  /* ---------- Aba Equações (Fase 8a) ---------- */
+  :root { --stats-cur: calc(var(--stats-w) + 22px); --eq-quadro-w: clamp(260px, 24vw, 340px); --eq-letra: 22px; --eq-letra-op: 15px; --eq-quadro-cel: 96px; }
+  body.stats-collapsed { --stats-cur: 0px; }
+  .ctrl-btn:disabled { opacity: 0.45; cursor: default; }
+  .eq-exemplo-btn, .eq-opcao-btn { font-family: 'JetBrains Mono', monospace; }
+  .seq-grade .eq-exemplo-btn { flex: 1 1 45%; font-size: 12px; }
+  .eq-passos-painel .ctrl-btn { flex: 1 1 22%; padding: 8px 6px; }
+  .eq-opcoes { display: flex; flex-direction: column; gap: 6px; }
+  .eq-opcao-btn { text-align: left; font-size: 13px; }
+  .eq-opcao-btn.eq-certa { background: rgba(62,207,142,0.22); border: 2px solid #3ecf8e; color: var(--cream); }
+  .eq-opcao-btn.eq-errada { text-decoration: line-through; }
+  /* Quadro da resolução: na cena, à direita (computador e TV), entre o cabeçalho (ou o cartão do modo aula) e o pé;
+     no celular, uma faixa no alto da cena com a linha de agora entre ◀ e ▶. A figura fica fora dele (js/algebra.js). */
+  .eq-quadro {
+    position: fixed; z-index: 4;
+    top: calc(var(--header-h) + 58px); right: calc(var(--stats-cur) + 34px); bottom: 22px; width: var(--eq-quadro-w);
+    display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: "linhas linhas linhas" "ant num prox"; gap: 8px; padding: 12px 14px;
+    background: rgba(10,28,58,0.92); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  }
+  .eq-linhas { grid-area: linhas; overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
+  #eqPassoAnt { grid-area: ant; } #eqPassoNum { grid-area: num; } #eqPassoProx { grid-area: prox; }
+  .eq-linha { font-family: 'Manrope', sans-serif; font-weight: 800; font-size: var(--eq-letra); line-height: 1.3; color: var(--cream); overflow-wrap: anywhere; }
+  .eq-linha.eq-final { display: inline-block; color: #0a1c3a; background: var(--yellow); border-radius: 8px; padding: 0 8px; }
+  .eq-op, .eq-detalhe, .eq-frase, .eq-conferir, .eq-teste-linha, .eq-problema, .eq-espera { font-size: var(--eq-letra-op); line-height: 1.35; font-weight: 700; overflow-wrap: anywhere; }
+  .eq-op { color: #ffb067; border-left: 3px solid var(--orange); padding-left: 8px; margin: 4px 0; }
+  .eq-op.eq-vira { color: #ffb3ad; border-left-color: #ff8f87; }
+  .eq-detalhe { color: var(--ink-soft); padding-left: 11px; margin-bottom: 4px; }
+  .eq-frase { color: #7cf0b6; margin-top: 6px; }
+  .eq-conferir { color: var(--cream); margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); }
+  .eq-conferir b { color: var(--yellow); }
+  .eq-teste-linha { color: #ffe08a; margin-top: 8px; }
+  .eq-problema { color: var(--cream); margin-bottom: 6px; }
+  .eq-espera { color: var(--ink-soft); }
+  .eq-passo-btn {
+    min-height: 44px; min-width: 44px; padding: 8px 12px; border-radius: 12px; cursor: pointer; white-space: nowrap;
+    border: 1px solid var(--line); background: rgba(255,255,255,0.1); color: var(--cream); font-family: 'Manrope', sans-serif; font-weight: 800; font-size: 15px;
+  }
+  .eq-passo-btn:hover:not(:disabled) { background: rgba(255,255,255,0.18); }
+  .eq-passo-btn:disabled { opacity: 0.4; cursor: default; }
+  .eq-passo-num { align-self: center; text-align: center; font-weight: 800; font-size: 14px; color: var(--ink-soft); }
+  .eq-res-linhas { --eq-letra: 17px; --eq-letra-op: 13px; }
+  @media (min-width: 901px) and (max-width: 1279px) { .eq-quadro { top: calc(var(--header-h) + 106px); } } /* abaixo de "Ver em 3D" */
+  @media (min-width: 1600px) {
+    :root { --eq-quadro-w: 440px; --eq-letra: 28px; --eq-letra-op: 18px; }
+    .eq-passo-btn { font-size: 17px; } .eq-passo-num { font-size: 16px; }
+    .eq-res-linhas { --eq-letra: 20px; --eq-letra-op: 15px; }
+  }
+  @media (min-width: 901px) {
+    body.modo-aula { --eq-quadro-w: clamp(320px, 30vw, 520px); --eq-letra: 26px; --eq-letra-op: 17px; }
+    body.modo-aula .eq-quadro { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); bottom: calc(var(--aula-barra-h) + 12px); }
+  }
+  @media (min-width: 1600px) { body.modo-aula { --eq-letra: 32px; --eq-letra-op: 20px; } }
+  @media (max-width: 900px) {
+    :root { --eq-letra: 18px; --eq-letra-op: 14px; }
+    .eq-quadro {
+      top: calc(var(--header-h) + 6px); left: 8px; right: 8px; bottom: auto; width: auto; height: var(--eq-quadro-cel);
+      grid-template-columns: 44px minmax(0, 1fr) 44px; grid-template-rows: minmax(0, 1fr); grid-template-areas: "ant linhas prox";
+      gap: 6px; padding: 6px; border-radius: 12px;
+    }
+    .eq-linhas { align-self: center; max-height: 100%; }
+    .eq-passo-btn { padding: 0; align-self: center; font-size: 16px; }
+    .eq-passo-rot, .eq-passo-num { display: none; }
+    /* só a linha de agora e a operação que levou a ela (o resto está em Resultados) */
+    #eqQuadroLinhas > :not(.eq-atual):not(.eq-op-atual):not(.eq-problema), #eqQuadroLinhas > .eq-detalhe { display: none; }
+    .eq-op, .eq-detalhe { margin: 0 0 2px; }
+    body.modo-aula .eq-quadro { top: calc(var(--header-h) + var(--aula-cartao-h) + 6px); }
+    body.cena-apertada .eq-quadro, body.cena-apertada .eq-quadro * { visibility: hidden; pointer-events: none; }
+    .eq-res-linhas { --eq-letra: 17px; --eq-letra-op: 14px; }
+  }
+  /* Barra de abas com 6 abas (Fase 8a): até 600 px, 2 linhas fixas de 3 (quebra .tab-quebra), todas à vista. */
+  .tab-quebra { display: none; }
+  @media (max-width: 600px) {
+    .tabbar { flex-wrap: wrap; overflow-x: visible; row-gap: 4px; }
+    .tab-quebra { display: block; flex: 0 0 100%; height: 0; }
+    .tab-btn, html body.modo-aula .topbar .tab-btn { min-height: 36px; }
+  }
+
   /* ---------- Barra de abas no celular (Fase 7b): as 5 abas cabem numa linha em 360 px, cada uma com um
      nome curto (data-curto, pelo ::after). O texto do botão (nome inteiro: endereços, matriz, listas) não
      muda e o aria-label o mantém como nome para o leitor de tela. ---------- */
@@ -544,8 +634,8 @@
      dos lados e 6 px entre elas) para a barra continuar ao lado do título, sem o cabeçalho ganhar mais uma linha.
      No modo aula, as 5 abas com o nome inteiro cabem numa linha (a letra da aula é 1,5 ×; aqui, 1,28 ×). */
   @media (min-width: 901px) and (max-width: 1500px) {
-    .tabbar { gap: 6px; }
-    .tab-btn { padding: 9px 10px; }
+    .tabbar { gap: 5px; }
+    .tab-btn { padding: 9px 7px; font-size: 12px; } /* Fase 8a: 6 abas ao lado do título (12 px; antes, 5 abas a 12,5 px) */
     html body.modo-aula .topbar .tab-btn { font-size: 16px; padding: 10px 12px; }
   }
 
@@ -598,8 +688,10 @@
     <button class="tab-btn active" data-tab="linear" data-curto="1º grau" aria-label="Função afim (1º grau)" aria-pressed="true">Função afim (1º grau)</button>
     <button class="tab-btn" data-tab="quad" data-curto="2º grau" aria-label="Função quadrática (2º grau)" aria-pressed="false">Função quadrática (2º grau)</button>
     <button class="tab-btn" data-tab="expr" data-curto="Expressões" aria-label="Expressões Algébricas" aria-pressed="false">Expressões Algébricas</button>
+    <span class="tab-quebra" aria-hidden="true"></span>
     <button class="tab-btn" data-tab="prop" data-curto="Proporção" aria-label="Proporcionalidade" aria-pressed="false">Proporcionalidade</button>
     <button class="tab-btn" data-tab="seq" data-curto="Sequências" aria-label="Sequências" aria-pressed="false">Sequências</button>
+    <button class="tab-btn" data-tab="eq" data-curto="Equações" aria-label="Equações" aria-pressed="false">Equações</button>
   </div>
   <div class="hint" id="hintText"><span class="dot"></span> Arraste os pontos da reta: muda a e b · arraste um ponto solto: move o ponto · arraste o vazio: gira a câmera ao redor</div>
 </div>
@@ -617,6 +709,7 @@
 </div>
 
 <div id="controls" role="region" aria-label="Controles">
+  <p id="avisoCena" class="aviso-cena" role="status" aria-live="polite"></p>
   <div class="hint-mobile" id="hintMobile"></div>
 
   <!-- ===================== EQUAÇÕES DO 1º GRAU ===================== -->
@@ -924,6 +1017,91 @@
     </div>
   </div>
 
+  <!-- ===================== EQUAÇÕES (9A2, 9A5, Fase 8a) ===================== -->
+  <div class="tabpanel hidden" data-tab="eq">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Equação ou inequação</div>
+      <div class="row">
+        <div class="row-label"><label for="eqEntrada">Digite (uma letra; =, &lt;, &gt;, ≤ ou ≥)</label></div>
+        <input type="text" class="seq-texto" id="eqEntrada" value="2x + 3 = 11" autocomplete="off" spellcheck="false" aria-describedby="eqEntradaAviso">
+        <div class="campo-aviso hidden" id="eqEntradaAviso" role="status" aria-live="polite"></div>
+        <div class="seq-nota">Vale x dos dois lados, negativos, decimais (2,5), frações (x/2) e parênteses. Para ≤ e ≥ pode digitar &lt;= e &gt;=.</div>
+      </div>
+      <div class="seq-grade" role="group" aria-label="Exemplos">
+        <button class="ctrl-btn eq-exemplo-btn" data-eq="2x + 3 = 11">2x + 3 = 11</button>
+        <button class="ctrl-btn eq-exemplo-btn" data-eq="3x + 2 = x + 10">3x + 2 = x + 10</button>
+        <button class="ctrl-btn eq-exemplo-btn" data-eq="2x − 5 = 17">2x − 5 = 17</button>
+        <button class="ctrl-btn eq-exemplo-btn" data-eq="2(x + 5) = 18">2(x + 5) = 18</button>
+        <button class="ctrl-btn eq-exemplo-btn" data-eq="x/2 + 7 = 15">x/2 + 7 = 15</button>
+        <button class="ctrl-btn eq-exemplo-btn" data-eq="0,5x + 1,2 = 2,4">0,5x + 1,2 = 2,4</button>
+        <button class="ctrl-btn eq-exemplo-btn" data-eq="3x − 2 > 7">3x − 2 &gt; 7</button>
+        <button class="ctrl-btn eq-exemplo-btn" data-eq="−2x < 6">−2x &lt; 6</button>
+        <button class="ctrl-btn eq-exemplo-btn" data-eq="2x + 3 = 2x + 5">2x + 3 = 2x + 5</button>
+        <button class="ctrl-btn" id="eqSortearBtn">🎲 Sortear</button>
+      </div>
+      <div class="toggle-row" style="margin-top:12px;">
+        <label for="eqContagem">A letra conta coisas (só 0, 1, 2, …)</label>
+        <label class="switch"><input type="checkbox" id="eqContagem"><span class="slider-toggle"></span></label>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">2</span> Resolução passo a passo</div>
+      <p class="seq-caixa-texto" id="eqPassoTexto" role="status" aria-live="polite"></p>
+      <div class="seq-grade eq-passos-painel" role="group" aria-label="Passos">
+        <button class="ctrl-btn" id="eqInicioBtn" aria-label="Voltar ao começo">⏮ Começo</button>
+        <button class="ctrl-btn" id="eqAntBtn" aria-keyshortcuts="P" aria-label="Passo anterior (tecla P)">◀ Passo</button>
+        <button class="ctrl-btn" id="eqProxBtn" aria-keyshortcuts="N" aria-label="Próximo passo (tecla N)">Passo ▶</button>
+        <button class="ctrl-btn" id="eqTudoBtn" aria-label="Mostrar todos os passos">Tudo ⏭</button>
+      </div>
+      <div class="seq-nota">Teclas: N = próximo passo · P = passo anterior (também no Modo aula).</div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">3</span> Figura</div>
+      <div class="type-grid" style="display:flex; flex-wrap:wrap; gap:8px;" role="group" aria-label="Figura">
+        <button class="ctrl-btn eq-fig-btn" data-fig="pecas" aria-pressed="false">▦ Peças</button>
+        <button class="ctrl-btn eq-fig-btn" data-fig="grafico" aria-pressed="false">📈 Gráfico</button>
+      </div>
+      <div class="campo-aviso nota hidden" id="eqFiguraAviso" role="status" aria-live="polite"></div>
+      <div class="seq-nota">Peças: barra = x, quadradinho = 1, vermelho = negativo; um par de peças com sinais contrários se anula (fica em fantasma). Gráfico: cada lado é uma reta; onde elas se encontram está a solução.</div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">4</span> Testar um valor</div>
+      <div class="row">
+        <div class="row-label"><label for="eqTesteInput">Pôr no lugar da letra o número…</label></div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <input type="text" class="seq-texto" id="eqTesteInput" placeholder="por exemplo, 5" autocomplete="off" aria-describedby="eqTesteInputAviso" style="flex:1;">
+          <button class="ctrl-btn" id="eqTestarBtn">Testar</button>
+          <button class="ctrl-btn" id="eqTesteLimparBtn" aria-label="Limpar o teste">✕</button>
+        </div>
+        <div class="campo-aviso hidden" id="eqTesteInputAviso" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">5</span> Do problema à equação</div>
+      <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;">
+        <button class="ctrl-btn" id="eqProbAnt" aria-label="Problema anterior">◀</button>
+        <span class="seq-nota" id="eqProbNum" style="flex:1; text-align:center; margin:0;">12 problemas</span>
+        <button class="ctrl-btn" id="eqProbProx" aria-label="Próximo problema">▶</button>
+      </div>
+      <p class="seq-caixa-texto" id="eqProbTexto"></p>
+      <div id="eqProbOpcoes" class="eq-opcoes hidden" role="group" aria-label="Qual equação representa o problema?">
+        <button class="ctrl-btn eq-opcao-btn" data-i="0" aria-pressed="false">Opção A</button>
+        <button class="ctrl-btn eq-opcao-btn" data-i="1" aria-pressed="false">Opção B</button>
+        <button class="ctrl-btn eq-opcao-btn" data-i="2" aria-pressed="false">Opção C</button>
+        <button class="ctrl-btn eq-opcao-btn" data-i="3" aria-pressed="false">Opção D</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="eqRevelarBtn" style="flex:1;">👁 Revelar a certa</button>
+        <button class="ctrl-btn" id="eqResolverEstaBtn" style="flex:1;">Resolver esta ▶</button>
+      </div>
+      <p class="campo-aviso nota hidden" id="eqProbPorque" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+
   <div class="group">
     <div class="group-title"><span class="num">•</span> Plano cartesiano</div>
     <div class="row">
@@ -941,6 +1119,7 @@
 </div>
 
 <div id="stats" role="region" aria-label="Resultados">
+<p id="avisoCenaRes" class="aviso-cena" role="status" aria-live="polite"></p>
 <div class="statspanel" data-tab="linear">
   <h2><span class="ico">◆</span> Reta selecionada</h2>
   <div class="stat-line"><span class="lab">Equação</span><span class="num orange" id="statEquation">y = x</span></div>
@@ -1042,6 +1221,18 @@
   </div>
 </div>
 
+<div class="statspanel hidden" data-tab="eq">
+  <h2><span class="ico">◆</span> Equação</h2>
+  <div class="stat-line"><span class="lab">Equação</span><span class="num orange" id="eqStatEq">2x + 3 = 11</span></div>
+  <div class="stat-line"><span class="lab">Tipo</span><span class="num" id="eqStatTipo">equação</span></div>
+  <div class="stat-line"><span class="lab">Passo</span><span class="num" id="eqStatPasso">1 de 4</span></div>
+  <div class="stat-line"><span class="lab">Solução</span><span class="num green" id="eqStatSol">avance os passos</span></div>
+  <div class="stat-line"><span class="lab">Figura</span><span class="num" id="eqStatFig">peças</span></div>
+  <div class="stat-line"><span class="lab">Problema</span><span class="num" id="eqStatProblema">—</span></div>
+  <h2 style="margin-top:22px;"><span class="ico">◆</span> Resolução</h2>
+  <div id="eqResLinhas" class="eq-res-linhas"></div>
+</div>
+
 <div class="statspanel hidden" data-tab="seq">
   <h2 id="seqStatTitulo"><span class="ico">◆</span> Quadrados de palitos</h2>
   <div id="seqTabela" class="seq-tabela-box"></div>
@@ -1058,6 +1249,14 @@
 </div>
 </div>
 
+<!-- Fase 8a: resolução linha a linha na cena (aba Equações), com os botões de passo -->
+<div id="eqQuadro" class="eq-quadro hidden" role="region" aria-label="Resolução passo a passo">
+  <div id="eqQuadroLinhas" class="eq-linhas" aria-live="polite"></div>
+  <button type="button" class="eq-passo-btn" id="eqPassoAnt" aria-keyshortcuts="P" aria-label="Passo anterior (tecla P)" title="Passo anterior (tecla P)">◀<span class="eq-passo-rot"> Passo</span></button>
+  <span class="eq-passo-num" id="eqPassoNum" aria-label="Passo">1/4</span>
+  <button type="button" class="eq-passo-btn" id="eqPassoProx" aria-keyshortcuts="N" aria-label="Próximo passo (tecla N)" title="Próximo passo (tecla N)"><span class="eq-passo-rot">Passo </span>▶</button>
+</div>
+
 <div id="shapeNameBanner">y = x</div>
 
 <div id="viewBar" role="group" aria-label="Vista da cena">
@@ -1069,6 +1268,6 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/algebra.js?v=2026-12-fase7c2"></script>
+<script src="js/algebra.js?v=2026-12-fase8a"></script>
 </body>
 </html>

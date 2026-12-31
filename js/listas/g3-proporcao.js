@@ -1304,8 +1304,8 @@
   "9A2"
  ],
  "lab": {
-  "pagina": "numeros.html",
-  "aba": "Balança de Operações"
+  "pagina": "algebra.html",
+  "aba": "Equações"
  },
  "objetivo": "Identificar a equação ou a inequação do 1º grau que expressa uma situação-problema, traduzindo frases, figuras e tabelas para a linguagem algébrica.",
  "questoes": [
@@ -1952,8 +1952,8 @@
   "9A5"
  ],
  "lab": {
-  "pagina": "numeros.html",
-  "aba": "Balança de Operações"
+  "pagina": "algebra.html",
+  "aba": "Equações"
  },
  "objetivo": "Resolver situações-problema por meio de equações do 1º grau: escolher a incógnita, montar a equação, resolvê-la com operações inversas e conferir a resposta.",
  "questoes": [

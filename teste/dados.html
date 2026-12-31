@@ -1,0 +1,1182 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Laboratório de Dados e Chance · Prof. Roosevelt Aguiar</title><style>  :root {
+    --navy: #0f2a54;
+    --navy-deep: #0a1c3a;
+    --navy-mid: #163a72;
+    --orange: #f0891c;
+    --yellow: #ffc72c;
+    --red: #e0483e;
+    --red-ativo: #c0392b; /* fundo de botão ativo: contraste 5,2:1 com o texto creme */
+    --green: #3ecf8e;
+    --blue: #4fc3f7;
+    --purple: #c084fc;
+    --cream: #fdf9f1;
+    --line: rgba(255,255,255,0.12);
+    --panel-bg: rgba(15,42,84,0.92);
+    --ink-soft: #a9b7d1;
+    --header-h: 100px;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    font-family: 'Manrope', sans-serif;
+    background: var(--navy-deep);
+    color: var(--cream);
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    overscroll-behavior: none;
+  }
+
+  :focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+  @font-face { font-family: 'Fraunces'; src: local('Georgia'); }
+
+  #scene-container { position: fixed; inset: 0; z-index: 0; }
+  #scene-container canvas { display:block; touch-action: none; }
+
+  /* ---------- Annotation layer (pen / eraser) ---------- */
+  #annotateCanvas {
+    position: fixed; inset: 0; z-index: 2;
+    pointer-events: none;
+  }
+  #annotateCanvas.drawing-active { pointer-events: auto; z-index: 5; }
+
+  /* Barra da caneta: canto inferior esquerdo da área livre da cena (depois do painel de
+     controles e do botão ‹), para nunca cobrir o painel de Resultados à direita. */
+  #annotateToolbar {
+    position: fixed; bottom: 22px; left: 374px; right: auto; z-index: 6;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    background: var(--panel-bg); backdrop-filter: blur(6px);
+    border: 1px solid var(--line); border-radius: 16px; padding: 10px;
+  }
+  body.controles-recolhidos #annotateToolbar { left: 38px; }
+  #annotateDragHandle {
+    width: 100%; height: 16px; margin-bottom: -2px;
+    display: flex; align-items: center; justify-content: center; gap: 3px;
+    cursor: move; touch-action: none;
+  }
+  #annotateDragHandle span { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,0.32); }
+  #annotateDragHandle:hover span { background: rgba(255,255,255,0.6); }
+  .annotate-btn {
+    width: 42px; height: 42px; border-radius: 11px;
+    background: rgba(255,255,255,0.06); border: 1px solid var(--line);
+    color: var(--cream); font-size: 18px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    line-height: 1;
+  }
+  .annotate-btn:hover { background: rgba(255,255,255,0.14); }
+  .annotate-btn:active { transform: scale(0.94); }
+  .annotate-btn.active { background: var(--red-ativo); border-color: var(--red-ativo); }
+  .annotate-swatches { display: flex; gap: 6px; margin-top: 2px; }
+  .annotate-swatch { width: 30px; height: 30px; border-radius: 50%; cursor: pointer; border: 2px solid rgba(255,255,255,0.25); display: inline-block; padding: 0; }
+  .annotate-swatch.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,0.15); }
+
+  .topbar {
+    position: fixed; top: 0; left: 0; right: 0;
+    z-index: 5; display:flex; align-items:center; justify-content:space-between;
+    flex-wrap: wrap; gap: 10px;
+    padding: 16px 22px;
+    background: linear-gradient(180deg, rgba(10,20,42,0.92), rgba(10,20,42,0.0));
+    pointer-events: none;
+  }
+  .topbar > * { pointer-events: auto; }
+  .brand { display:flex; align-items:center; gap: 12px; }
+  .brand .stripe { width: 5px; height: 46px; border-radius: 3px; background: linear-gradient(180deg, var(--orange), var(--red)); }
+  .brand h1 { font-family: 'Fraunces', serif; font-size: 21px; font-weight: 800; letter-spacing: 0.2px; }
+  .brand .subtitle { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+  .brand .credit { font-size: 11px; color: var(--ink-soft); opacity: 0.8; margin-top: 1px; }
+
+  .tabbar {
+    display:flex; gap: 8px; pointer-events: auto;
+    overflow-x: auto; max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .tabbar::-webkit-scrollbar { display: none; }
+  .tab-btn {
+    background: rgba(255,255,255,0.06); border: 1px solid var(--line); color: var(--ink-soft);
+    font-family: 'Manrope', sans-serif; font-weight: 700; font-size: 12.5px;
+    padding: 9px 16px; border-radius: 999px; cursor: pointer; transition: 0.15s;
+    flex-shrink: 0;
+  }
+  .tab-btn:hover { background: rgba(255,255,255,0.12); color: var(--cream); }
+  .tab-btn.active { background: var(--red-ativo); border-color: var(--red-ativo); color: #fff; }
+
+  .hint {
+    pointer-events: auto;
+    font-size: 11px; color: var(--ink-soft); font-weight: 600;
+    background: rgba(255,255,255,0.06); border: 1px solid var(--line);
+    padding: 7px 13px; border-radius: 999px;
+    display:flex; align-items:center; gap: 8px;
+  }
+  .hint .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--yellow); flex-shrink:0; }
+
+  #shapeNameBanner {
+    position: fixed;
+    left: var(--pilula-cx, 50%);
+    top: calc(var(--header-h) + 6px);
+    transform: translateX(-50%);
+    z-index: 4;
+    background: rgba(253,249,241,0.95);
+    color: #0a1c3a;
+    font-family: 'Fraunces', serif;
+    font-weight: 800;
+    font-size: 17px;
+    padding: 7px 18px;
+    border-radius: 10px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.3);
+    pointer-events: auto;
+    cursor: grab;
+    white-space: normal;
+    text-align: center;
+    max-width: min(620px, 82vw, var(--pilula-max, 620px));
+    line-height: 1.3;
+    transition: opacity 0.15s;
+    touch-action: none;
+    user-select: none;
+  }
+  #shapeNameBanner:active { cursor: grabbing; }
+  #shapeNameBanner.hidden-banner { opacity: 0; }
+  /* Fase 7c: botão "ⓘ" do letreiro recolhido (só no celular, na faixa de cima da gaveta; ver o @media abaixo) */
+  #letreiroMini { display: none; }
+
+  /* O painel começa ABAIXO do cabeçalho (altura medida em JS) e rola dentro de si:
+     nada do cabeçalho fica por cima de um botão do painel. */
+  #controls {
+    position: fixed; top: var(--header-h); left: 0; bottom: 0;
+    width: 336px; z-index: 4;
+    background: var(--panel-bg);
+    backdrop-filter: blur(6px);
+    border-right: 1px solid var(--line);
+    border-top: 1px solid var(--line);
+    padding: 18px 22px 22px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transition: transform 0.28s ease, top 0.15s;
+  }
+  #controls.panel-collapsed { transform: translateX(-100%); }
+  #controls::-webkit-scrollbar { width: 6px; }
+  #controls::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 3px; }
+
+  .group { margin-bottom: 26px; }
+  .group-title {
+    font-size: 12px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;
+    color: var(--yellow); margin-bottom: 12px; display:flex; align-items:center; gap: 8px;
+  }
+  .group-title .num {
+    width: 18px; height: 18px; border-radius: 50%; background: var(--red-ativo);
+    color: #fff; font-size: 10.5px; display:flex; align-items:center; justify-content:center; flex-shrink:0;
+  }
+
+  .row { margin-bottom: 14px; }
+  .row:last-child { margin-bottom: 0; }
+  .row-label {
+    display:flex; align-items:center; justify-content:space-between;
+    font-size: 13px; font-weight: 700; color: var(--cream); margin-bottom: 8px;
+  }
+  .row-label .val {
+    font-family: 'JetBrains Mono', monospace; font-size: 12.5px; font-weight: 700;
+    color: var(--red); background: rgba(224,72,62,0.14); padding: 2px 8px; border-radius: 6px;
+  }
+
+
+
+  .ctrl-btn {
+    background: rgba(255,255,255,0.05); border: 1px solid var(--line); color: var(--cream);
+    font-family: 'Manrope', sans-serif; font-weight: 700; font-size: 12.5px;
+    padding: 10px 14px; border-radius: 10px; cursor: pointer; transition: 0.15s;
+  }
+  .ctrl-btn:hover { background: rgba(255,255,255,0.11); }
+  .ctrl-btn.active { background: var(--red-ativo); border-color: var(--red-ativo); color: var(--cream); }
+  .ctrl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .campo { width:100%; padding:9px 10px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,0.06); color:var(--cream); font-family:'Manrope',sans-serif; font-size:16px; }
+  .aviso { font-size:12.5px; line-height:1.45; color:#ffc72c; margin-top:8px; }
+  .aviso:empty { display:none; }
+  /* Fase 4b: caixa com valor que não serve: borda grossa tracejada (não só cor) + aviso escrito. */
+  input.campo-invalido, textarea.campo-invalido { border: 2px dashed #ff7a70 !important; background: rgba(224,72,62,0.12) !important; }
+  .aviso.aviso-erro { color: #ffb4ad; font-weight: 700; border-left: 3px solid #ff7a70; padding-left: 8px; }
+  #hintGaveta { display:none; }
+
+
+  #stats {
+    position: fixed; top: calc(var(--header-h) + 18px); right: 22px; z-index: 4;
+    width: 300px; background: var(--panel-bg); backdrop-filter: blur(6px);
+    border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px;
+    max-height: calc(100% - var(--header-h) - 40px); overflow-y: auto; overscroll-behavior: contain;
+    transition: transform 0.28s ease, opacity 0.28s ease, top 0.15s;
+  }
+  #stats.panel-collapsed { transform: translateX(340px); opacity: 0; pointer-events: none; }
+  #stats::-webkit-scrollbar { width: 6px; }
+  #stats::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 3px; }
+  #stats h2 { font-family: 'Fraunces', serif; font-size: 16px; margin-bottom: 16px; display:flex; align-items:center; gap:8px; }
+  #stats h2 .ico { color: var(--yellow); }
+  .stat-line { display:flex; align-items:baseline; justify-content:space-between; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+  .stat-line:last-of-type { border-bottom: none; }
+  .stat-line .lab { color: var(--ink-soft); font-weight: 600; }
+  .stat-line .num { font-family:'JetBrains Mono', monospace; font-weight: 700; }
+  .stat-line .num.orange { color: var(--orange); }
+  .stat-line .num.green { color: var(--green); }
+  .formula-box {
+    margin-top: 14px; background: rgba(255,255,255,0.05); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 14px; font-family:'JetBrains Mono', monospace; font-size: 12px;
+    line-height: 1.6; color: var(--ink-soft);
+  }
+  .formula-box b { color: var(--cream); }
+
+
+
+
+
+  .panel-toggle {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 6;
+    width: 26px;
+    height: 58px;
+    background: var(--panel-bg);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    color: var(--cream);
+    font-size: 15px;
+    font-weight: 700;
+    transition: 0.2s;
+  }
+  #controlsToggle { left: 336px; border-radius: 0 10px 10px 0; border-left: none; }
+  #controlsToggle.panel-collapsed { left: 0; border-radius: 0 10px 10px 0; }
+  #statsToggle { right: 300px; border-radius: 10px 0 0 10px; border-right: none; }
+  #statsToggle.panel-collapsed { right: 0; border-radius: 10px 0 0 10px; }
+
+  .hidden { display: none !important; }
+
+  /* ---------- Vista 2D / 3D (canto superior esquerdo da área livre, abaixo do cabeçalho) ---------- */
+  #vistaBar {
+    position: fixed; top: calc(var(--header-h) + 8px); left: 374px; z-index: 4;
+    display: flex; flex-direction: column; gap: 6px; width: 132px;
+  }
+  body.controles-recolhidos #vistaBar { left: 38px; }
+  #vistaBar .ctrl-btn { background: var(--panel-bg); backdrop-filter: blur(6px); padding: 8px 10px; text-align: left; white-space: nowrap; }
+  #vistaBar .ctrl-btn:hover { background: rgba(40,70,120,0.95); }
+
+  /* ---------- Praticar: um botão por descritor, abre a lista de questões ---------- */
+  .pratica-btn { display: block; width: 100%; margin-top: 8px; text-decoration: none; text-align: left; line-height: 1.4; }
+  .pratica-btn b { color: var(--yellow); font-family: 'JetBrains Mono', monospace; }
+
+  @media (max-width: 900px) {
+    /* Celular/tablet em pé: cena no topo, controles numa gaveta inferior que recolhe. */
+    body { --gaveta: 42vh; }
+    body.gaveta-fechada { --gaveta: calc(56px + env(safe-area-inset-bottom, 0px)); }
+    /* Fundo da gaveta inteira; o botão de recolher fica na faixa de cima e o painel rolável
+       começa ABAIXO dele (nada rola por baixo do botão). */
+    body::after {
+      content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: var(--gaveta); z-index: 3;
+      background: var(--panel-bg); border-top: 1px solid var(--line); pointer-events: none;
+      transition: height 0.25s ease;
+    }
+    .brand .subtitle, .brand .credit, .topbar .hint { display: none; }
+    .brand h1 { font-size: 17px; }
+    .brand .stripe { height: 26px; }
+    .topbar { padding: 8px 10px; gap: 6px; background: rgba(10,20,42,0.96); }
+    .tabbar { width: 100%; justify-content: flex-start; }
+    .tab-btn { padding: 10px 14px; }
+    #scene-container { top: var(--header-h); bottom: var(--gaveta); }
+    #controls {
+      width: 100%; height: calc(var(--gaveta) - 52px); bottom: 0; top: auto;
+      border-right: none; border-top: none; background: transparent; backdrop-filter: none;
+      padding: 8px 16px calc(22px + env(safe-area-inset-bottom, 0px)); transition: height 0.25s ease;
+    }
+    /* Recolhida: o painel some de vez (nenhuma linha de conteúdo aparece na borda de baixo). */
+    #controls.panel-collapsed { transform: none; display: none; }
+    #hintGaveta { display: block; font-size: 12px; color: var(--ink-soft); margin: -4px 0 14px; line-height: 1.4; }
+    /* Resultados: entre o botão do topo e a barra da caneta (que fica logo acima da gaveta). */
+    #stats {
+      top: calc(var(--header-h) + 60px); bottom: auto; right: 8px; left: 8px; width: auto;
+      max-height: max(120px, calc(100% - var(--header-h) - 60px - var(--gaveta) - 80px)); z-index: 6;
+    }
+    #stats.panel-collapsed { transform: none; opacity: 0; pointer-events: none; }
+    .panel-toggle { height: 44px; font-size: 14px; border-radius: 10px; z-index: 7; box-shadow: 0 4px 14px rgba(0,0,0,0.4); }
+    #controlsToggle, #controlsToggle.panel-collapsed {
+      left: 8px; right: 8px; width: auto; top: auto; bottom: calc(var(--gaveta) - 48px);
+      transform: none; border-radius: 10px; border: 1px solid var(--line); transition: bottom 0.25s ease;
+    }
+    #statsToggle, #statsToggle.panel-collapsed { width: auto; padding: 0 12px; right: auto; left: 8px; top: calc(var(--header-h) + 8px); bottom: auto; transform: none; border-radius: 10px; border: 1px solid var(--line); }
+    /* A pílula do topo começa depois do botão "Resultados"/"Fechar resultados" (posição medida
+       em JS) e se centraliza no espaço que sobra até a borda direita. */
+    #shapeNameBanner {
+      font-size: 13px; padding: 5px 10px; top: calc(var(--header-h) + 8px);
+      left: calc(var(--botao-res-dir, 140px) + 10px); right: 8px; transform: none;
+      width: fit-content; max-width: none; margin: 0 auto;
+    }
+    #annotateToolbar, body.controles-recolhidos #annotateToolbar { flex-direction: row; left: auto; right: 8px; bottom: calc(var(--gaveta) + 12px); padding: 6px; gap: 6px; }
+    #annotateDragHandle { display: none; }
+    #annotateToolbar:not(.aberta) .anot-extra { display: none; }
+    .annotate-btn { width: 44px; height: 44px; }
+    .annotate-swatches { margin-top: 0; align-items: center; }
+    /* Celular: acima da gaveta, no canto oposto ao da caneta; sobe quando a barra da caneta abre. */
+    #vistaBar, body.controles-recolhidos #vistaBar { top: auto; left: 8px; bottom: calc(var(--gaveta) + 12px); flex-direction: row; width: auto; transition: bottom 0.25s ease; }
+    #vistaBar .ctrl-btn { min-height: 44px; padding: 8px 10px; }
+    #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + 70px); }
+    /* Fase 7c (teste de 29/12, 360×740 e 375×667, modo aula com a gaveta aberta): a cena fica com 31–66 px e
+       "Ver em 3D"/"Vista padrão" e a caneta (44 e 58 px) ocupam quase toda ela; o letreiro, 8 px abaixo do topo
+       da cena, caía em cima deles. Sem lugar (a menos de 4 px dos botões ou da base da cena), ele se recolhe
+       (invisível, com o mesmo tamanho, para o JS saber quando volta a caber) e o botão "ⓘ" aparece na faixa de
+       cima da gaveta, à direita de "▾ Recolher" (o rótulo encurta); tocar no "ⓘ" recolhe a gaveta: a cena
+       cresce e o letreiro volta inteiro (conferirApertoLetreiro, no JS). Como no laboratório de Álgebra. */
+    #shapeNameBanner.letreiro-recolhido { visibility: hidden; pointer-events: none; }
+    #letreiroMini {
+      display: flex; align-items: center; justify-content: center; position: fixed; z-index: 7;
+      right: 8px; bottom: calc(var(--gaveta) - 48px); width: 44px; height: 44px; padding: 0;
+      border-radius: 10px; border: 1px solid var(--line); background: var(--panel-bg); color: var(--yellow);
+      font-family: inherit; font-size: 22px; font-weight: 800; line-height: 1; cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.4); transition: bottom 0.25s ease;
+    }
+    body.letreiro-no-i #controlsToggle { right: 58px; }
+    /* Fase 7c (2ª correção; teste de 30/12, 375×667, modo aula com a gaveta aberta): a cena fica mais baixa que
+       "Ver em 3D"/"Vista padrão" (44 px) e a caneta (58 px), que subiam ~16 px para dentro da faixa do cartão
+       "Pergunte à turma" e cobriam o ✏. Quando um deles não cabe inteiro dentro da cena (classe posta em
+       conferirCenaApertada, no JS), os dois saem da vista, como na aba Números naturais (voltam ao recolher
+       a gaveta; V e 0 continuam), e o aviso abaixo aparece no alto da gaveta. Com a caneta ligada numa cena média,
+       só a barra da vista sai (.vista-apertada). */
+    body.cena-apertada #vistaBar, body.cena-apertada #annotateToolbar, body.vista-apertada #vistaBar { visibility: hidden; pointer-events: none; }
+    body.cena-apertada .aviso-cena, body.vista-apertada .aviso-cena {
+      display: block; margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; font-size: 13px; font-weight: 700; line-height: 1.4;
+      background: rgba(255,199,44,0.12); border: 1px solid rgba(255,199,44,0.5); color: var(--cream);
+    }
+  }
+  .aviso-cena { display: none; }
+
+  /* ---------- Modo aula (Fase 2; o geral está em css/aula.css) ---------- */
+  /* No passo 1 a pílula do topo some: em algumas abas ela já mostraria o resultado. */
+  body.modo-aula.aula-passo-1 #shapeNameBanner { visibility: hidden; }
+  body.modo-aula #vistaBar { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); }
+  /* Fase 4b: no modo aula, o painel de controles recolhido some por inteiro (na TV sobrava uma faixa
+     de ~35 px); o botão ‹ › de abrir continua visível e tocável. */
+  @media (min-width: 901px) {
+    body.modo-aula #controls.panel-collapsed { transform: translateX(calc(-100% - 48px)); visibility: hidden; box-shadow: none; transition: transform 0.28s ease, top 0.15s, visibility 0s linear 0.28s; }
+  }
+  @media (max-width: 900px) {
+    body.modo-aula { --aula-base: var(--gaveta); }
+    /* "html" na frente: sem ele, a letra maior de css/aula.css (carregado depois) vencia, e a pílula
+       ficava com 3 linhas sobre a cena do celular (28/12) */
+    html body.modo-aula #shapeNameBanner { font-size: 15px; }
+    body.modo-aula.gaveta-fechada #statsToggle, body.modo-aula.gaveta-fechada #statsToggle.panel-collapsed { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); bottom: auto; }
+    /* Fase 7b (teste de 29/12, 375×667, passo 2): com a gaveta aberta, a cena do modo aula fica baixa (39 px em
+       375×667) e a barra do Modo aula cobria os 16 px de baixo de "📊 Resultados". Com a gaveta aberta, o botão
+       fica na faixa de cima da gaveta, à esquerda de "▾ Recolher controles" e 4 px abaixo da barra, como ele; a
+       pílula do topo usa a largura toda. Com a gaveta recolhida (regra acima), volta ao alto da cena. */
+    body.modo-aula #statsToggle, body.modo-aula #statsToggle.panel-collapsed { top: auto; bottom: calc(var(--gaveta) - 48px); }
+    body.modo-aula #controlsToggle, body.modo-aula #controlsToggle.panel-collapsed { left: calc(var(--botao-res-dir, 140px) + 8px); }
+    body.modo-aula #shapeNameBanner { left: 8px; }
+    body.modo-aula.gaveta-fechada #controlsToggle, body.modo-aula.gaveta-fechada #controlsToggle.panel-collapsed { left: 8px; }
+    body.modo-aula.gaveta-fechada #shapeNameBanner { left: calc(var(--botao-res-dir, 140px) + 10px); }
+    body.modo-aula #stats { top: calc(var(--header-h) + var(--aula-cartao-h) + 60px); max-height: max(120px, calc(100% - var(--header-h) - var(--aula-cartao-h) - 60px - var(--gaveta) - var(--aula-barra-h) - 80px)); }
+    body.modo-aula #vistaBar, body.modo-aula.controles-recolhidos #vistaBar { top: auto; bottom: calc(var(--gaveta) + var(--aula-barra-h) + 12px); }
+    body.modo-aula #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + var(--aula-barra-h) + 70px); }
+    /* Fase 7a: celular baixo no modo aula: com os Resultados abertos, eles ficam na faixa da pergunta e a
+       pergunta some (com o aviso fixo no alto do cartão); fechar os Resultados, tocar no aviso ou mudar de
+       passo traz a pergunta de volta. Em celular alto os Resultados abrem dentro da cena e a pergunta fica. */
+    body.modo-aula.resultados-no-lugar-da-pergunta #aulaCartao { visibility: hidden; }
+    body.modo-aula.resultados-no-lugar-da-pergunta #stats { padding: 0 12px 10px; }
+    body.modo-aula.resultados-no-lugar-da-pergunta .aviso-troca-aula {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      position: sticky; top: 0; z-index: 1; margin: 0 -12px 10px; padding: 8px 12px;
+      background: rgba(10,28,58,0.98); border-bottom: 2px solid #ffc72c; border-radius: 16px 16px 0 0;
+      font-size: 13px; font-weight: 800; line-height: 1.3; color: var(--cream);
+    }
+    .aviso-troca-aula .ctrl-btn { min-height: 44px; padding: 8px 12px; font-size: 13px; }
+  }
+  .aviso-troca-aula { display: none; }
+
+  /* ---------- Dados e Chance · Média, moda e mediana (Fase 5a) ---------- */
+  .modo-dados { display:flex; flex-wrap:wrap; gap:8px; }
+  .modo-dados .ctrl-btn { flex: 1 1 45%; }
+  .mmm-grade { display:grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+  .mmm-caixa { display:flex; align-items:center; gap: 3px; }
+  .mmm-caixa input.campo { padding: 7px 6px; font-size: 16px; text-align: right; min-width: 0; font-family: 'JetBrains Mono', monospace; }
+  select.campo option { color: #0a1c3a; background: #fdf9f1; } /* a lista aberta do seletor fica legível em qualquer sistema */
+  .mmm-tirar {
+    flex-shrink:0; width: 28px; height: 34px; border-radius: 7px; border: 1px solid var(--line);
+    background: rgba(255,255,255,0.08); color: var(--ink-soft); font-size: 15px; cursor: pointer; line-height: 1;
+  }
+  .mmm-tirar:hover { background: var(--red-ativo); color: #fff; }
+  .mmm-tirar:disabled { opacity: 0.35; cursor: not-allowed; }
+  .mmm-cab { display:flex; gap: 6px; font-size: 11.5px; color: var(--ink-soft); font-weight: 700; margin-bottom: 6px; }
+  .mmm-cab span { flex: 1; }
+  .mmm-cab span:last-child { flex: 0 0 28px; }
+  .mmm-linha { display:flex; gap: 6px; align-items:center; margin-bottom: 6px; }
+  .mmm-linha input.campo { flex: 1; min-width: 0; padding: 7px 8px; font-size: 16px; }
+  .mmm-acoes { display:flex; flex-wrap:wrap; gap: 8px; }
+  .mmm-acoes .ctrl-btn { flex: 1 1 45%; }
+  .btn-verde { background: rgba(62,207,142,0.18) !important; border-color: rgba(62,207,142,0.5) !important; color: var(--green) !important; }
+  .btn-verde.active { background: #1c8a57 !important; color: #fff !important; }
+  .mmm-dica { font-size: 11.5px; color: var(--ink-soft); line-height: 1.45; margin-top: 8px; }
+  .stat-line .num.yellow { color: var(--yellow); }
+  .stat-line .num.pink { color: #ff8fa3; }
+  .stat-line .num.oculto { color: var(--ink-soft); font-weight: 600; }
+  .formula-box .linha { margin-bottom: 8px; word-break: break-word; }
+  .formula-box .linha:last-child { margin-bottom: 0; }
+  .formula-box .meio { color: #3ecf8e; font-weight: 800; }
+  .formula-box .modal { color: #ff8fa3; font-weight: 800; }
+  .discrepante {
+    margin-top: 14px; padding: 12px 14px; border-radius: 10px; font-size: 13px; line-height: 1.5;
+    background: rgba(255,199,44,0.12); border: 1px solid rgba(255,199,44,0.5); color: var(--cream);
+  }
+  .discrepante b { color: var(--yellow); }
+  .discrepante .ctrl-btn { margin-top: 8px; width: 100%; }
+  .discrepante .resposta { margin-top: 8px; color: #b9f3d6; }
+  .discrepante .resposta:first-child { margin-top: 0; }
+  .discrepante .linha { margin-top: 6px; }
+
+  /* ---------- Dados e Chance · Tabela ↔ Gráfico (Fase 5b) ---------- */
+  .tg-cab input.campo { font-weight: 800; color: var(--yellow); font-size: 14px; }
+  .tg-cab .tg-cab-vazio { flex: 0 0 28px; }
+  .tg-tipos .ctrl-btn { flex: 1 1 30%; padding: 9px 8px; }
+  .tg-escolhas { display: flex; gap: 8px; }
+  .tg-escolhas .ctrl-btn { flex: 1; font-size: 18px; font-family: 'Fraunces', serif; padding: 8px 0; }
+  table.tg-tab { width: 100%; border-collapse: collapse; font-size: 12px; color: var(--cream); }
+  table.tg-tab th, table.tg-tab td { border-bottom: 1px solid var(--line); padding: 4px 5px; text-align: right; }
+  table.tg-tab th:first-child, table.tg-tab td:first-child { text-align: left; }
+  table.tg-tab th { color: var(--yellow); font-weight: 800; }
+  table.tg-tab tfoot td { font-weight: 800; border-bottom: none; }
+  #tgStatTipo, #tgStatTotal, #tgStatEscala { text-align: right; max-width: 64%; font-size: 12px; }
+
+  /* ---------- Dados e Chance · Ler gráficos e tabelas (Fase 6b) ---------- */
+  .lg-tipos .ctrl-btn { flex: 1 1 30%; padding: 9px 8px; }
+  .lg-ferr .ctrl-btn { flex: 1 1 45%; padding: 9px 8px; }
+  .lg-sub { margin-top: 10px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; }
+  .lg-sub label { font-size: 12px; font-weight: 700; }
+  .lg-par { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  .lg-par > label { flex: 1; }
+  .lg-par > .campo { flex: 1.4; padding: 7px 8px; }
+  .lg-par > .ctrl-btn { flex: 0 0 auto; padding: 8px 12px; }
+  #lgStatTipo, #lgStatTotal, #lgStatEscala { text-align: right; max-width: 64%; font-size: 12px; }
+  #lgResultado .linha b { color: var(--yellow); }
+  #lgResultado .certo { color: #b9f3d6; }
+
+  /* ---------- Dados e Chance · Probabilidade (Fase 6c) ---------- */
+  .pb-objs .ctrl-btn { flex: 1 1 45%; padding: 9px 8px; }
+  .pb-faces .ctrl-btn { flex: 1 1 14%; padding: 8px 0; font-family: 'JetBrains Mono', monospace; }
+  .pb-sortear .ctrl-btn { flex: 1 1 20%; padding: 9px 6px; }
+  .pb-escolhas { margin-top: 6px; }
+  .pb-escolhas .ctrl-btn { flex: 0 1 auto; padding: 7px 10px; }
+  #pbStatObj, #pbStatPossiveis, #pbStatFav, #pbStatP { text-align: right; max-width: 64%; font-size: 12px; }
+
+  /* ---------- Barra de abas no celular (Fase 6c): as 4 abas cabem em 360 px, cada uma com o código do
+     descritor e um nome curto em duas linhas (o nome inteiro continua sendo o nome do botão para o leitor de tela) ---------- */
+  .tab-curto { display: none; }
+  @media (max-width: 900px) {
+    .tabbar { gap: 6px; }
+    .tab-btn, html body.modo-aula .topbar .tab-btn { font-size: 0; padding: 6px 8px; line-height: 1.15; text-align: center; }
+    .tab-curto { display: block; font-size: 12.5px; }
+    .tab-curto small { display: block; font-size: 10.5px; font-weight: 800; letter-spacing: 0.3px; opacity: 0.85; }
+  }
+</style>
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase8b">
+</head><body>
+
+<div id="scene-container"></div>
+<canvas id="annotateCanvas"></canvas>
+
+<div id="annotateToolbar">
+  <div id="annotateDragHandle" title="Arraste para mover" aria-hidden="true">
+    <span></span><span></span><span></span><span></span><span></span>
+  </div>
+  <button id="annotatePenBtn" class="annotate-btn" title="Caneta — desenhar sobre a tela" aria-label="Caneta: desenhar sobre a tela" aria-pressed="false">✏️</button>
+  <button id="annotateEraserBtn" class="annotate-btn anot-extra" title="Borracha — apagar o que foi desenhado" aria-label="Borracha: apagar o que foi desenhado" aria-pressed="false">🧹</button>
+  <button id="annotateClearBtn" class="annotate-btn anot-extra" title="Limpar todas as anotações" aria-label="Limpar todas as anotações">🗑️</button>
+  <div class="annotate-swatches anot-extra" role="group" aria-label="Cor da caneta">
+    <button type="button" class="annotate-swatch active" data-color="#ffd93d" style="background:#ffd93d;" aria-label="Caneta amarela" aria-pressed="true"></button>
+    <button type="button" class="annotate-swatch" data-color="#ff5c5c" style="background:#ff5c5c;" aria-label="Caneta vermelha" aria-pressed="false"></button>
+    <button type="button" class="annotate-swatch" data-color="#ffffff" style="background:#ffffff;" aria-label="Caneta branca" aria-pressed="false"></button>
+  </div>
+</div>
+
+<div id="vistaBar" class="hidden" role="group" aria-label="Vista da cena">
+  <button class="ctrl-btn" id="vistaBtn" title="Ver em 3D (tecla V)" aria-label="Ver em 3D (tecla V)">🧊 Ver em 3D</button>
+  <button class="ctrl-btn" id="vistaPadraoBtn" title="Voltar à vista padrão (tecla 0)" aria-label="Vista padrão (tecla 0)">⟲ Vista padrão</button>
+</div>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="stripe"></div>
+    <div>
+      <h1><a href="matriz.html" title="Voltar à matriz de descritores" style="color:inherit;text-decoration:none">Laboratório de Dados e Chance</a></h1>
+      <div class="subtitle" id="topSubtitle">Média, moda e mediana — nivele as barras, ponha em ordem e ache o que mais se repete</div>
+      <div class="credit">Prof. Roosevelt Aguiar</div>
+    </div>
+  </div>
+  <div class="tabbar">
+    <button class="tab-btn active" data-tab="mmm" aria-pressed="true">Média, moda e mediana<span class="tab-curto" aria-hidden="true"><small>9P1</small>Média</span></button>
+    <button class="tab-btn" data-tab="tg" aria-pressed="false">Tabela ↔ Gráfico<span class="tab-curto" aria-hidden="true"><small>9P2</small>Tabela</span></button>
+    <button class="tab-btn" data-tab="lg" aria-pressed="false">Ler gráficos e tabelas<span class="tab-curto" aria-hidden="true"><small>9P3</small>Leitura</span></button>
+    <button class="tab-btn" data-tab="pb" aria-pressed="false">Probabilidade<span class="tab-curto" aria-hidden="true"><small>9P4</small>Probabilidade</span></button>
+  </div>
+  <div class="hint" id="hintText"><span class="dot"></span> Edite os valores no painel e toque em Nivelar, Ordenar ou Moda</div>
+</div>
+
+<button class="panel-toggle" id="controlsToggle" aria-label="Recolher painel de controles" aria-expanded="true" aria-controls="controls">‹</button>
+<button class="panel-toggle" id="statsToggle" aria-label="Recolher painel de resultados" aria-expanded="true" aria-controls="stats">›</button>
+<button type="button" class="hidden" id="letreiroMini" aria-label="Mostrar o letreiro (recolhe a gaveta)" title="Mostrar o letreiro (recolhe a gaveta)">ⓘ</button>
+
+<div id="controls">
+  <p id="avisoCena" class="aviso-cena" role="status" aria-live="polite"></p>
+  <p id="hintGaveta"></p>
+
+  <div class="tabpanel" data-tab="mmm">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Dados</div>
+      <div class="modo-dados" role="group" aria-label="Como digitar os dados">
+        <button class="ctrl-btn mmm-modo-btn active" data-modo="lista" aria-pressed="true">Lista de valores</button>
+        <button class="ctrl-btn mmm-modo-btn" data-modo="tabela" aria-pressed="false">Tabela com frequência (peso)</button>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <label class="row-label" for="mmmExemplo">Exemplo pronto</label>
+        <select id="mmmExemplo" class="campo">
+          <option value="">— escolha um exemplo —</option>
+          <option value="cajus">Cajus colhidos por dia (7 dias)</option>
+          <option value="notas">Notas nas 4 provas</option>
+          <option value="idades">Idades do time de futsal (número par)</option>
+          <option value="salarios">Salários numa fábrica de redes (valor discrepante)</option>
+          <option value="temperaturas">Temperaturas da semana (duas modas)</option>
+          <option value="frio">Temperaturas de madrugada no Sul (negativos)</option>
+          <option value="meloes">Peso de melões em kg (decimais)</option>
+          <option value="ponderada">Nota com pesos: prova e trabalho (tabela)</option>
+          <option value="gols">Gols por jogo (tabela de frequência)</option>
+          <option value="picole">Sabor de picolé preferido (categorias)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="row-label" for="mmmTitulo">Título dos dados</label>
+        <input type="text" id="mmmTitulo" class="campo" autocomplete="off" maxlength="60" placeholder="ex.: Cajus colhidos por dia">
+      </div>
+    </div>
+
+    <div class="group" id="mmmListaGrupo">
+      <div class="group-title"><span class="num">2</span> Valores (toque para mudar)</div>
+      <div id="mmmValores" class="mmm-grade"></div>
+      <div class="aviso" id="mmmValoresAviso" aria-live="polite"></div>
+      <div style="display:flex; gap:8px; align-items:center; margin-top:10px;">
+        <label for="mmmNovoInput" style="font-size:12px; font-weight:700; flex:1;">Novo valor:</label>
+        <input type="text" id="mmmNovoInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="ex.: 6" style="flex:1; padding:7px 8px;">
+        <button class="ctrl-btn" id="mmmNovoBtn" style="flex:1;">+ valor</button>
+      </div>
+      <div class="aviso" id="mmmNovoAviso" aria-live="polite"></div>
+      <button class="ctrl-btn" id="mmmSortearBtn" style="width:100%; margin-top:8px;">🎲 Sortear outros valores</button>
+      <div class="row" style="margin-top:12px;">
+        <label class="row-label" for="mmmListaInput">Digitar a lista toda (separe com ; ou espaço)</label>
+        <textarea id="mmmListaInput" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: 4; 7; 7; 8; 9; 5; 7  ou  1,5  2  −3"></textarea>
+      </div>
+      <button class="ctrl-btn" id="mmmListaBtn" style="width:100%; margin-top:8px;">Usar esta lista</button>
+      <div class="aviso" id="mmmListaAviso" aria-live="polite"></div>
+    </div>
+
+    <div class="group hidden" id="mmmTabelaGrupo">
+      <div class="group-title"><span class="num">2</span> Tabela: valor e frequência (peso)</div>
+      <div class="mmm-cab" aria-hidden="true"><span>Valor ou categoria</span><span>Frequência (peso)</span><span></span></div>
+      <div id="mmmTabela"></div>
+      <div class="aviso" id="mmmTabelaAviso" aria-live="polite"></div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="mmmLinhaBtn" style="flex:1;">+ linha</button>
+        <button class="ctrl-btn" id="mmmSortearTabBtn" style="flex:1;">🎲 Sortear</button>
+      </div>
+      <div class="mmm-dica">Frequência = quantas vezes o valor aparece. Peso = quanto o valor conta na média (ex.: prova peso 3). Com palavras no lugar dos valores (sabores, tamanhos…), só a moda faz sentido.</div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">3</span> Mostrar</div>
+      <div class="mmm-acoes">
+        <button class="ctrl-btn btn-verde" id="mmmNivelarBtn" aria-pressed="false">⚖ Nivelar (média)</button>
+        <button class="ctrl-btn btn-verde" id="mmmOrdenarBtn" aria-pressed="false">↕ Ordenar (mediana)</button>
+        <button class="ctrl-btn btn-verde" id="mmmModaBtn" aria-pressed="false">★ Moda</button>
+        <button class="ctrl-btn" id="mmmTudoBtn">👁 Mostrar as três</button>
+      </div>
+      <button class="ctrl-btn" id="mmmEsconderBtn" style="width:100%; margin-top:8px;">🙈 Esconder as medidas</button>
+      <div class="aviso" id="mmmMostrarAviso" aria-live="polite"></div>
+    </div>
+
+    <div class="group" id="mmmMetaGrupo">
+      <div class="group-title"><span class="num">4</span> Que valor falta?</div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="mmmMetaInput" style="font-size:12px; font-weight:700; flex:1.2;">Média desejada:</label>
+        <input type="text" id="mmmMetaInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="ex.: 7" style="flex:1; padding:7px 8px;">
+        <button class="ctrl-btn" id="mmmMetaBtn" style="flex:1.2;">Calcular</button>
+      </div>
+      <div class="aviso" id="mmmMetaAviso" aria-live="polite"></div>
+      <button class="ctrl-btn hidden" id="mmmMetaUsarBtn" style="width:100%; margin-top:8px;">+ Pôr esse valor na lista</button>
+    </div>
+
+    <div class="group praticar" data-praticar="mmm"></div>
+  </div>
+
+  <div class="tabpanel hidden" data-tab="tg">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Dados</div>
+      <div class="row">
+        <label class="row-label" for="tgExemplo">Exemplo pronto</label>
+        <select id="tgExemplo" class="campo">
+          <option value="">— escolha um exemplo —</option>
+          <option value="frutas">Fruta preferida da turma (colunas)</option>
+          <option value="chuva">Chuva por mês num sítio de Coreaú (linhas)</option>
+          <option value="transporte">Como os alunos chegam à escola (barras)</option>
+          <option value="passeio">Votos para o passeio (setores)</option>
+          <option value="leite">Leite tirado num dia (pictograma, meio ícone)</option>
+          <option value="turmas">Meninos e meninas por ano (duas colunas)</option>
+          <option value="temperatura">Temperatura máxima e mínima (duas linhas)</option>
+          <option value="agua">Vendas parecidas (para testar o eixo cortado)</option>
+          <option value="saldo">Saldo de gols (valores negativos)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="row-label" for="tgTitulo">Título</label>
+        <input type="text" id="tgTitulo" class="campo" autocomplete="off" maxlength="60" placeholder="ex.: Fruta preferida da turma">
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">2</span> Tabela (toque para mudar)</div>
+      <div class="mmm-linha tg-cab">
+        <input type="text" id="tgCabC" class="campo" autocomplete="off" maxlength="20" aria-label="Nome da coluna das categorias" placeholder="Categoria">
+        <input type="text" id="tgCabS1" class="campo" autocomplete="off" maxlength="20" aria-label="Nome da coluna dos valores" placeholder="Valor">
+        <input type="text" id="tgCabS2" class="campo hidden" autocomplete="off" maxlength="20" aria-label="Nome da segunda coluna de valores" placeholder="2ª coluna">
+        <span class="tg-cab-vazio" aria-hidden="true"></span>
+      </div>
+      <div id="tgTabela"></div>
+      <div class="aviso" id="tgTabelaAviso" aria-live="polite"></div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="tgLinhaBtn" style="flex:1;">+ linha</button>
+        <button class="ctrl-btn" id="tgSortearBtn" style="flex:1;">🎲 Sortear</button>
+      </div>
+      <button class="ctrl-btn" id="tgDuasBtn" style="width:100%; margin-top:8px;" aria-pressed="false">+ 2ª coluna de valores (comparar dois grupos)</button>
+      <div class="row" style="margin-top:12px;">
+        <label class="row-label" for="tgListaInput">Digitar a tabela toda (nome: valor; …)</label>
+        <textarea id="tgListaInput" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: Caju: 9; Manga: 12; Goiaba: 6"></textarea>
+      </div>
+      <button class="ctrl-btn" id="tgListaBtn" style="width:100%; margin-top:8px;">Usar esta tabela</button>
+      <div class="aviso" id="tgListaAviso" aria-live="polite"></div>
+      <div class="mmm-dica">Valores com vírgula (2,5), negativos (−3) e com “%” (25%) valem. Setores e pictograma só aceitam valores de 0 para cima.</div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">3</span> Tipo de gráfico</div>
+      <div class="mmm-acoes tg-tipos" role="group" aria-label="Tipo de gráfico">
+        <button class="ctrl-btn tg-tipo-btn active" data-tipo="colunas" aria-pressed="true">▮ Colunas</button>
+        <button class="ctrl-btn tg-tipo-btn" data-tipo="barras" aria-pressed="false">▬ Barras</button>
+        <button class="ctrl-btn tg-tipo-btn" data-tipo="linhas" aria-pressed="false">📈 Linhas</button>
+        <button class="ctrl-btn tg-tipo-btn" data-tipo="setores" aria-pressed="false">◔ Setores</button>
+        <button class="ctrl-btn tg-tipo-btn" data-tipo="pictograma" aria-pressed="false">🙂 Pictograma</button>
+      </div>
+      <div class="mmm-dica" id="tgTipoDica"></div>
+      <div class="aviso" id="tgTipoAviso" aria-live="polite"></div>
+      <div class="mmm-acoes" style="margin-top:8px;">
+        <button class="ctrl-btn" id="tgValoresBtn" aria-pressed="true">🔢 Números no gráfico</button>
+        <button class="ctrl-btn" id="tgTabelaTelaBtn" aria-pressed="true">▦ Tabela na tela</button>
+      </div>
+      <div id="tgPictoGrupo" class="hidden" style="margin-top:12px;">
+        <div style="display:flex; gap:8px; align-items:center;">
+          <label for="tgIcone" style="font-size:12px; font-weight:700; flex:1;">Ícone:</label>
+          <select id="tgIcone" class="campo" style="flex:1.4;">
+            <option value="🙂">🙂 pessoa</option>
+            <option value="🥭">🥭 fruta</option>
+            <option value="🥛">🥛 leite</option>
+            <option value="💧">💧 gota</option>
+            <option value="⚽">⚽ bola</option>
+            <option value="📚">📚 livro</option>
+            <option value="☀️">☀️ sol</option>
+            <option value="●">● bolinha</option>
+          </select>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+          <label for="tgValeInput" style="font-size:12px; font-weight:700; flex:1;">Cada ícone vale:</label>
+          <input type="text" id="tgValeInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="automático" style="flex:1.4; padding:7px 8px;">
+        </div>
+        <div class="aviso" id="tgValeAviso" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div class="group" id="tgEscalaGrupo">
+      <div class="group-title"><span class="num">4</span> Escala do eixo</div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="tgPassoInput" style="font-size:12px; font-weight:700; flex:1.3;">Passo (de quanto em quanto):</label>
+        <input type="text" id="tgPassoInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="automático" style="flex:1; padding:7px 8px;">
+        <button class="ctrl-btn" id="tgPassoAutoBtn" style="flex:0.8;" aria-label="Passo automático">Auto</button>
+      </div>
+      <div class="aviso" id="tgPassoAviso" aria-live="polite"></div>
+      <div class="mmm-acoes" style="margin-top:8px;">
+        <button class="ctrl-btn" id="tgMeioBtn" aria-pressed="false">┄ Linha no meio</button>
+        <button class="ctrl-btn" id="tgCortadoBtn" aria-pressed="false">✂ Eixo cortado</button>
+      </div>
+      <div class="aviso" id="tgEscalaAviso" aria-live="polite"></div>
+      <div class="mmm-dica">O eixo começa no 0. “Eixo cortado” mostra por que isso importa: começar perto do menor valor engana a comparação.</div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">5</span> Qual gráfico é este?</div>
+      <div class="mmm-acoes">
+        <button class="ctrl-btn btn-verde" id="tgDesafioGraficosBtn">🧩 1 tabela, 4 gráficos</button>
+        <button class="ctrl-btn btn-verde" id="tgDesafioTabelasBtn">🧩 1 gráfico, 4 tabelas</button>
+      </div>
+      <div class="aviso" id="tgDesafioAviso" aria-live="polite"></div>
+      <div id="tgDesafioJogo" class="hidden" style="margin-top:10px;">
+        <div class="tg-escolhas" role="group" aria-label="Escolha da turma">
+          <button class="ctrl-btn tg-escolha" data-i="0" aria-pressed="false" aria-label="A turma escolhe A">A</button>
+          <button class="ctrl-btn tg-escolha" data-i="1" aria-pressed="false" aria-label="A turma escolhe B">B</button>
+          <button class="ctrl-btn tg-escolha" data-i="2" aria-pressed="false" aria-label="A turma escolhe C">C</button>
+          <button class="ctrl-btn tg-escolha" data-i="3" aria-pressed="false" aria-label="A turma escolhe D">D</button>
+        </div>
+        <div class="mmm-acoes" style="margin-top:8px;">
+          <button class="ctrl-btn btn-verde" id="tgRevelarBtn">✔ Revelar</button>
+          <button class="ctrl-btn" id="tgOutroBtn">🎲 Outro desafio</button>
+        </div>
+        <button class="ctrl-btn" id="tgSairDesafioBtn" style="width:100%; margin-top:8px;">✕ Voltar ao gráfico</button>
+      </div>
+    </div>
+
+    <div class="group praticar" data-praticar="tg"></div>
+  </div>
+
+  <div class="tabpanel hidden" data-tab="lg">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Dados</div>
+      <div class="row">
+        <label class="row-label" for="lgExemplo">Exemplo pronto</label>
+        <select id="lgExemplo" class="campo">
+          <option value="">— escolha um exemplo —</option>
+          <option value="chuva">Chuva por mês num sítio de Coreaú (colunas)</option>
+          <option value="turmas">Meninos e meninas por turma (tabela de dupla entrada)</option>
+          <option value="transporte">Como os alunos chegam, por turno (3 colunas)</option>
+          <option value="cajuina">Cajuína vendida por duas barracas (duas linhas)</option>
+          <option value="mudas">Mudas de caju plantadas (sobe sempre igual)</option>
+          <option value="lucro">Receita e despesa da cantina (colunas agrupadas)</option>
+          <option value="esporte">Esporte preferido da turma (setores)</option>
+          <option value="feijao">Sacas de feijão por família (pictograma)</option>
+          <option value="cantina">Preços na cantina (tabela deitada)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="row-label" for="lgTitulo">Título</label>
+        <input type="text" id="lgTitulo" class="campo" autocomplete="off" maxlength="60" placeholder="ex.: Chuva por mês">
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">2</span> Tabela (toque para mudar)</div>
+      <div class="mmm-linha tg-cab">
+        <input type="text" id="lgCabC" class="campo" autocomplete="off" maxlength="20" aria-label="Nome da coluna das categorias" placeholder="Categoria">
+        <input type="text" id="lgCabS1" class="campo" autocomplete="off" maxlength="20" aria-label="Nome da 1ª coluna de valores" placeholder="Valor">
+        <input type="text" id="lgCabS2" class="campo hidden" autocomplete="off" maxlength="20" aria-label="Nome da 2ª coluna de valores" placeholder="2ª coluna">
+        <input type="text" id="lgCabS3" class="campo hidden" autocomplete="off" maxlength="20" aria-label="Nome da 3ª coluna de valores" placeholder="3ª coluna">
+        <span class="tg-cab-vazio" aria-hidden="true"></span>
+      </div>
+      <div id="lgTabela"></div>
+      <div class="aviso" id="lgTabelaAviso" aria-live="polite"></div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="lgLinhaBtn" style="flex:1;">+ linha</button>
+        <button class="ctrl-btn" id="lgSortearBtn" style="flex:1;">🎲 Sortear</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="lgColMaisBtn" style="flex:1;">+ coluna de valores</button>
+        <button class="ctrl-btn" id="lgColMenosBtn" style="flex:1;">− coluna de valores</button>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <label class="row-label" for="lgListaInput">Digitar a tabela toda (nome: valor; …)</label>
+        <textarea id="lgListaInput" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: Jan: 90; Fev: 160  ou  Manhã: 18 / 9 / 33"></textarea>
+      </div>
+      <button class="ctrl-btn" id="lgListaBtn" style="width:100%; margin-top:8px;">Usar esta tabela</button>
+      <div class="aviso" id="lgListaAviso" aria-live="polite"></div>
+      <div class="mmm-dica">Até 3 colunas de valores: é a tabela de dupla entrada (ex.: turmas × meninos e meninas). Valores com vírgula (2,5), negativos (−3), “R$” e “%” valem.</div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">3</span> Mostrar como</div>
+      <div class="mmm-acoes lg-tipos" role="group" aria-label="Mostrar como">
+        <button class="ctrl-btn lg-tipo-btn" data-tipo="tabela" aria-pressed="false">▦ Tabela</button>
+        <button class="ctrl-btn lg-tipo-btn active" data-tipo="colunas" aria-pressed="true">▮ Colunas</button>
+        <button class="ctrl-btn lg-tipo-btn" data-tipo="barras" aria-pressed="false">▬ Barras</button>
+        <button class="ctrl-btn lg-tipo-btn" data-tipo="linhas" aria-pressed="false">📈 Linhas</button>
+        <button class="ctrl-btn lg-tipo-btn" data-tipo="setores" aria-pressed="false">◔ Setores</button>
+        <button class="ctrl-btn lg-tipo-btn" data-tipo="pictograma" aria-pressed="false">🙂 Pictograma</button>
+      </div>
+      <div class="aviso" id="lgTipoAviso" aria-live="polite"></div>
+      <div class="mmm-acoes" style="margin-top:8px;">
+        <button class="ctrl-btn" id="lgValoresBtn" aria-pressed="true">🔢 Números no gráfico</button>
+        <button class="ctrl-btn" id="lgTabelaTelaBtn" aria-pressed="true">▦ Tabela ao lado</button>
+      </div>
+      <button class="ctrl-btn" id="lgVirarBtn" style="width:100%; margin-top:8px;" aria-pressed="false">⤾ Deitar a tabela (categorias nas colunas)</button>
+      <div class="lg-par hidden" id="lgSerieGrupo">
+        <label for="lgSerie">Coluna em foco:</label>
+        <select id="lgSerie" class="campo"></select>
+      </div>
+      <div id="lgEscalaGrupo">
+        <div class="lg-par">
+          <label for="lgPassoInput">Passo do eixo:</label>
+          <input type="text" id="lgPassoInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="automático">
+          <button class="ctrl-btn" id="lgPassoAutoBtn" aria-label="Passo automático">Auto</button>
+        </div>
+        <div class="aviso" id="lgPassoAviso" aria-live="polite"></div>
+        <button class="ctrl-btn" id="lgMeioBtn" style="width:100%; margin-top:8px;" aria-pressed="false">┄ Linha sem número no meio</button>
+        <div class="aviso" id="lgEscalaAviso" aria-live="polite"></div>
+      </div>
+      <div id="lgPictoGrupo" class="hidden">
+        <div class="lg-par">
+          <label for="lgIcone">Ícone:</label>
+          <select id="lgIcone" class="campo">
+            <option value="🙂">🙂 pessoa</option>
+            <option value="🥭">🥭 fruta</option>
+            <option value="🥛">🥛 leite</option>
+            <option value="💧">💧 gota</option>
+            <option value="⚽">⚽ bola</option>
+            <option value="📚">📚 livro</option>
+            <option value="☀️">☀️ sol</option>
+            <option value="●">● bolinha</option>
+          </select>
+        </div>
+        <div class="lg-par">
+          <label for="lgValeInput">Cada ícone vale:</label>
+          <input type="text" id="lgValeInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="automático">
+        </div>
+        <div class="aviso" id="lgValeAviso" aria-live="polite"></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">4</span> Ferramentas de leitura</div>
+      <div class="mmm-acoes lg-ferr" role="group" aria-label="Ferramentas de leitura">
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="guia" aria-pressed="false">📏 Linha-guia</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="dois" aria-pressed="false">A·B Dois valores</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="total" aria-pressed="false">Σ Total</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="pct" aria-pressed="false">% Do total</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="maior" aria-pressed="false">↕ Maior e menor</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="variacao" aria-pressed="false">↗ Subiu ou caiu</button>
+        <button class="ctrl-btn btn-verde lg-ferr-btn" data-ferr="series" aria-pressed="false">⇅ Diferença entre os grupos</button>
+      </div>
+      <div class="mmm-dica" id="lgFerrDica"></div>
+      <div class="aviso" id="lgFerrAviso" aria-live="polite"></div>
+      <div class="lg-sub hidden" id="lgGuiaGrupo">
+        <div class="lg-par">
+          <label for="lgGuiaInput">Linha em:</label>
+          <input type="text" id="lgGuiaInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="ex.: 100">
+          <button class="ctrl-btn" id="lgGuiaMenosBtn" aria-label="Descer a linha-guia">▼</button>
+          <button class="ctrl-btn" id="lgGuiaMaisBtn" aria-label="Subir a linha-guia">▲</button>
+        </div>
+        <div class="lg-par">
+          <label for="lgGuiaAte">Levar até:</label>
+          <select id="lgGuiaAte" class="campo"></select>
+        </div>
+        <div class="aviso" id="lgGuiaAviso" aria-live="polite"></div>
+      </div>
+      <div class="lg-sub hidden" id="lgDoisGrupo">
+        <div class="lg-par">
+          <label for="lgA">A:</label>
+          <select id="lgA" class="campo"></select>
+          <input type="text" id="lgKA" class="campo" inputmode="decimal" autocomplete="off" aria-label="Multiplicar A por" placeholder="× 1" style="flex:0.6;">
+        </div>
+        <div class="lg-par">
+          <label for="lgB">B:</label>
+          <select id="lgB" class="campo"></select>
+          <input type="text" id="lgKB" class="campo" inputmode="decimal" autocomplete="off" aria-label="Multiplicar B por" placeholder="× 1" style="flex:0.6;">
+        </div>
+        <button class="ctrl-btn" id="lgTrocarBtn" style="width:100%; margin-top:8px;">⇄ Trocar A e B</button>
+        <div class="aviso" id="lgDoisAviso" aria-live="polite"></div>
+        <div class="mmm-dica">A caixa “× 1” multiplica o valor (ex.: 2 sucos de R$ 3,00: × 2).</div>
+      </div>
+      <div class="lg-sub hidden" id="lgPctGrupo">
+        <div class="lg-par">
+          <label for="lgPctCel">Parte:</label>
+          <select id="lgPctCel" class="campo"></select>
+        </div>
+        <div class="lg-par">
+          <label for="lgPctBase">Do total:</label>
+          <select id="lgPctBase" class="campo"></select>
+        </div>
+        <div class="lg-par">
+          <label for="lgPctTotal">De um total de:</label>
+          <input type="text" id="lgPctTotal" class="campo" inputmode="decimal" autocomplete="off" placeholder="opcional (ex.: 200)">
+        </div>
+        <div class="aviso" id="lgPctAviso" aria-live="polite"></div>
+      </div>
+      <div class="lg-sub hidden" id="lgSeriesGrupo">
+        <div class="lg-par">
+          <label for="lgSerX">Grupos:</label>
+          <select id="lgSerX" class="campo" aria-label="1º grupo"></select>
+          <select id="lgSerY" class="campo" aria-label="2º grupo"></select>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">5</span> Pergunta de leitura</div>
+      <button class="ctrl-btn btn-verde" id="lgPerguntaBtn" style="width:100%;">🎲 Pergunta com estes dados</button>
+      <div class="aviso" id="lgPerguntaAviso" aria-live="polite"></div>
+      <div id="lgPerguntaJogo" class="hidden" style="margin-top:10px;">
+        <div class="tg-escolhas" role="group" aria-label="Escolha da turma">
+          <button class="ctrl-btn lg-escolha" data-i="0" aria-pressed="false" aria-label="A turma escolhe A">A</button>
+          <button class="ctrl-btn lg-escolha" data-i="1" aria-pressed="false" aria-label="A turma escolhe B">B</button>
+          <button class="ctrl-btn lg-escolha" data-i="2" aria-pressed="false" aria-label="A turma escolhe C">C</button>
+          <button class="ctrl-btn lg-escolha" data-i="3" aria-pressed="false" aria-label="A turma escolhe D">D</button>
+        </div>
+        <div class="mmm-acoes" style="margin-top:8px;">
+          <button class="ctrl-btn btn-verde" id="lgRevelarBtn">✔ Revelar</button>
+          <button class="ctrl-btn" id="lgOutraBtn">🎲 Outra pergunta</button>
+        </div>
+        <button class="ctrl-btn" id="lgFecharBtn" style="width:100%; margin-top:8px;">✕ Fechar a pergunta</button>
+      </div>
+    </div>
+
+    <div class="group praticar" data-praticar="lg"></div>
+  </div>
+
+  <div class="tabpanel hidden" data-tab="pb">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Objeto</div>
+      <div class="mmm-acoes pb-objs" role="group" aria-label="Objeto do sorteio">
+        <button class="ctrl-btn pb-obj-btn active" data-obj="dado" aria-pressed="true">🎲 Dado</button>
+        <button class="ctrl-btn pb-obj-btn" data-obj="moeda" aria-pressed="false">🪙 Moeda</button>
+        <button class="ctrl-btn pb-obj-btn" data-obj="urna" aria-pressed="false">🔵 Urna com bolinhas</button>
+        <button class="ctrl-btn pb-obj-btn" data-obj="roleta" aria-pressed="false">🎡 Roleta</button>
+        <button class="ctrl-btn pb-obj-btn" data-obj="cartoes" aria-pressed="false">🃏 Cartões e números</button>
+        <button class="ctrl-btn pb-obj-btn" data-obj="dois" aria-pressed="false">🎲🎲 Dois de uma vez</button>
+      </div>
+      <div class="row" style="margin-top:12px;">
+        <label class="row-label" for="pbExemplo">Exemplo pronto</label>
+        <select id="pbExemplo" class="campo">
+          <option value="">— escolha um exemplo —</option>
+          <option value="dado">Dado comum: sair número par</option>
+          <option value="dado20">Dado de 20 faces: sair múltiplo de 4</option>
+          <option value="certo">Dado comum: sair menor que 10 (evento certo)</option>
+          <option value="impossivel">Dado comum: sair o 0 (evento impossível)</option>
+          <option value="moeda">Moeda: sair coroa</option>
+          <option value="urna">Urna da festa do padroeiro: bola amarela</option>
+          <option value="turma">Sorteio do representante da turma</option>
+          <option value="roleta">Roleta de 6 partes iguais: parar no verde</option>
+          <option value="roletaDif">Roleta com partes de tamanhos diferentes</option>
+          <option value="rifa">Rifa beneficente da quermesse (1 a 100)</option>
+          <option value="cajuina">Cartões com as letras de CAJUÍNA</option>
+          <option value="doisDados">Dois dados: soma 6 (tabela 6 × 6)</option>
+          <option value="moedaDado">Moeda e dado: coroa e 5</option>
+          <option value="quadrilha">Par da quadrilha: 2 de 4 amigos (sem repetir)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="row-label" for="pbTitulo">Título</label>
+        <input type="text" id="pbTitulo" class="campo" autocomplete="off" maxlength="60" placeholder="ex.: Bingo da quermesse">
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">2</span> <span id="pbComoTitulo">Como é o dado</span></div>
+      <div id="pbDadoGrupo">
+        <div class="mmm-acoes pb-faces" role="group" aria-label="Número de faces do dado">
+          <button class="ctrl-btn pb-face-btn" data-faces="4" aria-label="Dado de 4 faces" aria-pressed="false">4</button>
+          <button class="ctrl-btn pb-face-btn active" data-faces="6" aria-label="Dado de 6 faces" aria-pressed="true">6</button>
+          <button class="ctrl-btn pb-face-btn" data-faces="8" aria-label="Dado de 8 faces" aria-pressed="false">8</button>
+          <button class="ctrl-btn pb-face-btn" data-faces="10" aria-label="Dado de 10 faces" aria-pressed="false">10</button>
+          <button class="ctrl-btn pb-face-btn" data-faces="12" aria-label="Dado de 12 faces" aria-pressed="false">12</button>
+          <button class="ctrl-btn pb-face-btn" data-faces="20" aria-label="Dado de 20 faces" aria-pressed="false">20</button>
+        </div>
+        <div class="lg-par">
+          <label for="pbFacesInput">Faces (qualquer número):</label>
+          <input type="text" id="pbFacesInput" class="campo" inputmode="numeric" autocomplete="off" placeholder="ex.: 6">
+        </div>
+        <div class="aviso" id="pbFacesAviso" aria-live="polite"></div>
+      </div>
+      <div id="pbMoedaGrupo" class="hidden">
+        <div class="mmm-dica">Dois lados, cara e coroa, com a mesma chance. Em “Dois de uma vez” dá para lançar duas moedas ou moeda e dado.</div>
+      </div>
+      <div id="pbUrnaGrupo" class="hidden">
+        <div class="mmm-cab" aria-hidden="true"><span>Cor (ou nome)</span><span>Quantas bolas</span><span></span></div>
+        <div id="pbUrna"></div>
+        <div class="aviso" id="pbUrnaAviso" aria-live="polite"></div>
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button class="ctrl-btn" id="pbUrnaLinhaBtn" style="flex:1;">+ cor</button>
+          <button class="ctrl-btn" id="pbUrnaSortearBtn" style="flex:1;">🎲 Sortear quantidades</button>
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <label class="row-label" for="pbUrnaTexto">Digitar tudo (cor: quantidade; …)</label>
+          <textarea id="pbUrnaTexto" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: Azul: 3; Vermelha: 5"></textarea>
+        </div>
+        <button class="ctrl-btn" id="pbUrnaTextoBtn" style="width:100%; margin-top:8px;">Usar esta urna</button>
+        <div class="aviso" id="pbUrnaTextoAviso" aria-live="polite"></div>
+        <div class="lg-par" style="margin-top:10px;">
+          <label for="pbTirarCor">Tirar 1 bola sem devolver:</label>
+          <select id="pbTirarCor" class="campo"></select>
+          <button class="ctrl-btn" id="pbTirarBtn" aria-label="Tirar uma bola dessa cor sem devolver">Tirar</button>
+        </div>
+        <div class="mmm-dica" id="pbTirarInfo"></div>
+      </div>
+      <div id="pbRoletaGrupo" class="hidden">
+        <div class="mmm-cab" aria-hidden="true"><span>Cor (ou nome)</span><span>Tamanho (partes)</span><span></span></div>
+        <div id="pbRoleta"></div>
+        <div class="aviso" id="pbRoletaAviso" aria-live="polite"></div>
+        <div style="display:flex; gap:8px; margin-top:8px;">
+          <button class="ctrl-btn" id="pbRoletaLinhaBtn" style="flex:1;">+ parte</button>
+          <button class="ctrl-btn" id="pbRoletaIguaisBtn" style="flex:1;">◔ Partes iguais</button>
+        </div>
+        <div class="row" style="margin-top:12px;">
+          <label class="row-label" for="pbRoletaTexto">Digitar tudo (cor; cor; … ou cor: tamanho)</label>
+          <textarea id="pbRoletaTexto" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: Azul; Verde; Azul  ou  Azul: 4; Verde: 2"></textarea>
+        </div>
+        <button class="ctrl-btn" id="pbRoletaTextoBtn" style="width:100%; margin-top:8px;">Usar esta roleta</button>
+        <div class="aviso" id="pbRoletaTextoAviso" aria-live="polite"></div>
+        <div class="mmm-dica">A mesma cor pode aparecer em várias partes. O ângulo de cada parte é o tamanho dela ÷ o total × 360°.</div>
+      </div>
+      <div id="pbCartoesGrupo" class="hidden">
+        <div class="lg-par">
+          <label for="pbDeInput">Números de</label>
+          <input type="text" id="pbDeInput" class="campo" inputmode="numeric" autocomplete="off" placeholder="1">
+          <label for="pbAteInput" style="flex:0 0 auto;">a</label>
+          <input type="text" id="pbAteInput" class="campo" inputmode="numeric" autocomplete="off" placeholder="20">
+          <button class="ctrl-btn" id="pbFaixaBtn">Usar</button>
+        </div>
+        <div class="aviso" id="pbFaixaAviso" aria-live="polite"></div>
+        <div class="row" style="margin-top:12px;">
+          <label class="row-label" for="pbCartoesTexto">Ou escreva os cartões (separe com ; ou espaço)</label>
+          <textarea id="pbCartoesTexto" class="campo" rows="2" style="resize:vertical;" placeholder="ex.: 2; 4; 6; 8  ou  P I P O C A"></textarea>
+        </div>
+        <button class="ctrl-btn" id="pbCartoesBtn" style="width:100%; margin-top:8px;">Usar estes cartões</button>
+        <div class="aviso" id="pbCartoesAviso" aria-live="polite"></div>
+      </div>
+      <div id="pbDoisGrupo" class="hidden">
+        <div class="lg-par">
+          <label for="pbDoisA">1º:</label>
+          <select id="pbDoisA" class="campo"><option value="moeda">Moeda</option><option value="dado">Dado</option><option value="lista">Lista (cartões, nomes…)</option></select>
+        </div>
+        <div class="lg-par" id="pbDoisFacesAGrupo"><label for="pbDoisFacesA">Faces do 1º dado:</label><input type="text" id="pbDoisFacesA" class="campo" inputmode="numeric" autocomplete="off" placeholder="6"></div>
+        <div class="lg-par" id="pbDoisListaAGrupo"><label for="pbDoisListaA">Itens do 1º:</label><input type="text" id="pbDoisListaA" class="campo" autocomplete="off" placeholder="ex.: Cajá; Goiaba"></div>
+        <div class="lg-par">
+          <label for="pbDoisB">2º:</label>
+          <select id="pbDoisB" class="campo"><option value="moeda">Moeda</option><option value="dado">Dado</option><option value="lista">Lista (cartões, nomes…)</option></select>
+        </div>
+        <div class="lg-par" id="pbDoisFacesBGrupo"><label for="pbDoisFacesB">Faces do 2º dado:</label><input type="text" id="pbDoisFacesB" class="campo" inputmode="numeric" autocomplete="off" placeholder="6"></div>
+        <div class="lg-par" id="pbDoisListaBGrupo"><label for="pbDoisListaB">Itens do 2º:</label><input type="text" id="pbDoisListaB" class="campo" autocomplete="off" placeholder="ex.: Pastel; Tapioca"></div>
+        <button class="ctrl-btn" id="pbSemReporBtn" style="width:100%; margin-top:8px;" aria-pressed="false">↷ Sem devolver (o 2º sai da mesma urna)</button>
+        <div class="aviso" id="pbDoisAviso" aria-live="polite"></div>
+        <div class="mmm-dica">A tabela mostra todos os pares (1º; 2º). Com dois dados são 6 × 6 = 36.</div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">3</span> Evento</div>
+      <div class="lg-par" id="pbEvTipoGrupo">
+        <label for="pbEvTipo">Evento:</label>
+        <select id="pbEvTipo" class="campo"></select>
+      </div>
+      <div class="lg-par hidden" id="pbEvKGrupo">
+        <label for="pbEvK">Número:</label>
+        <input type="text" id="pbEvK" class="campo" inputmode="decimal" autocomplete="off" placeholder="ex.: 4">
+      </div>
+      <div class="lg-par hidden" id="pbEvXGrupo">
+        <label for="pbEvX" id="pbEvXRot">1º:</label>
+        <select id="pbEvX" class="campo"></select>
+      </div>
+      <div class="lg-par hidden" id="pbEvYGrupo">
+        <label for="pbEvY">2º:</label>
+        <select id="pbEvY" class="campo"></select>
+      </div>
+      <div class="mmm-dica" id="pbEscolhaDica">Toque nos casos que contam como favoráveis (pode ser mais de um):</div>
+      <div id="pbEscolhas" class="mmm-acoes pb-escolhas" role="group" aria-label="Casos favoráveis"></div>
+      <button class="ctrl-btn" id="pbNaoBtn" style="width:100%; margin-top:8px;" aria-pressed="false">¬ Evento contrário (não acontecer)</button>
+      <div class="aviso" id="pbEvAviso" aria-live="polite"></div>
+      <div class="mmm-dica" id="pbEvFrase"></div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">4</span> Apostar e mostrar</div>
+      <div class="lg-par">
+        <label for="pbApostaInput">Aposta da turma:</label>
+        <input type="text" id="pbApostaInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="ex.: 1/2, 0,5 ou 50%">
+        <button class="ctrl-btn" id="pbApostarBtn">Apostar</button>
+      </div>
+      <div class="aviso" id="pbApostaAviso" aria-live="polite"></div>
+      <div class="mmm-acoes" style="margin-top:8px;">
+        <button class="ctrl-btn btn-verde" id="pbMostrarBtn" aria-pressed="false">✔ Mostrar a probabilidade</button>
+        <button class="ctrl-btn" id="pbEsconderBtn">🙈 Esconder</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">5</span> Sortear</div>
+      <div class="mmm-acoes pb-sortear" role="group" aria-label="Quantos sorteios">
+        <button class="ctrl-btn btn-verde pb-sortear-btn" data-n="1" aria-label="Sortear 1 vez">Sortear 1</button>
+        <button class="ctrl-btn btn-verde pb-sortear-btn" data-n="10" aria-label="Sortear 10 vezes">10</button>
+        <button class="ctrl-btn btn-verde pb-sortear-btn" data-n="100" aria-label="Sortear 100 vezes">100</button>
+        <button class="ctrl-btn btn-verde pb-sortear-btn" data-n="1000" aria-label="Sortear 1.000 vezes">1.000</button>
+      </div>
+      <button class="ctrl-btn" id="pbZerarBtn" style="width:100%; margin-top:8px;">↺ Zerar os sorteios</button>
+      <div class="aviso" id="pbSortearAviso" aria-live="polite"></div>
+      <div class="mmm-dica">Os sorteios se somam. O 3D anima o sorteio de 1 (e, rápido, o de 10); 100 e 1.000 vão direto para o gráfico. Quanto mais sorteios, mais perto a frequência relativa fica da probabilidade.</div>
+    </div>
+
+    <div class="group" id="pbMetaGrupo">
+      <div class="group-title"><span class="num">6</span> Quantas bolas para chegar a…</div>
+      <div class="lg-par">
+        <label for="pbMetaCor">Bolas:</label>
+        <select id="pbMetaCor" class="campo"></select>
+      </div>
+      <div class="lg-par">
+        <label for="pbMetaInput">Probabilidade desejada:</label>
+        <input type="text" id="pbMetaInput" class="campo" inputmode="decimal" autocomplete="off" placeholder="ex.: 1/2">
+        <button class="ctrl-btn" id="pbMetaBtn">Calcular</button>
+      </div>
+      <div class="aviso" id="pbMetaAviso" aria-live="polite"></div>
+      <button class="ctrl-btn hidden" id="pbMetaUsarBtn" style="width:100%; margin-top:8px;">+ Pôr essas bolas na urna</button>
+    </div>
+
+    <div class="group praticar" data-praticar="pb"></div>
+  </div>
+</div>
+
+<div id="stats">
+  <div class="aviso-troca-aula" id="avisoTrocaAula" role="status"><span>🎓 Pergunta escondida</span><button type="button" class="ctrl-btn" id="verPerguntaBtn" aria-label="Fechar os resultados e ver a pergunta da turma">↩ Ver a pergunta</button></div>
+  <div class="statspanel" data-tab="mmm">
+    <h2><span class="ico">◆</span> Média, moda e mediana</h2>
+    <div class="stat-line"><span class="lab">Quantidade de valores</span><span class="num" id="mmmStatN">—</span></div>
+    <div class="stat-line"><span class="lab">Média</span><span class="num yellow" id="mmmStatMedia">?</span></div>
+    <div class="stat-line"><span class="lab">Mediana</span><span class="num green" id="mmmStatMediana">?</span></div>
+    <div class="stat-line"><span class="lab">Moda</span><span class="num pink" id="mmmStatModa">?</span></div>
+    <div class="formula-box" id="mmmFormulaBox"></div>
+    <div class="discrepante hidden" id="mmmDiscrepante" aria-live="polite"></div>
+  </div>
+  <div class="statspanel hidden" data-tab="tg">
+    <h2><span class="ico">◆</span> Tabela ↔ Gráfico</h2>
+    <div class="stat-line"><span class="lab">Gráfico</span><span class="num" id="tgStatTipo">—</span></div>
+    <div class="stat-line"><span class="lab">Total</span><span class="num yellow" id="tgStatTotal">—</span></div>
+    <div class="stat-line" id="tgLinhaEscala"><span class="lab">Escala</span><span class="num green" id="tgStatEscala">—</span></div>
+    <div class="formula-box" id="tgTabelaBox"></div>
+    <div class="formula-box" id="tgComoLer"></div>
+    <div class="discrepante hidden" id="tgDesafioBox" aria-live="polite"></div>
+  </div>
+  <div class="statspanel hidden" data-tab="lg">
+    <h2><span class="ico">◆</span> Ler gráficos e tabelas</h2>
+    <div class="stat-line"><span class="lab">Mostrando</span><span class="num" id="lgStatTipo">—</span></div>
+    <div class="stat-line"><span class="lab">Total</span><span class="num yellow" id="lgStatTotal">—</span></div>
+    <div class="stat-line" id="lgLinhaEscala"><span class="lab">Escala</span><span class="num green" id="lgStatEscala">—</span></div>
+    <div class="formula-box" id="lgResultado"></div>
+    <div class="discrepante hidden" id="lgPerguntaBox" aria-live="polite"></div>
+  </div>
+  <div class="statspanel hidden" data-tab="pb">
+    <h2><span class="ico">◆</span> Probabilidade</h2>
+    <div class="stat-line"><span class="lab">Objeto</span><span class="num" id="pbStatObj">—</span></div>
+    <div class="stat-line"><span class="lab">Casos possíveis</span><span class="num" id="pbStatPossiveis">—</span></div>
+    <div class="stat-line"><span class="lab">Casos favoráveis</span><span class="num green" id="pbStatFav">?</span></div>
+    <div class="stat-line"><span class="lab">Probabilidade</span><span class="num yellow" id="pbStatP">?</span></div>
+    <div class="formula-box" id="pbConta"></div>
+    <div class="formula-box" id="pbSorteiosBox"></div>
+    <div class="discrepante hidden" id="pbApostaBox" aria-live="polite"></div>
+  </div>
+</div>
+
+<div id="shapeNameBanner"></div>
+
+<script src="vendor/three.r128.min.js?v=2026-12-fase5a"></script>
+<script src="vendor/OrbitControls.js?v=2026-12-fase5a"></script>
+<script src="js/comum.js?v=2026-12-fase5a"></script>
+<script src="js/aula.js?v=2026-12-fase8b"></script>
+<script src="js/dados.js?v=2026-12-fase7c2"></script>
+</body></html>

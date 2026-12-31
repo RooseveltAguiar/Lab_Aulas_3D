@@ -528,6 +528,35 @@
     #annotateToolbar.pen-on ~ #viewBox { display: none; }
   }
 
+  /* ---------- Barra de abas com 9 abas (Fase 7c: entra Semelhança) ----------
+     Celular e tablet em pé (≤ 900 px): cada aba mostra um nome curto (data-curto, pelo ::after) e a barra quebra
+     de linha em vez de rolar escondida (antes, 8 abas numa linha que rolava sem barra de rolagem). Até 600 px, as
+     9 abas ficam em 2 linhas fixas (5 + 4, pela quebra .tab-quebra), todas à vista. O texto do botão (nome inteiro:
+     endereços #aba=, matriz e listas) não muda; o aria-label o mantém como nome para o leitor de tela. */
+  .tab-quebra { display: none; }
+  @media (max-width: 900px) {
+    .topbar { padding-left: 8px; padding-right: 8px; }
+    .tabbar { flex-wrap: wrap; overflow-x: visible; gap: 4px; }
+    .tab-btn, html body.modo-aula .topbar .tab-btn { font-size: 0; padding: 5px 5px; min-height: 36px; line-height: 1.15; text-align: center; flex: 1 1 auto; }
+    .tab-btn::after { content: attr(data-curto); font-size: 11px; }
+    .tab-btn .tab-tag { display: none; }
+  }
+  @media (max-width: 600px) {
+    .tab-quebra { display: block; flex: 0 0 100%; height: 0; }
+  }
+  /* Notebook (901 a 1500 px): com a 9ª aba, as pílulas ficam um pouco mais justas (mesma letra de 12,5 px, 10 px de
+     folga dos lados e 6 px entre elas): a barra fica com a largura que as 8 abas tinham. No modo aula, letra 16 px
+     (a da aula seria 18,75 px), também para a barra não ficar mais larga que antes. */
+  @media (min-width: 901px) and (max-width: 1500px) {
+    .tabbar { gap: 6px; }
+    .tab-btn { padding: 9px 10px; }
+    html body.modo-aula .topbar .tab-btn { font-size: 16px; padding: 10px 12px; }
+  }
+  /* TV/projetor (≥ 1501 px) no modo aula: letra 17 px e folga 14 px (a barra das 9 abas fica mais estreita que a das 8). */
+  @media (min-width: 1501px) {
+    html body.modo-aula .topbar .tab-btn { font-size: 17px; padding: 11px 14px; }
+  }
+
   /* ---------- Modo aula (Fase 2; o geral está em css/aula.css) ---------- */
   /* No passo 1 o nome da figura some: em algumas perguntas ele já daria a resposta. */
   body.modo-aula.aula-passo-1 #shapeNameBanner { visibility: hidden; }
@@ -604,14 +633,16 @@
     </div>
   </div>
   <div class="tabbar">
-    <button class="tab-btn active" data-tab="poligonos">Polígonos</button>
-    <button class="tab-btn" data-tab="triangulos">Triângulos</button>
-    <button class="tab-btn" data-tab="quadrilateros">Quadriláteros</button>
-    <button class="tab-btn" data-tab="area">Área</button>
-    <button class="tab-btn" data-tab="volume">Volume</button>
-    <button class="tab-btn" data-tab="pitagoras">Pitágoras</button>
-    <button class="tab-btn" data-tab="relacoes">Relações Métricas</button>
-    <button class="tab-btn" data-tab="trigonometria" title="Trigonometria — Aprofundamento (Ensino Médio)" aria-label="Trigonometria — Aprofundamento (Ensino Médio)">Trigonometria <span class="tab-tag" aria-hidden="true">EM</span></button>
+    <button class="tab-btn active" data-tab="poligonos" data-curto="Polígonos" aria-label="Polígonos">Polígonos</button>
+    <button class="tab-btn" data-tab="triangulos" data-curto="Triângulos" aria-label="Triângulos">Triângulos</button>
+    <button class="tab-btn" data-tab="quadrilateros" data-curto="Quadril." aria-label="Quadriláteros">Quadriláteros</button>
+    <button class="tab-btn" data-tab="area" data-curto="Área" aria-label="Área">Área</button>
+    <button class="tab-btn" data-tab="volume" data-curto="Volume" aria-label="Volume">Volume</button>
+    <span class="tab-quebra" aria-hidden="true"></span>
+    <button class="tab-btn" data-tab="pitagoras" data-curto="Pitágoras" aria-label="Pitágoras">Pitágoras</button>
+    <button class="tab-btn" data-tab="relacoes" data-curto="Relações" aria-label="Relações Métricas">Relações Métricas</button>
+    <button class="tab-btn" data-tab="semelhanca" data-curto="Semelhança" aria-label="Semelhança">Semelhança</button>
+    <button class="tab-btn" data-tab="trigonometria" data-curto="Trig. EM" title="Trigonometria — Aprofundamento (Ensino Médio)" aria-label="Trigonometria — Aprofundamento (Ensino Médio)">Trigonometria <span class="tab-tag" aria-hidden="true">EM</span></button>
   </div>
   <div class="hint" id="hintText"><span class="dot"></span> <span id="hintMsg">Arraste um vértice: muda a forma · arraste a figura: move no espaço · arraste o vazio: gira a câmera · pinça ou roda do mouse: zoom</span></div>
 </div>
@@ -1092,6 +1123,285 @@
     </div>
   </div>
 
+  <!-- ===================== PARÂMETROS — SEMELHANÇA (Fase 7c, 9G7) ===================== -->
+  <div class="tabpanel hidden" data-tab="semelhanca">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Situação</div>
+      <div class="type-grid" role="group" aria-label="Situação de semelhança">
+        <button class="ctrl-btn sem-tipo-btn active" data-tipo="fator">Fator k</button>
+        <button class="ctrl-btn sem-tipo-btn" data-tipo="compara">Semelhante?</button>
+        <button class="ctrl-btn sem-tipo-btn" data-tipo="paralela">Paralela ao lado</button>
+        <button class="ctrl-btn sem-tipo-btn" data-tipo="sombras">Sombras</button>
+        <button class="ctrl-btn sem-tipo-btn" data-tipo="tales">Tales</button>
+        <button class="ctrl-btn sem-tipo-btn" data-tipo="escala">Escala</button>
+      </div>
+    </div>
+    <div class="group" id="semParamsFator">
+      <div class="group-title"><span class="num">2</span> Figura original e fator k</div>
+      <div class="btn-row" role="group" aria-label="Figura">
+        <button class="ctrl-btn sem-fig-btn active" data-fig="triangulo">Triângulo</button>
+        <button class="ctrl-btn sem-fig-btn" data-fig="retangulo">Retângulo</button>
+      </div>
+      <div id="semFatTri" style="margin-top:12px;">
+      <div class="row" id="semFatAbRow">
+        <div class="row-label">Lado AB <span class="val" id="semFatAbVal">2,0</span></div>
+        <input type="range" id="semFatAbSlider" min="0.5" max="10" value="2" step="0.1">
+      </div>
+      <div class="row" id="semFatBcRow">
+        <div class="row-label">Lado BC <span class="val" id="semFatBcVal">3,0</span></div>
+        <input type="range" id="semFatBcSlider" min="0.5" max="10" value="3" step="0.1">
+      </div>
+      <div class="row" id="semFatCaRow">
+        <div class="row-label">Lado CA <span class="val" id="semFatCaVal">4,0</span></div>
+        <input type="range" id="semFatCaSlider" min="0.5" max="10" value="4" step="0.1">
+      </div>
+      </div>
+      <div id="semFatRet" class="hidden" style="margin-top:12px;">
+      <div class="row" id="semFatBaseRow">
+        <div class="row-label">Base AB <span class="val" id="semFatBaseVal">3,0</span></div>
+        <input type="range" id="semFatBaseSlider" min="0.5" max="10" value="3" step="0.1">
+      </div>
+      <div class="row" id="semFatAltRow">
+        <div class="row-label">Altura BC <span class="val" id="semFatAltVal">2,0</span></div>
+        <input type="range" id="semFatAltSlider" min="0.5" max="10" value="2" step="0.1">
+      </div>
+      </div>
+      <div class="row" id="semKRow">
+        <div class="row-label">Fator k (cada lado × k) <span class="val" id="semKVal">1,5</span></div>
+        <input type="range" id="semKSlider" min="0.1" max="4" value="1.5" step="0.1">
+      </div>
+      <div class="row-label" style="margin:10px 0 8px;">Posição da cópia</div>
+      <div class="btn-row" role="group" aria-label="Posição da cópia">
+        <button class="ctrl-btn sem-pos-btn active" data-pos="lado">Lado a lado</button>
+        <button class="ctrl-btn sem-pos-btn" data-pos="girada">Girada</button>
+        <button class="ctrl-btn sem-pos-btn" data-pos="refletida">Refletida</button>
+      </div>
+      <div class="desc-box">Lados da mesma cor se correspondem (AB ↔ A′B′…). Girada ou refletida, a cópia continua semelhante: ângulos iguais e lados × k.</div>
+    </div>
+    <div class="group hidden" id="semParamsCompara">
+      <div class="group-title"><span class="num">2</span> Duas figuras: são semelhantes?</div>
+      <div class="type-grid" role="group" aria-label="O que comparar">
+        <button class="ctrl-btn sem-cmp-btn active" data-cmp="lados">Triângulos (lados)</button>
+        <button class="ctrl-btn sem-cmp-btn" data-cmp="angulos">Triângulos (ângulos)</button>
+        <button class="ctrl-btn sem-cmp-btn" data-cmp="retangulos">Retângulos</button>
+      </div>
+      <div id="semCmpLados" style="margin-top:12px;">
+      <div class="row" id="semCmpL1aRow">
+        <div class="row-label">Triângulo 1: lado a <span class="val" id="semCmpL1aVal">2,0</span></div>
+        <input type="range" id="semCmpL1aSlider" min="0.5" max="10" value="2" step="0.1">
+      </div>
+      <div class="row" id="semCmpL1bRow">
+        <div class="row-label">Triângulo 1: lado b <span class="val" id="semCmpL1bVal">3,0</span></div>
+        <input type="range" id="semCmpL1bSlider" min="0.5" max="10" value="3" step="0.1">
+      </div>
+      <div class="row" id="semCmpL1cRow">
+        <div class="row-label">Triângulo 1: lado c <span class="val" id="semCmpL1cVal">4,0</span></div>
+        <input type="range" id="semCmpL1cSlider" min="0.5" max="10" value="4" step="0.1">
+      </div>
+      <div class="row" id="semCmpL2aRow">
+        <div class="row-label">Triângulo 2: lado a <span class="val" id="semCmpL2aVal">3,0</span></div>
+        <input type="range" id="semCmpL2aSlider" min="0.5" max="10" value="3" step="0.1">
+      </div>
+      <div class="row" id="semCmpL2bRow">
+        <div class="row-label">Triângulo 2: lado b <span class="val" id="semCmpL2bVal">4,5</span></div>
+        <input type="range" id="semCmpL2bSlider" min="0.5" max="10" value="4.5" step="0.1">
+      </div>
+      <div class="row" id="semCmpL2cRow">
+        <div class="row-label">Triângulo 2: lado c <span class="val" id="semCmpL2cVal">6,0</span></div>
+        <input type="range" id="semCmpL2cSlider" min="0.5" max="10" value="6" step="0.1">
+      </div>
+      </div>
+      <div id="semCmpAng" class="hidden" style="margin-top:12px;">
+      <div class="row" id="semCmpG1aRow">
+        <div class="row-label">Triângulo 1: ângulo A <span class="val" id="semCmpG1aVal">45°</span></div>
+        <input type="range" id="semCmpG1aSlider" min="10" max="150" value="45" step="1">
+      </div>
+      <div class="row" id="semCmpG1bRow">
+        <div class="row-label">Triângulo 1: ângulo B <span class="val" id="semCmpG1bVal">65°</span></div>
+        <input type="range" id="semCmpG1bSlider" min="10" max="150" value="65" step="1">
+      </div>
+      <div class="row" id="semCmpG2aRow">
+        <div class="row-label">Triângulo 2: ângulo A <span class="val" id="semCmpG2aVal">70°</span></div>
+        <input type="range" id="semCmpG2aSlider" min="10" max="150" value="70" step="1">
+      </div>
+      <div class="row" id="semCmpG2bRow">
+        <div class="row-label">Triângulo 2: ângulo B <span class="val" id="semCmpG2bVal">45°</span></div>
+        <input type="range" id="semCmpG2bSlider" min="10" max="150" value="45" step="1">
+      </div>
+      </div>
+      <div id="semCmpRet" class="hidden" style="margin-top:12px;">
+      <div class="row" id="semCmpR1bRow">
+        <div class="row-label">Retângulo 1: base <span class="val" id="semCmpR1bVal">4,0</span></div>
+        <input type="range" id="semCmpR1bSlider" min="0.5" max="10" value="4" step="0.1">
+      </div>
+      <div class="row" id="semCmpR1hRow">
+        <div class="row-label">Retângulo 1: altura <span class="val" id="semCmpR1hVal">2,0</span></div>
+        <input type="range" id="semCmpR1hSlider" min="0.5" max="10" value="2" step="0.1">
+      </div>
+      <div class="row" id="semCmpR2bRow">
+        <div class="row-label">Retângulo 2: base <span class="val" id="semCmpR2bVal">6,0</span></div>
+        <input type="range" id="semCmpR2bSlider" min="0.5" max="10" value="6" step="0.1">
+      </div>
+      <div class="row" id="semCmpR2hRow">
+        <div class="row-label">Retângulo 2: altura <span class="val" id="semCmpR2hVal">4,0</span></div>
+        <input type="range" id="semCmpR2hSlider" min="0.5" max="10" value="4" step="0.1">
+      </div>
+      </div>
+      <div class="desc-box">Semelhantes: um é ampliação ou redução do outro. Triângulos: basta ter os 3 ângulos iguais. Quadriláteros (retângulos): ângulos iguais não bastam; os lados correspondentes também têm de ter a mesma razão.</div>
+    </div>
+    <div class="group hidden" id="semParamsParalela">
+      <div class="group-title"><span class="num">2</span> Triângulo ADE e triângulo ABC</div>
+      <div class="btn-row" role="group" aria-label="Posição do triângulo ADE">
+        <button class="ctrl-btn sem-par-btn active" data-par="dentro">DE paralelo a BC (dentro)</button>
+        <button class="ctrl-btn sem-par-btn" data-par="oposto">Opostos pelo vértice A</button>
+      </div>
+      <div style="margin-top:12px;">
+      <div class="row" id="semParAdRow">
+        <div class="row-label">AD <span class="val" id="semParAdVal">2,0</span></div>
+        <input type="range" id="semParAdSlider" min="0.5" max="10" value="2" step="0.1">
+      </div>
+      <div class="row" id="semParDbRow">
+        <div class="row-label">DB (o resto do lado AB) <span class="val" id="semParDbVal">3,0</span></div>
+        <input type="range" id="semParDbSlider" min="0.5" max="10" value="3" step="0.1">
+      </div>
+      <div class="row" id="semParAbRow">
+        <div class="row-label">AB (de A até B, do outro lado) <span class="val" id="semParAbVal">5,0</span></div>
+        <input type="range" id="semParAbSlider" min="0.5" max="10" value="5" step="0.1">
+      </div>
+      </div>
+      <div class="row-label" style="margin:10px 0 8px;">As outras medidas que eu sei são do</div>
+      <div class="btn-row" role="group" aria-label="Medidas digitadas">
+        <button class="ctrl-btn sem-med-btn active" data-med="ade">Triângulo ADE</button>
+        <button class="ctrl-btn sem-med-btn" data-med="abc">Triângulo ABC</button>
+      </div>
+      <div id="semParAde" style="margin-top:12px;">
+      <div class="row" id="semParDeRow">
+        <div class="row-label">DE <span class="val" id="semParDeVal">1,5</span></div>
+        <input type="range" id="semParDeSlider" min="0.2" max="10" value="1.5" step="0.1">
+      </div>
+      <div class="row" id="semParAeRow">
+        <div class="row-label">AE <span class="val" id="semParAeVal">2,8</span></div>
+        <input type="range" id="semParAeSlider" min="0.2" max="10" value="2.8" step="0.1">
+      </div>
+      </div>
+      <div id="semParAbc" class="hidden" style="margin-top:12px;">
+      <div class="row" id="semParBcRow">
+        <div class="row-label">BC <span class="val" id="semParBcVal">3,75</span></div>
+        <input type="range" id="semParBcSlider" min="0.2" max="10" value="3.75" step="0.05">
+      </div>
+      <div class="row" id="semParAcRow">
+        <div class="row-label">AC <span class="val" id="semParAcVal">7,0</span></div>
+        <input type="range" id="semParAcSlider" min="0.2" max="10" value="7" step="0.1">
+      </div>
+      </div>
+      <div class="toggle-row">
+        <span><span class="swatch" style="background:#c084fc"></span>Ângulo reto em D e em B (rampa, açude)</span>
+        <label class="switch"><input type="checkbox" id="semParReto"><span class="slider-toggle"></span></label>
+      </div>
+    </div>
+    <div class="group hidden" id="semParamsSombras">
+      <div class="group-title"><span class="num">2</span> Dois objetos ao sol, no mesmo instante</div>
+      <div class="type-grid" role="group" aria-label="Objetos">
+        <button class="ctrl-btn sem-nome-btn active" data-nomes="estaca">Estaca e poste</button>
+        <button class="ctrl-btn sem-nome-btn" data-nomes="pessoa">Pessoa e árvore</button>
+        <button class="ctrl-btn sem-nome-btn" data-nomes="torre">Vara e torre</button>
+      </div>
+      <div style="margin-top:12px;">
+      <div class="row" id="semSomH1Row">
+        <div class="row-label">Objeto 1: altura (m) <span class="val" id="semSomH1Val">1,6</span></div>
+        <input type="range" id="semSomH1Slider" min="0.2" max="5" value="1.6" step="0.1">
+      </div>
+      <div class="row" id="semSomS1Row">
+        <div class="row-label">Objeto 1: sombra (m) <span class="val" id="semSomS1Val">1,2</span></div>
+        <input type="range" id="semSomS1Slider" min="0.2" max="5" value="1.2" step="0.1">
+      </div>
+      </div>
+      <div class="row-label" style="margin:10px 0 8px;">Do objeto 2 eu sei</div>
+      <div class="btn-row" role="group" aria-label="Medida conhecida do objeto 2">
+        <button class="ctrl-btn sem-sabe-btn active" data-sabe="sombra">A sombra</button>
+        <button class="ctrl-btn sem-sabe-btn" data-sabe="altura">A altura</button>
+      </div>
+      <div style="margin-top:12px;">
+      <div class="row" id="semSomS2Row">
+        <div class="row-label">Objeto 2: sombra (m) <span class="val" id="semSomS2Val">9,0</span></div>
+        <input type="range" id="semSomS2Slider" min="0.5" max="20" value="9" step="0.1">
+      </div>
+      <div class="row" id="semSomH2Row">
+        <div class="row-label">Objeto 2: altura (m) <span class="val" id="semSomH2Val">12,0</span></div>
+        <input type="range" id="semSomH2Slider" min="0.5" max="20" value="12" step="0.1">
+      </div>
+      </div>
+      <div class="desc-box">A medição é na vista 2D, de frente. <b>Ver em 3D</b> mostra os objetos em pé, as sombras no chão e os raios de sol paralelos.</div>
+    </div>
+    <div class="group hidden" id="semParamsTales">
+      <div class="group-title"><span class="num">2</span> Retas paralelas r, s, t e duas transversais</div>
+      <div class="row" id="semTalA1Row">
+        <div class="row-label">Transversal 1: AB <span class="val" id="semTalA1Val">3,0</span></div>
+        <input type="range" id="semTalA1Slider" min="0.5" max="10" value="3" step="0.1">
+      </div>
+      <div class="row" id="semTalA2Row">
+        <div class="row-label">Transversal 1: BC <span class="val" id="semTalA2Val">5,0</span></div>
+        <input type="range" id="semTalA2Slider" min="0.5" max="10" value="5" step="0.1">
+      </div>
+      <div class="row-label" style="margin:10px 0 8px;">Na transversal 2 eu sei</div>
+      <div class="btn-row" role="group" aria-label="Medida conhecida na transversal 2">
+        <button class="ctrl-btn sem-tal-btn active" data-tal="b1">DE</button>
+        <button class="ctrl-btn sem-tal-btn" data-tal="total">DF (o total)</button>
+      </div>
+      <div style="margin-top:12px;">
+      <div class="row" id="semTalB1Row">
+        <div class="row-label">Transversal 2: DE <span class="val" id="semTalB1Val">4,5</span></div>
+        <input type="range" id="semTalB1Slider" min="0.5" max="10" value="4.5" step="0.1">
+      </div>
+      <div class="row" id="semTalBtRow">
+        <div class="row-label">Transversal 2: DF (total) <span class="val" id="semTalBtVal">12,0</span></div>
+        <input type="range" id="semTalBtSlider" min="0.5" max="20" value="12" step="0.1">
+      </div>
+      </div>
+    </div>
+    <div class="group hidden" id="semParamsEscala">
+      <div class="group-title"><span class="num">2</span> Mapa ou planta na escala 1 : E</div>
+      <div class="type-grid" role="group" aria-label="O que calcular">
+        <button class="ctrl-btn sem-esc-btn active" data-esc="mapa">Mapa → real</button>
+        <button class="ctrl-btn sem-esc-btn" data-esc="real">Real → mapa</button>
+        <button class="ctrl-btn sem-esc-btn" data-esc="descobrir">Descobrir a escala</button>
+        <button class="ctrl-btn sem-esc-btn" data-esc="area">Planta: área</button>
+      </div>
+      <div style="margin-top:12px;">
+      <div class="row" id="semEscERow">
+        <div class="row-label">Escala 1 : E (E =) <span class="val" id="semEscEVal">25.000</span></div>
+        <input type="range" id="semEscESlider" min="1" max="100000" value="25000" step="1">
+      </div>
+      <div class="row" id="semEscMapaRow">
+        <div class="row-label">Medida no mapa (cm) <span class="val" id="semEscMapaVal">6,0</span></div>
+        <input type="range" id="semEscMapaSlider" min="0.1" max="30" value="6" step="0.1">
+      </div>
+      <div class="row" id="semEscRealRow">
+        <div class="row-label">Medida real (m) <span class="val" id="semEscRealVal">1.500</span></div>
+        <input type="range" id="semEscRealSlider" min="1" max="10000" value="1500" step="1">
+      </div>
+      </div>
+      <div id="semEscArea" class="hidden">
+      <div class="row" id="semEscARow">
+        <div class="row-label">Comprimento na planta (cm) <span class="val" id="semEscAVal">6,0</span></div>
+        <input type="range" id="semEscASlider" min="0.1" max="30" value="6" step="0.1">
+      </div>
+      <div class="row" id="semEscBRow">
+        <div class="row-label">Largura na planta (cm) <span class="val" id="semEscBVal">3,5</span></div>
+        <input type="range" id="semEscBSlider" min="0.1" max="30" value="3.5" step="0.1">
+      </div>
+      </div>
+      <div class="desc-box">Escala 1 : 25.000 quer dizer: 1 cm no mapa vale 25.000 cm (250 m) na realidade. O mapa é uma figura semelhante ao lugar, reduzida.</div>
+    </div>
+    <div class="group">
+      <div class="group-title"><span class="num">•</span> Na aula</div>
+      <div class="toggle-row">
+        <span><span class="swatch" style="background:#ffc72c"></span>Esconder a resposta (mostra ?)</span>
+        <label class="switch"><input type="checkbox" id="semEsconder"><span class="slider-toggle"></span></label>
+      </div>
+    </div>
+  </div>
+
   <!-- ===================== PARÂMETROS — TRIGONOMETRIA ===================== -->
   <div class="tabpanel hidden" data-tab="trigonometria">
     <div class="em-tag" role="note">Aprofundamento (Ensino Médio) — a trigonometria não faz parte da BNCC do 6º ao 9º ano.</div>
@@ -1414,6 +1724,13 @@
     </div>
   </div>
 
+  <!-- ===================== STATS — SEMELHANÇA ===================== -->
+  <div class="statspanel hidden" data-tab="semelhanca">
+    <h2><span class="ico">◆</span> <span id="semStatsTitle">Semelhança</span></h2>
+    <div id="semBanner" class="banner ok hidden" role="status"></div>
+    <div id="semStats"></div>
+  </div>
+
   <!-- ===================== STATS — TRIGONOMETRIA ===================== -->
   <div class="statspanel hidden" data-tab="trigonometria">
     <h2><span class="ico">◆</span> <span id="trigStatsTitle">Razões Trigonométricas</span></h2>
@@ -1446,6 +1763,6 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/poligonos.js?v=2026-12-fase7b"></script>
+<script src="js/poligonos.js?v=2026-12-fase7c"></script>
 </body>
 </html>

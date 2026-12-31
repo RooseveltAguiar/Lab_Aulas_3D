@@ -1027,7 +1027,7 @@
   anos: [9],
   eixo: 'Geometria',
   descritores: ['9G7'],
-  lab: { pagina: 'poligonos_3d.html', aba: 'Triângulos' },
+  lab: { pagina: 'poligonos_3d.html', aba: 'Semelhança' },
   objetivo: 'Resolver problemas usando semelhança de figuras planas: triângulos semelhantes (ângulos iguais e lados proporcionais), sombras, Teorema de Tales e escalas de mapas e plantas.',
   questoes: [
     {

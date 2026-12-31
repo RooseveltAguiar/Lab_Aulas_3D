@@ -142,6 +142,8 @@
   }
   #shapeNameBanner:active { cursor: grabbing; }
   #shapeNameBanner.hidden-banner { opacity: 0; }
+  /* Fase 7c: botão "ⓘ" do letreiro recolhido (só no celular, na faixa de cima da gaveta; ver o @media abaixo) */
+  #letreiroMini { display: none; }
 
   /* O painel começa ABAIXO do cabeçalho (altura medida em JS) e rola dentro de si:
      nada do cabeçalho fica por cima de um botão do painel. */
@@ -321,7 +323,34 @@
     #vistaBar, body.controles-recolhidos #vistaBar { top: auto; left: 8px; bottom: calc(var(--gaveta) + 12px); flex-direction: row; width: auto; transition: bottom 0.25s ease; }
     #vistaBar .ctrl-btn { min-height: 44px; padding: 8px 10px; }
     #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + 70px); }
+    /* Fase 7c (teste de 29/12, 360×740 e 375×667, modo aula com a gaveta aberta): a cena fica com 31–66 px e
+       "Ver em 3D"/"Vista padrão" e a caneta (44 e 58 px) ocupam quase toda ela; o letreiro, 8 px abaixo do topo
+       da cena, caía em cima deles. Sem lugar (a menos de 4 px dos botões ou da base da cena), ele se recolhe
+       (invisível, com o mesmo tamanho, para o JS saber quando volta a caber) e o botão "ⓘ" aparece na faixa de
+       cima da gaveta, à direita de "▾ Recolher" (o rótulo encurta); tocar no "ⓘ" recolhe a gaveta: a cena
+       cresce e o letreiro volta inteiro (conferirApertoLetreiro, no JS). Como no laboratório de Álgebra. */
+    #shapeNameBanner.letreiro-recolhido { visibility: hidden; pointer-events: none; }
+    #letreiroMini {
+      display: flex; align-items: center; justify-content: center; position: fixed; z-index: 7;
+      right: 8px; bottom: calc(var(--gaveta) - 48px); width: 44px; height: 44px; padding: 0;
+      border-radius: 10px; border: 1px solid var(--line); background: var(--panel-bg); color: var(--yellow);
+      font-family: inherit; font-size: 22px; font-weight: 800; line-height: 1; cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.4); transition: bottom 0.25s ease;
+    }
+    body.letreiro-no-i #controlsToggle { right: 58px; }
+    /* Fase 7c (2ª correção; teste de 30/12, 375×667, modo aula com a gaveta aberta): a cena fica mais baixa que
+       "Ver em 3D"/"Vista padrão" (44 px) e a caneta (58 px), que subiam ~16 px para dentro da faixa do cartão
+       "Pergunte à turma" e cobriam o ✏. Quando um deles não cabe inteiro dentro da cena (classe posta em
+       conferirCenaApertada, no JS), os dois saem da vista, como na aba Números naturais (voltam ao recolher
+       a gaveta; V e 0 continuam), e o aviso abaixo aparece no alto da gaveta. Com a caneta ligada numa cena média,
+       só a barra da vista sai (.vista-apertada). */
+    body.cena-apertada #vistaBar, body.cena-apertada #annotateToolbar, body.vista-apertada #vistaBar { visibility: hidden; pointer-events: none; }
+    body.cena-apertada .aviso-cena, body.vista-apertada .aviso-cena {
+      display: block; margin: 0 0 12px; padding: 9px 12px; border-radius: 10px; font-size: 13px; font-weight: 700; line-height: 1.4;
+      background: rgba(255,199,44,0.12); border: 1px solid rgba(255,199,44,0.5); color: var(--cream);
+    }
   }
+  .aviso-cena { display: none; }
 
   /* ---------- Modo aula (Fase 2; o geral está em css/aula.css) ---------- */
   /* No passo 1 a pílula do topo some: em algumas abas ela já mostraria o resultado. */
@@ -494,8 +523,10 @@
 
 <button class="panel-toggle" id="controlsToggle" aria-label="Recolher painel de controles" aria-expanded="true" aria-controls="controls">‹</button>
 <button class="panel-toggle" id="statsToggle" aria-label="Recolher painel de resultados" aria-expanded="true" aria-controls="stats">›</button>
+<button type="button" class="hidden" id="letreiroMini" aria-label="Mostrar o letreiro (recolhe a gaveta)" title="Mostrar o letreiro (recolhe a gaveta)">ⓘ</button>
 
 <div id="controls">
+  <p id="avisoCena" class="aviso-cena" role="status" aria-live="polite"></p>
   <p id="hintGaveta"></p>
 
   <div class="tabpanel" data-tab="mmm">
@@ -1147,5 +1178,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase5a"></script>
 <script src="js/comum.js?v=2026-12-fase5a"></script>
 <script src="js/aula.js?v=2026-12-fase5a"></script>
-<script src="js/dados.js?v=2026-12-fase7b"></script>
+<script src="js/dados.js?v=2026-12-fase7c2"></script>
 </body></html>

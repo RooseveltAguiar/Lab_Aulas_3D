@@ -631,6 +631,18 @@
     }
     if (tipo === 'angLivre') return Math.abs(v) > ANGULO_MAX ? 'Use um ângulo entre −1.000.000° e 1.000.000°.' : null;
     if (tipo === 'deslocamento') return Math.abs(v) > DESLOC_MAX ? 'Use um deslocamento entre −1.000 e 1.000 (a base menor sai do desenho).' : null;
+    // Fase 7c (Semelhança): fator k, ângulo de triângulo e escala 1 : E
+    if (tipo === 'fator') {
+      if (!(v > 0)) return `Com k = ${fe(v)} não há cópia: o fator k precisa ser maior que 0 (k = 1: cópia igual; entre 0 e 1: redução).`;
+      if (v > MEDIDA_MAX) return 'Use um fator k de no máximo 1.000.000.';
+      return null;
+    }
+    if (tipo === 'angTri') return v > 0 && v < 180 ? null : `Com ${grau(v)} não existe triângulo: cada ângulo de um triângulo fica entre 0° e 180°.`;
+    if (tipo === 'escala') {
+      if (!(v > 0)) return `A escala 1 : ${fe(v)} não existe: o número E precisa ser maior que 0.`;
+      if (v > 1e9) return 'Use E de no máximo 1.000.000.000.';
+      return null;
+    }
     return null;
   }
   // Escala do DESENHO (as contas usam sempre o valor real). Dentro do que os deslizantes alcançam, 1
@@ -661,6 +673,120 @@
     return { lado: L, perimetro: n * L, apotema: ap, area: n * L * ap / 2, somaInt: (n - 2) * 180, interno: (n - 2) * 180 / n, externo: 360 / n, somaExt: 360 };
   }
   function nomePoligono(n) { return POLY_NAMES[n] || `Polígono de ${Lab.fmt(n, 0)} lados`; }
+
+  // ---------- Semelhança (Fase 7c, 9G7): contas da aba nova ----------
+  // Números das medidas desta aba: até 2 casas, sem zeros no fim (3; 4,5; 3,75). semExato: o texto mostrado é
+  // o valor exato (senão o painel escreve "≈"). Tudo com o valor digitado (sem teto: só o desenho muda de escala).
+  function semN(v, casas) { return fx(v, casas === undefined ? 2 : casas, { enxuto: true }); }
+  function semLer(t) { return Number(String(t).replace(/\./g, '').replace(',', '.').replace('\u2212', '-')); }
+  function semExato(v, casas) { const w = semLer(semN(v, casas)); return Math.abs(w - v) <= 1e-9 * Math.max(1, Math.abs(v)); }
+  function semEq(v, casas) { return (semExato(v, casas) ? '= ' : '≈ ') + semN(v, casas); }
+  function semIgual(a, b) { return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); }
+  // Triângulo pelos lados AB = a, BC = b, CA = c: A = (0, 0), B = (a, 0) e C acima de AB (z < 0 é "para cima" na tela).
+  function semTriLados(a, b, c, nomes) {
+    const r = buildTriangleFromSides(a, b, c, nomes);
+    if (!r.ok) return { ok: false, reason: r.reason, lado: r.lado };
+    const cosA = Math.max(-1, Math.min(1, (a * a + c * c - b * b) / (2 * a * c))), angA = Math.acos(cosA);
+    return { ok: true, pts: [{ x: 0, z: 0 }, { x: a, z: 0 }, { x: c * Math.cos(angA), z: -c * Math.sin(angA) }] };
+  }
+  // Triângulo pelos ângulos A = al e B = be (graus) sobre a base AB = base; C = 180° − A − B.
+  function semTriAngulos(al, be, base) {
+    const ga = 180 - al - be;
+    if (!(al > 0 && be > 0) || !(ga > 1e-9)) return { ok: false, gama: ga };
+    const rad = Math.PI / 180, b = base * Math.sin(be * rad) / Math.sin(ga * rad); // AC, pela lei dos senos
+    return { ok: true, gama: ga, pts: [{ x: 0, z: 0 }, { x: base, z: 0 }, { x: b * Math.cos(al * rad), z: -b * Math.sin(al * rad) }] };
+  }
+  function semAngulosTri(p) { return [angleBetweenDeg(p[2], p[0], p[1]), angleBetweenDeg(p[0], p[1], p[2]), angleBetweenDeg(p[1], p[2], p[0])]; }
+  function semHeron(a, b, c) { const s = (a + b + c) / 2; return Math.sqrt(Math.max(0, s * (s - a) * (s - b) * (s - c))); }
+  // Fator k: figura original (triângulo AB, BC, CA ou retângulo base × altura) e a cópia com cada lado × k.
+  function semFatorCalc(f) {
+    const k = f.k;
+    let r;
+    if (f.fig === 'retangulo') {
+      const b = f.base, h = f.alt;
+      r = { ok: true, nomes: ['AB', 'BC', 'CD', 'DA'], letras: 'ABCD', lados: [b, h, b, h], angulos: [90, 90, 90, 90],
+        pts: [{ x: 0, z: 0 }, { x: b, z: 0 }, { x: b, z: -h }, { x: 0, z: -h }], P: 2 * (b + h), S: b * h };
+    } else {
+      const t = semTriLados(f.ab, f.bc, f.ca);
+      if (!t.ok) return { ok: false, reason: t.reason, lado: t.lado };
+      r = { ok: true, nomes: ['AB', 'BC', 'CA'], letras: 'ABC', lados: [f.ab, f.bc, f.ca], angulos: semAngulosTri(t.pts), pts: t.pts,
+        P: f.ab + f.bc + f.ca, S: semHeron(f.ab, f.bc, f.ca) };
+    }
+    r.k = k; r.ladosK = r.lados.map(l => l * k); r.PK = r.P * k; r.SK = r.S * k * k;
+    r.tipoK = semIgual(k, 1) ? 'igual' : k > 1 ? 'ampliação' : 'redução';
+    return r;
+  }
+  // Duas figuras: semelhantes? Lados em ordem crescente (menor com menor…) e a razão de cada par.
+  function semRazoes(s1, s2) {
+    const a = s1.slice().sort((x, y) => x - y), b = s2.slice().sort((x, y) => x - y);
+    const razoes = a.map((v, i) => b[i] / v);
+    return { a, b, razoes, semelhantes: razoes.every(q => semIgual(q, razoes[0])), k: razoes[0] };
+  }
+  function semComparaLados(l1, l2) {
+    const t1 = semTriLados(l1[0], l1[1], l1[2], ['a', 'b', 'c']), t2 = semTriLados(l2[0], l2[1], l2[2], ['a', 'b', 'c']);
+    const r = { t1, t2, ok: t1.ok && t2.ok };
+    if (r.ok) Object.assign(r, semRazoes(l1, l2));
+    return r;
+  }
+  function semComparaAngulos(a1, a2) {
+    const t1 = semTriAngulos(a1[0], a1[1], 3), t2 = semTriAngulos(a2[0], a2[1], 4.5);
+    const r = { t1, t2, ok: t1.ok && t2.ok };
+    if (r.ok) {
+      const g1 = [a1[0], a1[1], t1.gama].sort((x, y) => x - y), g2 = [a2[0], a2[1], t2.gama].sort((x, y) => x - y);
+      Object.assign(r, { g1, g2, semelhantes: g1.every((v, i) => semIgual(v, g2[i])) });
+    }
+    return r;
+  }
+  function semComparaRet(r1, r2) { return Object.assign({ ok: true }, semRazoes(r1, r2)); }
+  // DE paralelo a BC (D em AB, E em AC) ou ADE oposto pelo vértice A: ADE = r × ABC, com r = AD ÷ AB.
+  // med = 'ade': digitados DE e AE (do triângulo ADE); 'abc': BC e AC. reto: ângulo reto em D e em B.
+  function semParalelaCalc(p) {
+    const AD = p.ad, AB = p.pos === 'oposto' ? p.ab : p.ad + p.db, DB = p.pos === 'oposto' ? null : p.db;
+    const r = AD / AB;
+    let DE, AE, BC, AC, chk;
+    if (p.med === 'abc') {
+      BC = p.bc; AC = p.reto ? Math.hypot(AB, p.bc) : p.ac; DE = BC * r; AE = AC * r;
+      chk = buildTriangleFromSides(AB, BC, AC, ['AB', 'BC', 'CA']);
+    } else {
+      DE = p.de; AE = p.reto ? Math.hypot(AD, p.de) : p.ae; BC = DE / r; AC = AE / r;
+      chk = buildTriangleFromSides(AD, DE, AE, ['AD', 'DE', 'EA']);
+    }
+    if (!chk.ok) return { ok: false, reason: chk.reason, lado: chk.lado, triangulo: p.med === 'abc' ? 'ABC' : 'ADE' };
+    return { ok: true, pos: p.pos, AD, AB, DB, r, k: AB / AD, DE, AE, BC, AC, EC: p.pos === 'oposto' ? null : AC - AE };
+  }
+  // Sombras no mesmo instante: altura ÷ sombra é a mesma para os dois objetos (raios de sol paralelos).
+  function semSombraCalc(s) {
+    const razao = s.h1 / s.s1;
+    const s2 = s.sabe === 'altura' ? s.h2 / razao : s.s2, h2 = s.sabe === 'altura' ? s.h2 : s.s2 * razao;
+    return { razao, h1: s.h1, s1: s.s1, h2, s2, elev: Math.atan2(s.h1, s.s1) * 180 / Math.PI };
+  }
+  // Teorema de Tales: AB e BC na transversal 1; DE (ou o total DF) na transversal 2; k = DE ÷ AB.
+  function semTalesCalc(t) {
+    const k = t.sabe === 'total' ? t.bt / (t.a1 + t.a2) : t.b1 / t.a1;
+    const b1 = t.sabe === 'total' ? k * t.a1 : t.b1, b2 = k * t.a2;
+    return { k, a1: t.a1, a2: t.a2, b1, b2, total: b1 + b2, razao: t.a1 / t.a2 };
+  }
+  // Escala 1 : E (mapa e real nas mesmas unidades): real = mapa × E. Mapa em cm; real digitado em m.
+  function semEscalaCalc(e) {
+    const r = { dir: e.dir, E: e.E };
+    if (e.dir === 'real') { r.realCm = e.real * 100; r.mapa = r.realCm / e.E; }
+    else if (e.dir === 'descobrir') { r.mapa = e.mapa; r.realCm = e.real * 100; r.E = r.realCm / e.mapa; }
+    else if (e.dir === 'area') {
+      r.a = e.a; r.b = e.b; r.areaPlanta = e.a * e.b;
+      r.aReal = e.a * e.E / 100; r.bReal = e.b * e.E / 100; r.areaReal = r.aReal * r.bReal; // m e m²
+    } else { r.mapa = e.mapa; r.realCm = e.mapa * e.E; }
+    return r;
+  }
+  // "150.000 cm = 1.500 m = 1,5 km" (km só a partir de 1 km; abaixo de 1 cm, também em mm)
+  function semDistTexto(cm) {
+    const m = cm / 100, v = [], u = [];
+    if (cm < 1) { v.push(cm * 10); u.push('mm'); }
+    v.push(cm); u.push('cm');
+    if (m >= 0.01) { v.push(m); u.push('m'); }
+    if (m >= 1000) { v.push(m / 1000); u.push('km'); }
+    return v.map((x, i) => (i ? (semExato(x) ? ' = ' : ' ≈ ') : (semExato(x) ? '' : '≈ ')) + semN(x) + ' ' + u[i]).join('');
+  }
+  function semEscalaTexto(E) { return E >= 1 || semIgual(E, 1) ? '1 : ' + semN(E) : semN(1 / E) + ' : 1'; }
   // ===== MATEMÁTICA PURA (fim) =====
 
   // ---------------- Scene setup ----------------
@@ -955,6 +1081,16 @@
       senos: { a: 4, b: 5, c: 6 },
       cossenos: { a: 4, b: 5, c: 6 },
       circulo: { theta: 40, showSinSign: false, showCosSign: false, showTanSign: false, showQuadProj: false }
+    },
+    // Fase 7c: aba Semelhança (9G7); a situação escolhida e as medidas de cada uma (valores reais)
+    sem: {
+      tipo: 'fator', esconder: false,
+      fator: { fig: 'triangulo', ab: 2, bc: 3, ca: 4, base: 3, alt: 2, k: 1.5, pos: 'lado' },
+      compara: { cmp: 'lados', l1: [2, 3, 4], l2: [3, 4.5, 6], a1: [45, 65], a2: [70, 45], r1: [4, 2], r2: [6, 4] },
+      paralela: { pos: 'dentro', ad: 2, db: 3, ab: 5, med: 'ade', de: 1.5, ae: 2.8, bc: 3.75, ac: 7, reto: false },
+      sombras: { nomes: 'estaca', h1: 1.6, s1: 1.2, sabe: 'sombra', s2: 9, h2: 12 },
+      tales: { a1: 3, a2: 5, sabe: 'b1', b1: 4.5, bt: 12 },
+      escala: { dir: 'mapa', E: 25000, mapa: 6, real: 1500, a: 6, b: 3.5 }
     }
   };
 
@@ -1022,8 +1158,8 @@
   // externos e os prolongamentos começam desligados (só poluiriam a figura).
   const VIS_KEYS = ['showVertices', 'showSides', 'showInterior', 'showExterior', 'showExtension', 'showBigLabel'];
   const visByTab = {};
-  ['poligonos', 'triangulos', 'quadrilateros', 'area', 'volume', 'pitagoras', 'relacoes', 'trigonometria'].forEach(t => {
-    const limpa = (t === 'pitagoras' || t === 'relacoes' || t === 'trigonometria');
+  ['poligonos', 'triangulos', 'quadrilateros', 'area', 'volume', 'pitagoras', 'relacoes', 'semelhanca', 'trigonometria'].forEach(t => {
+    const limpa = (t === 'pitagoras' || t === 'relacoes' || t === 'semelhanca' || t === 'trigonometria');
     visByTab[t] = { showVertices: true, showSides: true, showInterior: true, showExterior: !limpa, showExtension: !limpa, showBigLabel: true };
   });
   let lastPts = [];               // the point set actually used in the most recent rebuild
@@ -2840,6 +2976,575 @@
     return rebuildTrigCirculo();
   }
 
+
+  // ================= MODE: SEMELHANÇA (Fase 7c, 9G7) =================
+  // Seis situações (botões do painel): Fator k, Semelhante?, Paralela ao lado, Sombras, Tales e Escala.
+  // Tudo é desenhado no plano da figura (x, z do grupo; "para cima" na tela é −z) e lido de frente na vista 2D
+  // padrão. Nas Sombras, a vista 3D põe os objetos em pé: o grupo da cena gira 90° em x junto com a câmera na
+  // animação 2D ↔ 3D (semPe). Sem alças de arrasto: as medidas vêm das caixas (qualquer número; o desenho muda
+  // de escala com o aviso "desenho reduzido"). "Esconder a resposta" troca o valor pedido por "?" (cena e painel).
+  const SEM_LADO = [0xc8372d, 0x1f6fb2, 0x7c3aed, 0x0f7a55];
+  const SEM_LADO_CSS = ['#c8372d', '#1f6fb2', '#7c3aed', '#0f7a55'];
+  const SEM_ANG = [0xf0891c, 0xffc72c, 0x3ecf8e];
+  const SEM_ANG_CSS = ['#f0891c', '#ffc72c', '#3ecf8e'];
+  const SEM_ORIG = 0x1c4a8a, SEM_COPIA = 0xf0891c;
+  const PRIMO = '\u2032';
+  const SEM_EST = {
+    vert: { color: '#0a1c3a', bg: '#4fc3f7', fontSize: 54, scale: 0.85 },
+    info: { color: '#fdf9f1', bg: 'rgba(10,28,58,0.88)', fontSize: 42, scale: 0.62 },
+    nome: { color: '#fdf9f1', bg: 'rgba(10,28,58,0.72)', fontSize: 38, bold: false, scale: 0.56 },
+    resp: { color: '#0a1c3a', bg: '#ffc72c', fontSize: 44, scale: 0.66 },
+    ok: { color: '#0a1c3a', bg: '#3ecf8e', fontSize: 44, scale: 0.7 },
+    nao: { color: '#fff', bg: '#c8372d', fontSize: 44, scale: 0.7 },
+    medida: { color: '#0a1c3a', bg: '#d7f5e6', fontSize: 42, scale: 0.62 },
+    k: { color: '#0a1c3a', bg: '#ffc72c', fontSize: 50, scale: 0.78 },
+  };
+  let semUltimo = null;   // o que a última reconstrução desenhou (pontos no grupo da figura; usado pelos testes)
+  let semPe = 0;          // Sombras: 0 = deitado (vista 2D), 1 = em pé (vista 3D); a animação passa pelo meio
+  let semCena = null;     // grupo da cena das Sombras (gira com semPe)
+  const semLadoEst = (i) => ({ color: '#fff', bg: SEM_LADO_CSS[i % 4], fontSize: 44, scale: 0.65 });
+  const semAngEst = (i) => ({ color: '#0a1c3a', bg: SEM_ANG_CSS[i % 3], fontSize: 40, scale: 0.6 });
+  const SEM_ESCONDE = '?';
+  let semRotK = 1; // rótulos desta aba: 1,25 × no celular (área da cena estreita), como foi medido nos testes
+  function semTxt(g, texto, x, z, est, y) {
+    const s = makeTextSprite(texto, semRotK === 1 ? est : Object.assign({}, est, { scale: (est.scale || 1) * semRotK }));
+    s.position.set(x, y === undefined ? 0.3 : y, z);
+    s.userData.semTexto = texto;
+    g.add(s);
+    return s;
+  }
+  // rótulo de um segmento PQ, do lado de fora (longe do ponto c), afastado o bastante para não cobrir a linha
+  function semRotSeg(g, p, q, c, texto, est, folga) {
+    const m = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 };
+    let nx = -(q.z - p.z), nz = q.x - p.x; const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l;
+    if (nx * (m.x - c.x) + nz * (m.z - c.z) < 0) { nx = -nx; nz = -nz; }
+    const s = semTxt(g, texto, m.x, m.z, est, 0.16);
+    const d = (folga === undefined ? 0.1 : folga) + 1.2 * (Math.abs(nx) * s.scale.x / 2 + Math.abs(nz) * s.scale.y / 2);
+    s.position.x += nx * d; s.position.z += nz * d;
+    return s;
+  }
+  // letra de um vértice, para fora da figura (a partir do centro c)
+  function semLetra(g, p, c, letra) {
+    let dx = p.x - c.x, dz = p.z - c.z; const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+    return semTxt(g, letra, p.x + dx * 0.42, p.z + dz * 0.42, SEM_EST.vert, 0.4);
+  }
+  function semSeg(g, p, q, cor, raio) { const m = makeEdgeCylinder({ x: p.x, y: 0, z: p.z }, { x: q.x, y: 0, z: q.z }, raio || 0.045, cor); g.add(m); return m; }
+  function semPonto(g, p, r) { const m = sphereMesh(r || 0.085, VERTEX_MAT); m.position.set(p.x, 0, p.z); g.add(m); return m; }
+  function semPreenche(g, pts, cor, op) {
+    const sh = new THREE.Shape();
+    pts.forEach((p, i) => (i ? sh.lineTo(p.x, p.z) : sh.moveTo(p.x, p.z)));
+    sh.closePath();
+    const geo = new THREE.ShapeGeometry(sh); geo.rotateX(Math.PI / 2);
+    const m = new THREE.Mesh(geo, sharedStdMat(cor, { transparent: true, opacity: op, side: THREE.DoubleSide, roughness: 0.6, metalness: 0.05, depthWrite: false }));
+    m.position.y = -0.01; g.add(m); return m;
+  }
+  // arco do ângulo em V entre VP e VQ (o menor), com o valor ao lado
+  function semArco(g, V, P, Q, raio, i, texto) {
+    const a1 = Math.atan2(P.z - V.z, P.x - V.x), a2 = Math.atan2(Q.z - V.z, Q.x - V.x);
+    const { mesh, midAngle } = makeArc(V, a1, a2, raio, SEM_ANG[i % 3], 0.02);
+    if (mesh) g.add(mesh);
+    if (texto) {
+      const s = semTxt(g, texto, V.x, V.z, semAngEst(i), 0.24);
+      const d = raio + 0.12 + 1.1 * (Math.abs(Math.cos(midAngle)) * s.scale.x / 2 + Math.abs(Math.sin(midAngle)) * s.scale.y / 2);
+      s.position.x += d * Math.cos(midAngle); s.position.z += d * Math.sin(midAngle);
+    }
+  }
+  function semReto(g, V, P, Q, tam, cor) { // marca de ângulo reto em V, entre VP e VQ
+    const u = { x: P.x - V.x, z: P.z - V.z }, w = { x: Q.x - V.x, z: Q.z - V.z }, lu = Math.hypot(u.x, u.z) || 1, lw = Math.hypot(w.x, w.z) || 1;
+    addRightAngleMarker(g, V, { x: u.x / lu, z: u.z / lu }, { x: w.x / lw, z: w.z / lw }, tam, cor || 0xfdf9f1, 0.03);
+  }
+  function semCaixaPts(pts) {
+    const b = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+    pts.forEach(p => { b.x0 = Math.min(b.x0, p.x); b.x1 = Math.max(b.x1, p.x); b.z0 = Math.min(b.z0, p.z); b.z1 = Math.max(b.z1, p.z); });
+    b.w = b.x1 - b.x0; b.h = b.z1 - b.z0; return b;
+  }
+  // Escala do desenho desta aba: a cena inteira (as duas figuras, os objetos, as retas) fica sempre com o mesmo
+  // tamanho no mundo (SEM_ALVO), qualquer que seja o número digitado: os rótulos têm sempre o mesmo tamanho em
+  // relação à cena. Todas as medidas aparecem nos rótulos e no painel; a proporção entre as partes é exata.
+  const SEM_ALVO = 8;
+  function semEscalaDesenho(chave, S) {
+    const k = S > 0 && isFinite(S) ? SEM_ALVO / S : 1;
+    escalaFig[chave] = k; escalaAtual = k; escalaNota = ''; FX.escala = S > 0 && isFinite(S) ? S : 1;
+    return k;
+  }
+  const semCentro = (pts) => ({ x: pts.reduce((s, p) => s + p.x, 0) / pts.length, z: pts.reduce((s, p) => s + p.z, 0) / pts.length });
+  // Duas figuras (medidas reais) lado a lado ou uma embaixo da outra (a que deixa as figuras maiores na área livre:
+  // no celular em pé, uma embaixo da outra), centradas, com um vão para o rótulo do meio; devolve-as no desenho.
+  // folga: espaço (em unidades da cena) que os rótulos de fora ocupam além das figuras.
+  function semAreaLivre() { const { w, h } = containerSize(), f = freeInsetsPx(); return { w: Math.max(80, w - f.l - f.r), h: Math.max(80, h - f.t - f.b) }; }
+  function semLadoALado(P0, Q0, chave) {
+    const b1 = semCaixaPts(P0), b2 = semCaixaPts(Q0), m = Math.max(b1.w, b2.w, b1.h, b2.h);
+    // vão = 1/4 do comprimento total (cerca de 2 unidades da cena depois da escala: cabe o rótulo "× k" e os das bordas)
+    const gH = (b1.w + b2.w) / 3, gV = (b1.h + b2.h) / 3;
+    const H = { w: b1.w + gH + b2.w, h: Math.max(b1.h, b2.h) }, V = { w: Math.max(b1.w, b2.w), h: b1.h + gV + b2.h };
+    const A = semAreaLivre(), folga = 0.35 * m;
+    const vertical = Math.min(A.w / (V.w + folga * 2.2), A.h / (V.h + folga)) > 1.08 * Math.min(A.w / (H.w + folga), A.h / (H.h + folga * 2.2));
+    const T = vertical ? V : H, gap = vertical ? gV : gH;
+    const kd = semEscalaDesenho(chave, Math.max(T.w, T.h));
+    let sx1, sz1, sx2, sz2;
+    if (vertical) { sx1 = -(b1.x0 + b1.x1) / 2; sz1 = -T.h / 2 - b1.z0; sx2 = -(b2.x0 + b2.x1) / 2; sz2 = -T.h / 2 + b1.h + gap - b2.z0; }
+    else { sx1 = -T.w / 2 - b1.x0; sz1 = -(b1.z0 + b1.z1) / 2; sx2 = -T.w / 2 + b1.w + gap - b2.x0; sz2 = -(b2.z0 + b2.z1) / 2; }
+    const P = P0.map(p => ({ x: (p.x + sx1) * kd, z: (p.z + sz1) * kd })), Q = Q0.map(p => ({ x: (p.x + sx2) * kd, z: (p.z + sz2) * kd }));
+    const meio = vertical ? { x: 0, z: (-T.h / 2 + b1.h + gap / 2) * kd } : { x: (-T.w / 2 + b1.w + gap / 2) * kd, z: 0 };
+    return { P, Q, kd, vertical, meio, bP: semCaixaPts(P), bQ: semCaixaPts(Q) };
+  }
+  const semLinha = (lab, val, cls) => `<div class="stat-line"><span class="lab">${lab}</span><span class="num${cls ? ' ' + cls : ''}">${val}</span></div>`;
+  const semCaixaF = (html) => `<div class="formula-box">${html}</div>`;
+  const semG = (v) => fx(v, 1, { enxuto: true, milhar: Math.abs(v) >= 10000 }) + '°';
+
+  // ---------- Fator k ----------
+  function semDesenhaFator(g, S) {
+    const f = S.fator, c = semFatorCalc(f), esc = S.esconder, tri = f.fig !== 'retangulo';
+    ['semFatAbSlider', 'semFatBcSlider', 'semFatCaSlider'].forEach((id, i) => erroFigura(id, tri && !c.ok && i === c.lado ? 'Não existe triângulo: ' + c.reason : ''));
+    infoCaixa('semKSlider', c.ok && (f.k > 20 || f.k < 0.05) ? `Com k = ${semN(f.k)}, uma figura fica bem menor que a outra no desenho: as medidas das duas estão no painel.` : '');
+    if (!c.ok) {
+      return { esmaecido: 'sem-fator', aviso: `Não existe triângulo com ${fe(f.ab)}, ${fe(f.bc)} e ${fe(f.ca)}`, titulo: 'Fator k', nome: null,
+        banner: [`✗ Não existe triângulo com ${fe(f.ab)}, ${fe(f.bc)} e ${fe(f.ca)}: ${c.reason}`, 'fail'], painel: '' };
+    }
+    const k = f.k;
+    let Q0 = c.pts.map(p => ({ x: p.x * k, z: p.z * k }));
+    if (f.pos === 'girada') { const a = -120 * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a); Q0 = Q0.map(p => ({ x: p.x * ca - p.z * sa, z: p.x * sa + p.z * ca })); }
+    else if (f.pos === 'refletida') Q0 = Q0.map(p => ({ x: -p.x, z: p.z }));
+    const L = semLadoALado(c.pts, Q0, 'sem-fator'), P = L.P, Q = L.Q, n = P.length;
+    guardarTriValido('sem-fator', P.map(p => ({ x: p.x / L.kd, z: p.z / L.kd })));
+    const cP = semCentro(P), cQ = semCentro(Q);
+    semPreenche(g, P, SEM_ORIG, 0.22); semPreenche(g, Q, SEM_COPIA, 0.22);
+    const menor = Math.min(...c.lados) * L.kd, arcR = Math.max(0.18, Math.min(0.5, 0.3 * menor)), arcRQ = Math.max(0.18, Math.min(0.5, 0.3 * menor * k));
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n, h = (i - 1 + n) % n;
+      semSeg(g, P[i], P[j], SEM_LADO[i]); semSeg(g, Q[i], Q[j], SEM_LADO[i]);
+      semRotSeg(g, P[i], P[j], cP, semN(c.lados[i]), semLadoEst(i));
+      semRotSeg(g, Q[i], Q[j], cQ, esc ? SEM_ESCONDE : semN(c.ladosK[i]), semLadoEst(i));
+      semPonto(g, P[i]); semPonto(g, Q[i]);
+      semLetra(g, P[i], cP, c.letras[i]); semLetra(g, Q[i], cQ, c.letras[i] + PRIMO);
+      if (tri) {
+        semArco(g, P[i], P[h], P[j], arcR, i, menor >= 0.9 ? semG(c.angulos[i]) : null);
+        semArco(g, Q[i], Q[h], Q[j], arcRQ, i, menor * k >= 0.9 ? semG(semAngulosTri(Q)[i]) : null);
+      } else { semReto(g, P[i], P[h], P[j], Math.min(0.22, 0.25 * menor)); semReto(g, Q[i], Q[h], Q[j], Math.min(0.22, 0.25 * menor * k)); }
+    }
+    // perímetro e área: embaixo de cada figura (lado a lado) ou à direita dela (uma embaixo da outra)
+    const medidas = (b, linhas) => linhas.forEach(([t, est], i) => {
+      const s = semTxt(g, t, (b.x0 + b.x1) / 2, Math.max(L.bP.z1, L.bQ.z1) + 0.9 + i * 0.5, est);
+      if (L.vertical) { s.position.x = b.x1 + 0.75 + 1.1 * s.scale.x / 2; s.position.z = (b.z0 + b.z1) / 2 + (i - 0.5) * 0.5; }
+    });
+    medidas(L.bP, [[`P = ${semN(c.P)}`, SEM_EST.medida], [`S ${semEq(c.S)}`, SEM_EST.medida]]);
+    medidas(L.bQ, [[esc ? `P${PRIMO} = ${SEM_ESCONDE}` : `P${PRIMO} ${semEq(c.PK)}`, esc ? SEM_EST.medida : SEM_EST.resp], [esc ? `S${PRIMO} = ${SEM_ESCONDE}` : `S${PRIMO} ${semEq(c.SK)}`, esc ? SEM_EST.medida : SEM_EST.resp]]);
+    semTxt(g, `× ${semN(k)}`, L.meio.x, L.meio.z, SEM_EST.k);
+    semUltimo = { tipo: 'fator', P, Q, kd: L.kd, vertical: L.vertical };
+    const nomeF = tri ? 'Triângulos' : 'Retângulos', tipoK = c.tipoK === 'igual' ? 'mesmo tamanho' : c.tipoK;
+    const o = (v) => (esc ? SEM_ESCONDE : v);
+    let h = semLinha('Fator k', `${semN(k)} (${tipoK})`, 'yellow');
+    c.nomes.forEach((nm, i) => {
+      const nm2 = nm.split('').join(PRIMO) + PRIMO;
+      h += semLinha(`${nm} → ${nm2}`, `${semN(c.lados[i])} → ${o(semN(c.ladosK[i]))}`);
+    });
+    h += semLinha(`Razão de cada par (${c.nomes[0].split('').join(PRIMO) + PRIMO} ÷ ${c.nomes[0]}…)`, o(semN(k)), 'yellow');
+    if (tri) c.letras.split('').forEach((Lt, i) => { h += semLinha(`Ângulo ${Lt} = ângulo ${Lt}${PRIMO}`, semG(c.angulos[i]), 'orange'); });
+    else h += semLinha('Ângulos', 'todos de 90° nas duas', 'orange');
+    h += semLinha('Perímetro P', semN(c.P)) + semLinha(`P${PRIMO} = k × P`, o(`${semN(k)} × ${semN(c.P)} ${semEq(c.PK)}`), 'green');
+    h += semLinha('Área S', semEq(c.S).replace(/^= /, '')) + semLinha(`S${PRIMO} = k² × S`, o(`${semN(k)}² × ${semExato(c.S) ? semN(c.S) : 'S'} ${semEq(c.SK)}`), 'green');
+    h += semCaixaF('Figuras semelhantes: <b>ângulos iguais</b> e <b>lados proporcionais</b> (todos × k).<br>Perímetro × k · área × k × k = k²<br>k maior que 1: ampliação · entre 0 e 1: redução');
+    return { titulo: 'Fator k', nome: `${nomeF} semelhantes · k = ${semN(k)} (${tipoK})`, painel: h, banner: null };
+  }
+
+  // ---------- Semelhante? (duas figuras) ----------
+  function semPosto(v) { // posição de cada valor na ordem crescente (menor = 0)
+    const idx = v.map((x, i) => i).sort((a, b) => v[a] - v[b] || a - b), r = [];
+    idx.forEach((i, p) => { r[i] = p; });
+    return r;
+  }
+  function semDesenhaCompara(g, S) {
+    const C = S.compara, esc = S.esconder, NOMES = ['menor', 'médio', 'maior'];
+    let r, P0, Q0, nomeF, rotulos1, rotulos2, linhas = [], h = '', titulo = 'Semelhante?';
+    if (C.cmp === 'angulos') {
+      r = semComparaAngulos(C.a1, C.a2); nomeF = 'triângulos pelos ângulos';
+      [[C.a1, r.t1, ['semCmpG1aSlider', 'semCmpG1bSlider'], 1], [C.a2, r.t2, ['semCmpG2aSlider', 'semCmpG2bSlider'], 2]].forEach(([a, t, ids, n]) => {
+        erroFigura(ids[0], '');
+        erroFigura(ids[1], t.ok ? '' : `Não existe triângulo ${n} com ângulos de ${fe(a[0])}° e ${fe(a[1])}°: ${fe(a[0])}° + ${fe(a[1])}° = ${fe(a[0] + a[1])}°, e os três ângulos de um triângulo somam 180°.`);
+      });
+      if (!r.ok) {
+        const qual = !r.t1.ok ? 1 : 2, a = qual === 1 ? C.a1 : C.a2;
+        return { titulo, nome: null, painel: '', banner: [`✗ Não existe triângulo ${qual} com ângulos de ${fe(a[0])}° e ${fe(a[1])}°: a soma dos três ângulos de um triângulo é 180°.`, 'fail'],
+          vazio: `Não existe triângulo ${qual} com ângulos de ${fe(a[0])}° e ${fe(a[1])}°` };
+      }
+      P0 = r.t1.pts; Q0 = r.t2.pts;
+    } else if (C.cmp === 'retangulos') {
+      r = semComparaRet(C.r1, C.r2); nomeF = 'retângulos';
+      P0 = [{ x: 0, z: 0 }, { x: C.r1[0], z: 0 }, { x: C.r1[0], z: -C.r1[1] }, { x: 0, z: -C.r1[1] }];
+      Q0 = [{ x: 0, z: 0 }, { x: C.r2[0], z: 0 }, { x: C.r2[0], z: -C.r2[1] }, { x: 0, z: -C.r2[1] }];
+    } else {
+      r = semComparaLados(C.l1, C.l2); nomeF = 'triângulos pelos lados';
+      [[r.t1, ['semCmpL1aSlider', 'semCmpL1bSlider', 'semCmpL1cSlider'], 1], [r.t2, ['semCmpL2aSlider', 'semCmpL2bSlider', 'semCmpL2cSlider'], 2]].forEach(([t, ids, n]) => {
+        ids.forEach((id, i) => erroFigura(id, !t.ok && i === t.lado ? `Não existe triângulo ${n}: ${t.reason}` : ''));
+      });
+      if (!r.ok) {
+        const qual = !r.t1.ok ? 1 : 2, l = qual === 1 ? C.l1 : C.l2, t = qual === 1 ? r.t1 : r.t2;
+        return { titulo, nome: null, painel: '', banner: [`✗ Não existe triângulo ${qual} com lados ${fe(l[0])}, ${fe(l[1])} e ${fe(l[2])}: ${t.reason}`, 'fail'],
+          vazio: `Não existe triângulo ${qual} com lados ${fe(l[0])}, ${fe(l[1])} e ${fe(l[2])}` };
+      }
+      P0 = r.t1.pts; Q0 = r.t2.pts;
+    }
+    const L = semLadoALado(P0, Q0, 'sem-compara'), P = L.P, Q = L.Q, cP = semCentro(P), cQ = semCentro(Q);
+    semPreenche(g, P, SEM_ORIG, 0.22); semPreenche(g, Q, SEM_COPIA, 0.22);
+    const desenhaLados = (pts, cc, lados, letras) => {
+      const n = pts.length, posto = semPosto(lados.slice(0, n === 4 ? 2 : 3));
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n, cor = n === 4 ? posto[i % 2] : posto[i];
+        semSeg(g, pts[i], pts[j], SEM_LADO[cor]);
+        if (n === 3 || i < 2) semRotSeg(g, pts[i], pts[j], cc, semN(lados[i % lados.length]), semLadoEst(cor));
+        semPonto(g, pts[i]);
+        semLetra(g, pts[i], cc, letras[i]);
+      }
+    };
+    const menorD = (pts) => Math.min(...pts.map((p, i) => dist(p, pts[(i + 1) % pts.length])));
+    if (C.cmp === 'angulos') {
+      [[P, cP, C.a1, r.t1.gama, 'ABC'], [Q, cQ, C.a2, r.t2.gama, 'DEF']].forEach(([pts, cc, a, ga, let3]) => {
+        const ang = [a[0], a[1], ga], posto = semPosto(ang), arcR = Math.max(0.2, Math.min(0.55, 0.3 * menorD(pts)));
+        for (let i = 0; i < 3; i++) {
+          semSeg(g, pts[i], pts[(i + 1) % 3], 0xe0483e); semPonto(g, pts[i]); semLetra(g, pts[i], cc, let3[i]);
+          semArco(g, pts[i], pts[(i + 2) % 3], pts[(i + 1) % 3], arcR, posto[i], i === 2 && esc ? SEM_ESCONDE : semG(ang[i]));
+        }
+      });
+      if (!esc) {
+        linhas.push([`Triângulo 1: ${r.g1.map(semG).join(', ')}`, SEM_EST.info], [`Triângulo 2: ${r.g2.map(semG).join(', ')}`, SEM_EST.info]);
+        linhas.push(r.semelhantes ? ['✓ Semelhantes: os três ângulos são iguais', SEM_EST.ok] : ['✗ Não são semelhantes: os ângulos não são os mesmos', SEM_EST.nao]);
+      }
+      h += semLinha('Triângulo ABC', `${semG(C.a1[0])}, ${semG(C.a1[1])} e C ${esc ? '= ?' : '= ' + semG(r.t1.gama)}`);
+      h += semLinha('Triângulo DEF', `${semG(C.a2[0])}, ${semG(C.a2[1])} e F ${esc ? '= ?' : '= ' + semG(r.t2.gama)}`);
+      h += semLinha('Terceiro ângulo', esc ? SEM_ESCONDE : `180° − ${semG(C.a1[0])} − ${semG(C.a1[1])} = ${semG(r.t1.gama)}`, 'orange');
+      h += semLinha('Conclusão', esc ? SEM_ESCONDE : (r.semelhantes ? '✓ semelhantes' : '✗ não semelhantes'), r.semelhantes ? 'green' : 'red');
+      h += semCaixaF('Dois triângulos são semelhantes quando têm os <b>três ângulos iguais</b> (dois iguais já bastam: o terceiro é 180° menos os outros dois). O tamanho não importa.');
+    } else {
+      const quad = C.cmp === 'retangulos';
+      desenhaLados(P, cP, quad ? C.r1 : C.l1, quad ? 'ABCD' : 'ABC');
+      desenhaLados(Q, cQ, quad ? C.r2 : C.l2, quad ? 'EFGH' : 'DEF');
+      if (quad) [P, Q].forEach(pts => { const t = Math.min(0.22, 0.25 * menorD(pts)); for (let i = 0; i < 4; i++) semReto(g, pts[i], pts[(i + 3) % 4], pts[(i + 1) % 4], t); });
+      else [P, Q].forEach((pts) => { const arcR = Math.max(0.18, Math.min(0.45, 0.28 * menorD(pts))); for (let i = 0; i < 3; i++) semArco(g, pts[i], pts[(i + 2) % 3], pts[(i + 1) % 3], arcR, 0, null); });
+      const nomesR = quad ? ['menor', 'maior'] : NOMES;
+      if (!esc) {
+        r.a.forEach((v, i) => linhas.push([`${nomesR[i]}: ${semN(r.b[i])} ÷ ${semN(v)} ${semEq(r.razoes[i])}`, semLadoEst(i)]));
+        linhas.push(r.semelhantes ? [`✓ Semelhantes: k ${semEq(r.k)}`, SEM_EST.ok] : ['✗ Não são semelhantes: as razões são diferentes', SEM_EST.nao]);
+      }
+      const f1 = quad ? `${semN(C.r1[0])} por ${semN(C.r1[1])}` : C.l1.map(v => semN(v)).join(', '), f2 = quad ? `${semN(C.r2[0])} por ${semN(C.r2[1])}` : C.l2.map(v => semN(v)).join(', ');
+      h += semLinha(quad ? 'Retângulo 1' : 'Triângulo 1', f1) + semLinha(quad ? 'Retângulo 2' : 'Triângulo 2', f2);
+      if (quad) h += semLinha('Ângulos', 'todos de 90° nos dois', 'orange');
+      r.a.forEach((v, i) => { h += semLinha(`${nomesR[i]} ÷ ${nomesR[i]}`, esc ? SEM_ESCONDE : `${semN(r.b[i])} ÷ ${semN(v)} ${semEq(r.razoes[i])}`, 'yellow'); });
+      h += semLinha('Conclusão', esc ? SEM_ESCONDE : (r.semelhantes ? `✓ semelhantes (k ${semEq(r.k)})` : '✗ não semelhantes'), r.semelhantes ? 'green' : 'red');
+      h += semCaixaF(quad
+        ? 'Retângulos têm sempre os 4 ângulos de 90°, mas isso <b>não basta</b>: só são semelhantes se os lados correspondentes (menor com menor, maior com maior) tiverem a mesma razão.'
+        : 'Compare <b>menor com menor, médio com médio, maior com maior</b>. Semelhantes: as três razões são iguais (todos os lados × k). Somar o mesmo número aos lados não dá figura semelhante.');
+    }
+    const z0 = Math.max(L.bP.z1, L.bQ.z1) + 0.95;
+    linhas.forEach(([t, est], i) => semTxt(g, t, L.vertical ? 0 : L.meio.x, z0 + i * 0.48, est));
+    semUltimo = { tipo: 'compara', P, Q, kd: L.kd, r, vertical: L.vertical };
+    return { titulo, nome: 'Semelhantes? Comparar ' + nomeF, painel: h, banner: null };
+  }
+
+  // ---------- Paralela a um lado (ADE e ABC) ----------
+  function semDesenhaParalela(g, S) {
+    const p = S.paralela, c = semParalelaCalc(p), esc = S.esconder, oposto = p.pos === 'oposto';
+    const ids = { AD: 'semParAdSlider', DE: 'semParDeSlider', EA: 'semParAeSlider', AB: oposto ? 'semParAbSlider' : 'semParDbSlider', BC: 'semParBcSlider', CA: 'semParAcSlider' };
+    Object.values(ids).forEach(id => erroFigura(id, ''));
+    if (!c.ok) {
+      const nm = (c.triangulo === 'ADE' ? ['AD', 'DE', 'EA'] : ['AB', 'BC', 'CA'])[c.lado];
+      erroFigura(ids[nm], `Não existe triângulo ${c.triangulo}: ${c.reason}`);
+      return { esmaecido: 'sem-paralela', aviso: `Não existe triângulo ${c.triangulo} com essas medidas`, titulo: 'Paralela ao lado', nome: null,
+        banner: [`✗ Não existe triângulo ${c.triangulo}: ${c.reason}`, 'fail'], painel: '' };
+    }
+    const xa = (c.AB * c.AB - c.AC * c.AC + c.BC * c.BC) / (2 * c.BC), za = -Math.sqrt(Math.max(0, c.AB * c.AB - xa * xa));
+    const A0 = { x: xa, z: za }, B0 = { x: 0, z: 0 }, C0 = { x: c.BC, z: 0 }, sg = oposto ? -1 : 1;
+    const D0 = { x: A0.x + sg * c.r * (B0.x - A0.x), z: A0.z + sg * c.r * (B0.z - A0.z) }, E0 = { x: A0.x + sg * c.r * (C0.x - A0.x), z: A0.z + sg * c.r * (C0.z - A0.z) };
+    const bb = semCaixaPts([A0, B0, C0, D0, E0]);
+    const kd = semEscalaDesenho('sem-paralela', Math.max(bb.w, bb.h));
+    const cx = (bb.x0 + bb.x1) / 2, cz = (bb.z0 + bb.z1) / 2, T = (q) => ({ x: (q.x - cx) * kd, z: (q.z - cz) * kd });
+    const A = T(A0), B = T(B0), C = T(C0), D = T(D0), E = T(E0);
+    guardarTriValido('sem-paralela', [A, B, C].map(q => ({ x: q.x / kd, z: q.z / kd })));
+    semPreenche(g, [A, B, C], SEM_ORIG, 0.18); semPreenche(g, [A, D, E], SEM_COPIA, 0.32);
+    semSeg(g, A, B, 0xe0483e); semSeg(g, B, C, 0xe0483e); semSeg(g, C, A, 0xe0483e);
+    if (oposto) { semSeg(g, A, D, 0xf0891c); semSeg(g, A, E, 0xf0891c); }
+    semSeg(g, D, E, 0xf0891c, 0.055);
+    const cABC = semCentro([A, B, C]), cADE = semCentro([A, D, E]);
+    [A, B, C, D, E].forEach(q => semPonto(g, q));
+    if (oposto) {
+      // A fica entre os dois triângulos: a letra vai para o lado livre (entre as semirretas AB e AE)
+      const uB = { x: B.x - A.x, z: B.z - A.z }, uC = { x: C.x - A.x, z: C.z - A.z }, lB = Math.hypot(uB.x, uB.z), lC = Math.hypot(uC.x, uC.z);
+      const dA = { x: uB.x / lB - uC.x / lC, z: uB.z / lB - uC.z / lC };
+      semLetra(g, A, { x: A.x - dA.x, z: A.z - dA.z }, 'A');
+      semLetra(g, B, cABC, 'B'); semLetra(g, C, cABC, 'C'); semLetra(g, D, cADE, 'D'); semLetra(g, E, cADE, 'E');
+    } else [[A, 'A'], [B, 'B'], [C, 'C'], [D, 'D'], [E, 'E']].forEach(([q, l]) => semLetra(g, q, cABC, l));
+    const calcAde = p.med !== 'abc'; // digitados no ADE: calcula BC, AC (e EC)
+    const val = (v, calculado) => (calculado && esc ? SEM_ESCONDE : semN(v));
+    const est = (calculado) => (calculado ? (esc ? SEM_EST.info : SEM_EST.resp) : SEM_EST.info);
+    const rot = (P1, P2, cc, nome, v, calculado) => semRotSeg(g, P1, P2, cc, `${nome} = ${val(v, calculado)}`, est(calculado));
+    const aeCalc = !calcAde || p.reto, acCalc = calcAde || p.reto;
+    if (!oposto) {
+      rot(A, D, cABC, 'AD', c.AD, false); rot(D, B, cABC, 'DB', c.DB, false);
+      rot(A, E, cABC, 'AE', c.AE, !calcAde); rot(E, C, cABC, 'EC', c.EC, true);
+      rot(D, E, A, 'DE', c.DE, !calcAde); rot(B, C, A, 'BC', c.BC, calcAde);
+    } else {
+      rot(A, D, cADE, 'AD', c.AD, false); rot(A, B, cABC, 'AB', c.AB, false);
+      rot(A, E, cADE, 'AE', c.AE, !calcAde); rot(A, C, cABC, 'AC', c.AC, calcAde);
+      rot(D, E, A, 'DE', c.DE, !calcAde); rot(B, C, A, 'BC', c.BC, calcAde);
+    }
+    if (p.reto) { const t = Math.min(0.24, 0.3 * Math.min(dist(A, D), dist(D, E)) + 0.02); semReto(g, D, A, E, t); semReto(g, B, A, C, Math.min(0.28, 0.3 * Math.min(dist(A, B), dist(B, C)))); }
+    semUltimo = { tipo: 'paralela', A, B, C, D, E, kd, c };
+    const o = (v, calculado) => (calculado && esc ? SEM_ESCONDE : v);
+    let h = semLinha('Razão r = AD ÷ AB', `${semN(c.AD)} ÷ ${semN(c.AB)} ${semEq(c.r)}`, 'yellow') + semLinha('Fator k = AB ÷ AD', semEq(c.k).replace(/^= /, ''), 'yellow');
+    h += semLinha('AD', semN(c.AD)) + (oposto ? semLinha('AB', semN(c.AB)) : semLinha('DB', semN(c.DB)) + semLinha('AB = AD + DB', semN(c.AB)));
+    if (calcAde) {
+      h += semLinha('DE', semN(c.DE)) + semLinha('AE', p.reto ? `√(AD² + DE²) ${semEq(c.AE)}` : semN(c.AE));
+      h += semLinha('BC = DE × AB ÷ AD', o(`${semN(c.DE)} × ${semN(c.AB)} ÷ ${semN(c.AD)} ${semEq(c.BC)}`, true), 'green');
+      h += semLinha('AC = AE × AB ÷ AD', o(`${semN(c.AE)} × ${semN(c.AB)} ÷ ${semN(c.AD)} ${semEq(c.AC)}`, true), 'green');
+    } else {
+      h += semLinha('BC', semN(c.BC)) + semLinha('AC', p.reto ? `√(AB² + BC²) ${semEq(c.AC)}` : semN(c.AC));
+      h += semLinha('DE = BC × AD ÷ AB', o(`${semN(c.BC)} × ${semN(c.AD)} ÷ ${semN(c.AB)} ${semEq(c.DE)}`, true), 'green');
+      h += semLinha('AE = AC × AD ÷ AB', o(`${semN(c.AC)} × ${semN(c.AD)} ÷ ${semN(c.AB)} ${semEq(c.AE)}`, true), 'green');
+    }
+    if (!oposto) {
+      h += semLinha('EC = AC − AE', o(semEq(c.EC).replace(/^= /, ''), true), 'green');
+      h += semLinha('Tales: AD ÷ DB', `${semN(c.AD)} ÷ ${semN(c.DB)} ${semEq(c.AD / c.DB)}`) + semLinha('Tales: AE ÷ EC', o(`${semN(c.AE)} ÷ ${semN(c.EC)} ${semEq(c.AE / c.EC)}`, true));
+    }
+    h += semCaixaF(oposto
+      ? 'Os ângulos em A são opostos pelo vértice (iguais) e, com DE paralelo a BC, os outros também são iguais: <b>ADE e ABC são semelhantes</b>. AD corresponde a AB, AE a AC e DE a BC.'
+      : 'DE paralelo a BC: o ângulo A é comum e os ângulos em D e E são iguais aos de B e C. <b>ADE e ABC são semelhantes</b>: AD ÷ AB = AE ÷ AC = DE ÷ BC. Cuidado: AD corresponde a AB (o lado inteiro), não a DB.');
+    return { titulo: 'Paralela ao lado', nome: oposto ? 'Triângulos ADE e ABC opostos pelo vértice A' : 'DE paralelo a BC: o triângulo ADE é semelhante ao ABC', painel: h, banner: null };
+  }
+
+  // ---------- Sombras ----------
+  const SEM_NOMES = { estaca: ['estaca', 'poste'], pessoa: ['pessoa', 'árvore'], torre: ['vara', 'torre'] };
+  // objeto em pé (no grupo da cena, "para cima" = −z): forma simples conforme o nome; x = pé, h = altura (desenho)
+  function semObjeto(cena, tipo, x, h) {
+    const add = (m) => { cena.add(m); return m; };
+    if (tipo === 'pessoa') {
+      const r = Math.min(0.14, 0.08 * h + 0.03);
+      add(makeEdgeCylinder({ x, y: 0, z: 0 }, { x, y: 0, z: -0.82 * h }, r, 0x4fc3f7));
+      add(sphereMesh(Math.min(0.09 * h, 0.5), sharedStdMat(0xf2c9a0))).position.set(x, 0, -0.91 * h);
+      return Math.max(r, 0.09 * h);
+    }
+    if (tipo === 'árvore') {
+      const rc = Math.min(0.22 * h, 1.1), rt = Math.min(0.09, 0.04 * h + 0.03);
+      add(makeEdgeCylinder({ x, y: 0, z: 0 }, { x, y: 0, z: -(h - rc) }, rt, 0x8b5a2b));
+      add(sphereMesh(rc, sharedStdMat(0x2f9e5a, { roughness: 0.8, metalness: 0 }))).position.set(x, 0, -(h - rc));
+      return rc;
+    }
+    if (tipo === 'torre') {
+      const w = Math.min(0.14 * h, 0.9), hb = 0.78 * h;
+      const corpo = add(new THREE.Mesh(new THREE.BoxGeometry(w, w, hb), sharedStdMat(0xe8e1d0, { roughness: 0.8, metalness: 0 })));
+      corpo.position.set(x, 0, -hb / 2);
+      const teto = add(new THREE.Mesh(new THREE.ConeGeometry(w * 0.72, h - hb, 4), sharedStdMat(0xc8372d, { roughness: 0.7, metalness: 0 })));
+      teto.rotation.x = -Math.PI / 2; teto.position.set(x, 0, -(hb + (h - hb) / 2));
+      return w / 2;
+    }
+    const r = tipo === 'poste' ? Math.min(0.08, 0.02 * h + 0.03) : Math.min(0.06, 0.03 * h + 0.02);
+    add(makeEdgeCylinder({ x, y: 0, z: 0 }, { x, y: 0, z: -h }, r, tipo === 'poste' ? 0x9aa3b2 : 0xd8b26e));
+    if (tipo === 'poste') add(sphereMesh(Math.max(r * 1.8, 0.08), sharedStdMat(0xffe08a, { emissive: 0x806010, emissiveIntensity: 0.6 }))).position.set(x, 0, -h);
+    return r;
+  }
+  function semAplicaPe(v) {
+    semPe = v;
+    if (semCena) {
+      const gz = semCena.userData.gz || 0;
+      semCena.rotation.x = v * Math.PI / 2;
+      semCena.position.set(0, -gz * v, gz * (1 - v));
+    }
+    requestRender();
+  }
+  function semTemPe() { return state.mode === 'semelhanca' && state.sem.tipo === 'sombras'; }
+  function semDesenhaSombras(g, S) {
+    const s = S.sombras, c = semSombraCalc(s), esc = S.esconder, nomes = SEM_NOMES[s.nomes] || SEM_NOMES.estaca;
+    const H = Math.max(c.h1, c.h2), gap = Math.max(0.6, 0.3 * Math.max(H, c.s1 + c.s2)), X2 = c.s1 + gap, total = X2 + c.s2;
+    const kd = semEscalaDesenho('sem-sombras', Math.max(total, H));
+    const cena = new THREE.Group(); cena.userData.gz = H / 2 * kd; g.add(cena); semCena = cena;
+    if (!(camAnim && camAnim.pe)) semPe = view2D ? 0 : 1;
+    const ox = -total / 2 * kd;
+    const obj = [[ox, c.h1 * kd, c.s1 * kd, nomes[0], false, false], [ox + X2 * kd, c.h2 * kd, c.s2 * kd, nomes[1], s.sabe !== 'altura', s.sabe === 'altura']];
+    // chão: linha (2D) e faixa de terra (3D, no plano do chão; de frente na vista 2D ela não aparece)
+    const x0 = ox - 0.9, x1 = ox + total * kd + 0.9;
+    semSeg(cena, { x: x0, z: 0 }, { x: x1, z: 0 }, 0x6b7a99, 0.03);
+    const chao = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, 3.2), sharedStdMat(0x5b4a32, { transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, roughness: 1, metalness: 0 }));
+    chao.position.set((x0 + x1) / 2, 0, 0.012); cena.add(chao);
+    const dirSol = { x: -c.s1, z: -c.h1 }, ld = Math.hypot(dirSol.x, dirSol.z); dirSol.x /= ld; dirSol.z /= ld;
+    const pts = {};
+    obj.forEach(([x, h, sm, nome, hCalc, sCalc], i) => {
+      const meia = semObjeto(cena, nome, x, h);
+      const pe = { x, z: 0 }, topo = { x, z: -h }, ponta = { x: x + sm, z: 0 };
+      // sombra: faixa escura no chão, de pé até a ponta
+      const sombra = new THREE.Mesh(new THREE.BoxGeometry(Math.max(1e-4, sm), 0.7, 0.1), sharedStdMat(0x050d1c, { transparent: true, opacity: 0.78, roughness: 1, metalness: 0 }));
+      sombra.position.set(x + sm / 2, 0, -0.05); cena.add(sombra);
+      // raios de sol paralelos (três por objeto, um atrás do outro na vista 3D), passando pelo topo até a ponta da sombra
+      const ext = 0.55 + 0.12 * H * kd;
+      [-0.45, 0, 0.45].forEach((y, k) => addDashedSegment3D(cena, { x: topo.x + dirSol.x * ext, y, z: topo.z + dirSol.z * ext }, { x: ponta.x, y, z: 0 }, 0xffc72c, k === 1 ? 0.028 : 0.016));
+      semReto(cena, pe, topo, ponta, Math.min(0.22, 0.25 * Math.min(h, sm) + 0.02));
+      semArco(cena, ponta, pe, topo, Math.max(0.2, Math.min(0.5, 0.3 * Math.min(sm, h))), 0, semG(c.elev));
+      const hTxt = hCalc && esc ? SEM_ESCONDE : semN(i ? c.h2 : c.h1) + ' m', sTxt = sCalc && esc ? SEM_ESCONDE : semN(i ? c.s2 : c.s1) + ' m';
+      const baixo = h < 1.8; // objeto baixo no desenho: a altura vai para cima dele (ao lado, encostaria no ângulo do sol)
+      const sh = semTxt(cena, hTxt, x, baixo ? -h - 0.95 : -h / 2, hCalc && !esc ? SEM_EST.resp : SEM_EST.info);
+      if (!baixo) sh.position.x -= meia + 0.15 + 1.15 * sh.scale.x / 2;
+      semTxt(cena, sTxt, x + sm / 2, 0.42, sCalc && !esc ? SEM_EST.resp : SEM_EST.info);
+      semTxt(cena, nome, x, -h - 0.42, SEM_EST.nome);
+      pts['pe' + (i + 1)] = pe; pts['topo' + (i + 1)] = topo; pts['ponta' + (i + 1)] = ponta;
+    });
+    const t1 = pts.topo1, sol = { x: t1.x + dirSol.x * (1.1 + 0.18 * H * kd), z: t1.z + dirSol.z * (1.1 + 0.18 * H * kd) };
+    const solM = sphereMesh(0.34, sharedStdMat(0xffc72c, { emissive: 0xffa000, emissiveIntensity: 0.8 })); solM.position.set(sol.x, 0, sol.z); cena.add(solM);
+    semTxt(cena, 'Sol', sol.x, sol.z - 0.62, SEM_EST.nome);
+    semAplicaPe(semPe);
+    semUltimo = Object.assign({ tipo: 'sombras', kd, c }, pts);
+    const o = (v, calc) => (calc && esc ? SEM_ESCONDE : v);
+    let h = semLinha(`${nomes[0]}: altura ÷ sombra`, `${semN(c.h1)} ÷ ${semN(c.s1)} ${semEq(c.razao)}`, 'yellow');
+    h += semLinha('Ângulo do sol (nos dois)', semG(c.elev), 'orange');
+    if (s.sabe === 'altura') {
+      h += semLinha(`${nomes[1]}: altura`, semN(c.h2) + ' m');
+      h += semLinha(`${nomes[1]}: sombra = altura × ${semN(c.s1)} ÷ ${semN(c.h1)}`, o(`${semN(c.h2)} × ${semN(c.s1)} ÷ ${semN(c.h1)} ${semEq(c.s2)} m`, true), 'green');
+    } else {
+      h += semLinha(`${nomes[1]}: sombra`, semN(c.s2) + ' m');
+      h += semLinha(`${nomes[1]}: altura = sombra × ${semN(c.h1)} ÷ ${semN(c.s1)}`, o(`${semN(c.s2)} × ${semN(c.h1)} ÷ ${semN(c.s1)} ${semEq(c.h2)} m`, true), 'green');
+    }
+    h += semLinha(`${nomes[1]}: altura ÷ sombra`, o(`${semN(c.h2)} ÷ ${semN(c.s2)} ${semEq(c.h2 / c.s2)}`, true));
+    h += semCaixaF('No mesmo instante, os raios de sol chegam <b>paralelos</b>: os dois triângulos (objeto, sombra e raio) têm os mesmos ângulos e são semelhantes. Por isso altura ÷ sombra dá o mesmo número para os dois.');
+    return { titulo: 'Sombras', nome: 'Sombras no mesmo instante: raios de sol paralelos', painel: h, banner: null };
+  }
+
+  // ---------- Teorema de Tales ----------
+  function semDesenhaTales(g, S) {
+    const t = S.tales, c = semTalesCalc(t), esc = S.esconder, total = t.sabe === 'total';
+    const rad = Math.PI / 180, s75 = Math.sin(75 * rad);
+    let th1, th2;
+    if (c.k >= 1) { th1 = 75 * rad; th2 = Math.asin(Math.min(1, s75 / c.k)); } else { th2 = 75 * rad; th1 = Math.asin(Math.min(1, c.k * s75)); }
+    const u1 = { x: Math.cos(th1), z: Math.sin(th1) }, u2 = { x: -Math.cos(th2), z: Math.sin(th2) };
+    const A0 = { x: 0, z: 0 }, B0 = { x: c.a1 * u1.x, z: c.a1 * u1.z }, C0 = { x: (c.a1 + c.a2) * u1.x, z: (c.a1 + c.a2) * u1.z };
+    const gapX = 0.18 * Math.max(c.a1 + c.a2, c.total) + 0.5;
+    const D0 = { x: Math.max(A0.x, C0.x) + c.total * Math.cos(th2) + gapX, z: 0 };
+    const E0 = { x: D0.x + c.b1 * u2.x, z: c.b1 * u2.z }, F0 = { x: D0.x + c.total * u2.x, z: c.total * u2.z };
+    const bb = semCaixaPts([A0, B0, C0, D0, E0, F0]), mx = 0.05 * bb.w + 0.6;
+    const kd = semEscalaDesenho('sem-tales', Math.max(bb.w + 2 * mx, bb.h));
+    const cx = (bb.x0 + bb.x1) / 2, cz = (bb.z0 + bb.z1) / 2, T = (q) => ({ x: (q.x - cx) * kd, z: (q.z - cz) * kd });
+    const A = T(A0), B = T(B0), C = T(C0), D = T(D0), E = T(E0), F = T(F0);
+    const xa = T({ x: bb.x0 - mx, z: 0 }).x, xb = T({ x: bb.x1 + mx, z: 0 }).x;
+    [[A, 'r'], [B, 's'], [C, 't']].forEach(([q, nm]) => { semSeg(g, { x: xa, z: q.z }, { x: xb, z: q.z }, 0xd8dee9, 0.03); semTxt(g, nm, xb + 0.35, q.z, SEM_EST.nome); });
+    const ext = 0.45;
+    const prolonga = (P1, P2) => { const dx = P2.x - P1.x, dz = P2.z - P1.z, l = Math.hypot(dx, dz) || 1; return [{ x: P1.x - dx / l * ext, z: P1.z - dz / l * ext }, { x: P2.x + dx / l * ext, z: P2.z + dz / l * ext }]; };
+    const [t1a, t1b] = prolonga(A, C), [t2a, t2b] = prolonga(D, F);
+    semSeg(g, t1a, A, 0xe0483e, 0.035); semSeg(g, C, t1b, 0xe0483e, 0.035); semSeg(g, t2a, D, 0xe0483e, 0.035); semSeg(g, F, t2b, 0xe0483e, 0.035);
+    semSeg(g, A, B, SEM_LADO[0]); semSeg(g, B, C, SEM_LADO[1]); semSeg(g, D, E, SEM_LADO[0]); semSeg(g, E, F, SEM_LADO[1]);
+    const meio = { x: (A.x + D.x) / 2, z: (A.z + F.z) / 2 };
+    [[A, 'A'], [B, 'B'], [C, 'C'], [D, 'D'], [E, 'E'], [F, 'F']].forEach(([q, l], i) => {
+      semPonto(g, q);
+      const lado = i < 3 ? 1 : -1, s = semTxt(g, l, q.x, q.z - 0.3, SEM_EST.vert, 0.4);
+      s.position.x += lado * (0.22 + s.scale.x / 2);
+    });
+    const b1Calc = total, b2Calc = true;
+    const v = (x, calc) => (calc && esc ? SEM_ESCONDE : semN(x));
+    semRotSeg(g, A, B, meio, `AB = ${semN(c.a1)}`, semLadoEst(0)); semRotSeg(g, B, C, meio, `BC = ${semN(c.a2)}`, semLadoEst(1));
+    semRotSeg(g, D, E, meio, `DE = ${v(c.b1, b1Calc)}`, b1Calc && !esc ? SEM_EST.resp : semLadoEst(0)); semRotSeg(g, E, F, meio, `EF = ${v(c.b2, b2Calc)}`, !esc ? SEM_EST.resp : semLadoEst(1));
+    if (total) semRotSeg(g, D, F, meio, `DF = ${semN(c.total)}`, SEM_EST.info, 1.0);
+    semUltimo = { tipo: 'tales', A, B, C, D, E, F, kd, c };
+    const o = (x, calc) => (calc && esc ? SEM_ESCONDE : x);
+    let h = semLinha('Transversal 1: AB ÷ BC', `${semN(c.a1)} ÷ ${semN(c.a2)} ${semEq(c.razao)}`, 'yellow');
+    if (total) {
+      h += semLinha('DF (o total)', semN(c.total));
+      h += semLinha('k = DF ÷ (AB + BC)', `${semN(c.total)} ÷ ${semN(c.a1 + c.a2)} ${semEq(c.k)}`, 'yellow');
+      h += semLinha('DE = AB × k', o(`${semN(c.a1)} × ${semN(c.k)} ${semEq(c.b1)}`, true), 'green');
+      h += semLinha('EF = BC × k', o(`${semN(c.a2)} × ${semN(c.k)} ${semEq(c.b2)}`, true), 'green');
+    } else {
+      h += semLinha('DE', semN(c.b1)) + semLinha('k = DE ÷ AB', `${semN(c.b1)} ÷ ${semN(c.a1)} ${semEq(c.k)}`, 'yellow');
+      h += semLinha('EF = BC × DE ÷ AB', o(`${semN(c.a2)} × ${semN(c.b1)} ÷ ${semN(c.a1)} ${semEq(c.b2)}`, true), 'green');
+    }
+    h += semLinha('Transversal 2: DE ÷ EF', o(`${semN(c.b1)} ÷ ${semN(c.b2)} ${semEq(c.b1 / c.b2)}`, true));
+    h += semCaixaF('<b>Teorema de Tales</b>: retas paralelas cortam duas transversais em segmentos proporcionais: AB ÷ BC = DE ÷ EF. Multiplicando em cruz: AB · EF = BC · DE.');
+    return { titulo: 'Teorema de Tales', nome: 'Teorema de Tales: r, s e t paralelas', painel: h, banner: null };
+  }
+
+  // ---------- Escala de mapa e planta ----------
+  function semDesenhaEscala(g, S) {
+    const e = S.escala, c = semEscalaCalc(e), esc = S.esconder, d = e.dir;
+    semEscala(); // o desenho do mapa tem tamanho próprio (régua com os centímetros do mapa)
+    const ocultoMapa = esc && d === 'real', ocultoReal = esc && (d === 'mapa' || d === 'area'), ocultoE = esc && d === 'descobrir';
+    const txtE = ocultoE ? '1 : ?' : semEscalaTexto(c.E);
+    let h = '';
+    if (d === 'area') {
+      const u = Math.min(0.5, 8 / Math.max(c.a, c.b)), W = c.a * u, Hh = c.b * u;
+      const passo = fatorRedondo(Math.max(c.a, c.b) / 20, true);
+      const R0 = { x: -W / 2, z: -Hh / 2 }, R1 = { x: W / 2, z: -Hh / 2 }, R2 = { x: W / 2, z: Hh / 2 }, R3 = { x: -W / 2, z: Hh / 2 };
+      const folha = [{ x: R0.x - 1.1, z: R0.z - 1.1 }, { x: R1.x + 1.6, z: R0.z - 1.1 }, { x: R1.x + 1.6, z: R2.z + 1.3 }, { x: R0.x - 1.1, z: R2.z + 1.3 }];
+      semPreenche(g, folha, 0xfdf9f1, 0.1);
+      for (let x = passo; x < c.a - 1e-9 && x / passo <= 40; x += passo) semSeg(g, { x: R0.x + x * u, z: R0.z }, { x: R0.x + x * u, z: R2.z }, 0x3a5a8a, 0.008);
+      for (let z = passo; z < c.b - 1e-9 && z / passo <= 40; z += passo) semSeg(g, { x: R0.x, z: R0.z + z * u }, { x: R1.x, z: R0.z + z * u }, 0x3a5a8a, 0.008);
+      semPreenche(g, [R0, R1, R2, R3], 0x3ecf8e, 0.3);
+      [[R0, R1], [R1, R2], [R2, R3], [R3, R0]].forEach(([p, q]) => semSeg(g, p, q, 0xe0483e, 0.04));
+      semRotSeg(g, R3, R2, { x: 0, z: 0 }, `${semN(c.a)} cm`, SEM_EST.info); semRotSeg(g, R1, R2, { x: 0, z: 0 }, `${semN(c.b)} cm`, SEM_EST.info);
+      semTxt(g, `planta: ${semN(c.areaPlanta)} cm²`, 0, 0, SEM_EST.medida);
+      semTxt(g, `Escala ${txtE}`, folha[0].x + 1.2, folha[0].z + 0.4, SEM_EST.nome);
+      semTxt(g, ocultoReal ? 'real: ? m²' : `real: ${semN(c.aReal)} m × ${semN(c.bReal)} m ${semEq(c.areaReal)} m²`, 0, folha[2].z + 0.45, ocultoReal ? SEM_EST.info : SEM_EST.resp);
+      semUltimo = { tipo: 'escala', R: [R0, R1, R2, R3], u, c };
+      h += semLinha('Escala', txtE) + semLinha('Planta', `${semN(c.a)} cm por ${semN(c.b)} cm`) + semLinha('Área na planta', semN(c.areaPlanta) + ' cm²');
+      const o = (x) => (ocultoReal ? SEM_ESCONDE : x);
+      h += semLinha('Comprimento real', o(`${semN(c.a)} × ${semN(c.E)} = ${semDistTexto(c.a * c.E)}`), 'green');
+      h += semLinha('Largura real', o(`${semN(c.b)} × ${semN(c.E)} = ${semDistTexto(c.b * c.E)}`), 'green');
+      h += semLinha('Área real', o(`${semN(c.aReal)} × ${semN(c.bReal)} ${semEq(c.areaReal)} m²`), 'green');
+      h += semLinha('Área real ÷ área da planta', o(`E × E = ${semN(c.E)}²`));
+      h += semCaixaF('Na escala 1 : E, cada medida da planta é multiplicada por E (mesma unidade). A <b>área</b> fica multiplicada por E × E: 1 cm² da planta vale E² cm² na realidade (10.000 cm² = 1 m²).');
+      return { titulo: 'Escala', nome: `Planta na escala ${txtE}`, painel: h, banner: null };
+    }
+    const Lc = c.mapa, u = Lc > 0 ? Math.min(0.5, 9 / Lc) : 0.5, W = Lc * u;
+    const P1 = { x: -W / 2, z: -0.35 }, P2 = { x: W / 2, z: -0.35 }, zr = 0.45;
+    const folha = [{ x: -W / 2 - 1.5, z: -1.75 }, { x: W / 2 + 1.5, z: -1.75 }, { x: W / 2 + 1.5, z: 1.55 }, { x: -W / 2 - 1.5, z: 1.55 }];
+    semPreenche(g, folha, 0xfdf9f1, 0.1);
+    [[0, 1], [1, 2], [2, 3], [3, 0]].forEach(([i, j]) => semSeg(g, folha[i], folha[j], 0x6b7a99, 0.012));
+    addDashedSegment(g, { x: P1.x, y: 0.01, z: P1.z }, { x: P2.x, y: 0.01, z: P2.z }, 0xffc72c, 0.03);
+    semPonto(g, P1, 0.11); semPonto(g, P2, 0.11);
+    semTxt(g, 'A', P1.x - 0.35, P1.z - 0.35, SEM_EST.vert, 0.4); semTxt(g, 'B', P2.x + 0.35, P2.z - 0.35, SEM_EST.vert, 0.4);
+    semTxt(g, ocultoMapa ? '? cm' : `${semN(Lc)} cm`, 0, P1.z - 0.5, ocultoMapa ? SEM_EST.info : (d === 'real' ? SEM_EST.resp : SEM_EST.info));
+    let marcas = 0;
+    if (!ocultoMapa) { // régua do mapa (em cm), com no máximo ~20 divisões
+      const passo = fatorRedondo(Lc / 16, true);
+      semSeg(g, { x: P1.x, z: zr }, { x: P2.x, z: zr }, 0xd8dee9, 0.02);
+      const n = Math.floor(Lc / passo + 1e-9), cada = Math.max(1, Math.ceil(n / 8));
+      for (let i = 0; i <= n; i++) {
+        const x = P1.x + i * passo * u;
+        semSeg(g, { x, z: zr }, { x, z: zr + (i % cada === 0 ? 0.2 : 0.12) }, 0xd8dee9, 0.012); marcas++;
+        if (i % cada === 0) semTxt(g, semN(i * passo), x, zr + 0.42, SEM_EST.nome);
+      }
+    }
+    semTxt(g, `Escala ${txtE}`, folha[0].x + 1.25, folha[0].z + 0.38, ocultoE ? SEM_EST.nome : (d === 'descobrir' ? SEM_EST.resp : SEM_EST.nome));
+    if (!ocultoE) semTxt(g, `1 cm no mapa = ${semDistTexto(c.E)}`, 0, folha[2].z - 0.3, SEM_EST.nome);
+    semTxt(g, ocultoReal ? 'no real: ?' : `no real: ${semDistTexto(c.realCm)}`, 0, folha[2].z + 0.45, ocultoReal ? SEM_EST.info : (d === 'mapa' ? SEM_EST.resp : SEM_EST.info));
+    semUltimo = { tipo: 'escala', P1, P2, u, c, marcas };
+    const nomeDir = { mapa: 'do mapa para a medida real', real: 'da medida real para o mapa', descobrir: 'descobrir a escala' }[d];
+    if (d === 'real') {
+      h += semLinha('Escala', txtE) + semLinha('Medida real', `${semN(e.real)} m = ${semN(c.realCm)} cm`);
+      h += semLinha('No mapa = real ÷ E', ocultoMapa ? SEM_ESCONDE : `${semN(c.realCm)} ÷ ${semN(c.E)} ${semEq(c.mapa)} cm`, 'green');
+    } else if (d === 'descobrir') {
+      h += semLinha('No mapa', `${semN(Lc)} cm`) + semLinha('Medida real', `${semN(e.real)} m = ${semN(c.realCm)} cm`);
+      h += semLinha('E = real ÷ mapa', ocultoE ? SEM_ESCONDE : `${semN(c.realCm)} ÷ ${semN(Lc)} ${semEq(c.E)}`, 'green');
+      h += semLinha('Escala', ocultoE ? '1 : ?' : txtE, 'yellow');
+    } else {
+      h += semLinha('Escala', txtE) + semLinha('No mapa', `${semN(Lc)} cm`);
+      h += semLinha('Real = mapa × E', ocultoReal ? SEM_ESCONDE : `${semN(Lc)} × ${semN(c.E)} = ${semN(c.realCm)} cm`, 'green');
+      h += semLinha('Em metros e km', ocultoReal ? SEM_ESCONDE : semDistTexto(c.realCm), 'green');
+    }
+    h += semCaixaF('Escala 1 : E: <b>1 cm no mapa vale E cm na realidade</b> (a mesma unidade nos dois lados). De cm para m, divide por 100; de m para km, por 1.000.');
+    return { titulo: 'Escala', nome: `Escala ${txtE}: ${nomeDir}`, painel: h, banner: null };
+  }
+
+  function rebuildSemelhanca() {
+    const S = state.sem;
+    semRotK = containerSize().w <= 600 ? 1.25 : 1;
+    vertexMeshes = []; figureBodyMeshes = []; lastPts = []; semCena = null; semUltimo = { tipo: S.tipo };
+    const g = new THREE.Group();
+    const f = { fator: semDesenhaFator, compara: semDesenhaCompara, paralela: semDesenhaParalela, sombras: semDesenhaSombras, tales: semDesenhaTales, escala: semDesenhaEscala }[S.tipo] || semDesenhaFator;
+    const r = f(g, S);
+    let grupo = g;
+    if (r.esmaecido) grupo = triEsmaecido(r.esmaecido, r.aviso);
+    else if (r.vazio) semTxt(g, r.vazio, 0, 0, SEM_EST.nao);
+    const tit = document.getElementById('semStatsTitle'); if (tit) tit.textContent = r.titulo;
+    const ban = document.getElementById('semBanner');
+    if (ban) { ban.className = 'banner ' + (r.banner ? r.banner[1] : 'ok') + (r.banner ? '' : ' hidden'); ban.textContent = r.banner ? r.banner[0] : ''; }
+    const box = document.getElementById('semStats'); if (box) box.innerHTML = r.painel || '';
+    updateShapeNameBanner(r.nome);
+    grupo.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+    return grupo;
+  }
+
   // ---------------- Rebuild dispatcher ----------------
   function disposeTree(root) {
     root.traverse((obj) => {
@@ -2869,6 +3574,7 @@
     else if (state.mode === 'volume') shapeGroup = rebuildVolume();
     else if (state.mode === 'pitagoras') shapeGroup = rebuildPitagoras();
     else if (state.mode === 'relacoes') shapeGroup = rebuildRelacoes();
+    else if (state.mode === 'semelhanca') shapeGroup = rebuildSemelhanca();
     else shapeGroup = rebuildTrig();
 
     floatGroup.add(shapeGroup);
@@ -2889,6 +3595,10 @@
     if (figuraEsmaecida) return 'Em cinza, o último triângulo possível · ajuste os lados no painel até formar um triângulo (a soma de dois lados deve ser maior que o terceiro)';
     if (m === 'volume') return 'Toque ou clique num sólido para selecioná-lo · arraste um vértice: deforma o sólido · arraste o sólido: move no espaço · ' + vazio;
     if (m === 'pitagoras' || m === 'relacoes') return 'Arraste o vértice B ou C: muda os catetos · ' + mover('a figura') + vazio;
+    if (m === 'semelhanca') {
+      if (state.sem.tipo === 'sombras' && view2D) return 'Mude as medidas no painel (qualquer número nas caixas) · Ver em 3D: os objetos em pé, as sombras no chão e os raios de sol paralelos · ' + vazio;
+      return 'Mude as medidas no painel (qualquer número nas caixas) · ' + vazio;
+    }
     if (m === 'trigonometria') {
       if (state.trig.mode === 'circulo') return 'Arraste o ponto P sobre o círculo: muda θ · vista de frente fixa (0° à direita, 90° em cima) · pinça ou roda do mouse: zoom';
       return 'Use os controles do painel para mudar o ângulo e os lados · ' + mover('a figura') + vazio;
@@ -2910,7 +3620,7 @@
   // (tecla V) alterna com uma animação curta da câmera; "Vista padrão" (tecla 0) volta à vista da aba.
   // Na vista 2D (fora do Volume) a figura não gira, não inclina, não flutua e não se translada.
   // Círculo trigonométrico: sempre na vista 2D (0° à direita, 90° no topo, anti-horário).
-  const ABAS_2D = ['poligonos', 'triangulos', 'quadrilateros', 'area', 'pitagoras', 'relacoes', 'trigonometria'];
+  const ABAS_2D = ['poligonos', 'triangulos', 'quadrilateros', 'area', 'pitagoras', 'relacoes', 'semelhanca', 'trigonometria'];
   const ORTHO_DIST = 20;      // altura da câmera ortográfica acima da figura (não muda o tamanho na tela)
   const MIN_HALF_2D = 2.9;    // meia-largura mínima enquadrada na vista 2D (figura pequena não fica gigante)
   const CAM_ANIM_MS = 420;    // duração da animação 2D ↔ 3D
@@ -3073,8 +3783,14 @@
   function fit2DWithLabels() {
     setLabelBoost(labelBoost); // rótulos recém-criados ainda estão no tamanho natural
     let f = fit2DParams();
-    const k = boostFor(f.halfH);
-    if (Math.abs(k - labelBoost) > 1e-3) { setLabelBoost(k); f = fit2DParams(); }
+    // Fase 7c (refeita): repete até o tamanho dos rótulos parar de mudar (no máximo 4 vezes). Com uma vez só, o
+    // enquadramento dependia do tamanho com que os rótulos estavam antes (vindo do 3D ou de outro zoom) e a tecla 0
+    // não voltava exatamente ao enquadramento de abertura em cenas com rótulos nas bordas (Semelhança › Paralela).
+    for (let i = 0; i < 4; i++) {
+      const k = boostFor(f.halfH);
+      if (Math.abs(k - labelBoost) <= 1e-4) break;
+      setLabelBoost(k); f = fit2DParams();
+    }
     return f;
   }
   function fit2D() {
@@ -3088,7 +3804,8 @@
   }
   function figureKey() {
     const m = state.mode;
-    return m + '|' + (m === 'quadrilateros' ? state.quad.type : m === 'area' ? state.area.shapeType : m === 'trigonometria' ? state.trig.mode : '');
+    const S = state.sem, semOp = { fator: S.fator.fig + S.fator.pos, compara: S.compara.cmp, paralela: S.paralela.pos + S.paralela.med, sombras: S.sombras.nomes, tales: S.tales.sabe, escala: S.escala.dir };
+    return m + '|' + (m === 'quadrilateros' ? state.quad.type : m === 'area' ? state.area.shapeType : m === 'trigonometria' ? state.trig.mode : m === 'semelhanca' ? S.tipo + '|' + semOp[S.tipo] : '');
   }
   // A figura (com a mesma folga do enquadramento) ainda está inteira na área livre?
   function contentFitsView() {
@@ -3155,8 +3872,8 @@
     return { target: t, pos: new THREE.Vector3(t.x, t.y + d, t.z + d * 1e-3) };
   }
   const _sA = new THREE.Spherical(), _sB = new THREE.Spherical(), _sC = new THREE.Spherical(), _off = new THREE.Vector3(), _tgt = new THREE.Vector3();
-  function startCamAnim(from, to, onEnd) {
-    camAnim = { t0: performance.now(), from, to, onEnd };
+  function startCamAnim(from, to, onEnd, pe) {
+    camAnim = { t0: performance.now(), from, to, onEnd, pe: pe || null };
     controls.enabled = false;
     useCamera(perspCam);
     stepCamAnim(0);
@@ -3176,6 +3893,7 @@
     _sC.set(_sA.radius * Math.pow(_sB.radius / Math.max(1e-6, _sA.radius), e), _sA.phi + (_sB.phi - _sA.phi) * e, _sA.theta + dTh * e);
     _tgt.copy(a.from.target).lerp(a.to.target, e);
     setPerspPose({ target: _tgt, pos: _off.setFromSpherical(_sC).add(_tgt) });
+    if (a.pe) semAplicaPe(a.pe.de + (a.pe.para - a.pe.de) * e); // Sombras: os objetos levantam (ou deitam) junto com a câmera
     requestRender();
     if (k >= 1) { camAnim = null; controls.enabled = true; if (a.onEnd) a.onEnd(); }
   }
@@ -3189,10 +3907,13 @@
     killInertia();
     const from = camera === perspCam ? { target: controls.target.clone(), pos: perspCam.position.clone() } : perspTopPoseFromOrtho();
     stopCamAnim();
+    // Fase 7c (Semelhança › Sombras): na vista 3D os objetos ficam em pé (a cena gira 90° com a câmera)
+    const pe = semTemPe();
     if (want2D) {
       if (vinhaDe3D) saved3D = from;
       view2D = true;
       applyFigureLock(); syncViewUI(); updateHint();
+      if (pe) semAplicaPe(0); // o enquadramento 2D é o da cena deitada, de frente
       const f = fit2DWithLabels();
       const fim = () => {
         applyOrtho(f.halfH, f.target, 1);
@@ -3200,7 +3921,7 @@
         view2DTouched = false; fit2DKey = figureKey();
         controls.update(); updateHitRadii(); requestRender();
       };
-      if (animar) { applyOrtho(f.halfH, f.target, 1); startCamAnim(from, perspTopPoseFromOrtho(), fim); }
+      if (animar) { applyOrtho(f.halfH, f.target, 1); if (pe) semAplicaPe(1); startCamAnim(from, perspTopPoseFromOrtho(), fim, pe ? { de: 1, para: 0 } : null); }
       else fim();
     } else {
       view2D = false;
@@ -3208,9 +3929,10 @@
       setLabelBoost(fatorAula());
       useCamera(perspCam);
       updateViewOffset();
+      if (pe) semAplicaPe(1); // a vista 3D padrão é calculada com os objetos em pé
       const to = saved3D || pose3DDefault();
       const fim = () => { controls.update(); updateHitRadii(); requestRender(); };
-      if (animar) startCamAnim(from, to, fim);
+      if (animar) { if (pe) semAplicaPe(0); startCamAnim(from, to, fim, pe ? { de: 0, para: 1 } : null); }
       else { setPerspPose(to); fim(); }
     }
     requestRender();
@@ -3300,12 +4022,21 @@
       const top = document.querySelector('.topbar');
       // modo aula: a cena começa abaixo do cartão (css/aula.css) e o nome da figura fica 8 px abaixo dele
       const emAula = document.body && document.body.classList.contains('modo-aula');
-      return {
+      const ins = {
         l: (controlsPanel.classList.contains('panel-collapsed') ? 0 : controlsPanel.offsetWidth) + 34,
         r: (statsPanel.classList.contains('panel-collapsed') ? 0 : statsPanel.offsetWidth + 22) + 34,
         t: (emAula ? 8 : ((top && top.offsetHeight) || 100) + 6) + bannerH + 10,
         b: 82
       };
+      // Fase 7c (Semelhança): as cenas desta aba são largas e chegam aos cantos de cima da área livre, onde ficam os
+      // botões "Ver em 3D / Vista padrão" (à esquerda, 78 px de altura) e a barra da caneta (à direita, 64 px de
+      // largura): a área livre desta aba desconta os dois. As outras abas continuam como estavam.
+      if (state.mode === 'semelhanca') {
+        const media = window.innerWidth <= 1199 ? 6 + bannerH : 0; // 901 a 1199 px: os botões ficam abaixo do nome da figura
+        ins.t = Math.max(ins.t, (emAula ? 8 : ((top && top.offsetHeight) || 100) + 8) + media + 78 + 10);
+        ins.r += 72;
+      }
+      return ins;
     }
     // celular: a cena já fica entre o cabeçalho e a gaveta; em cima o nome e o botão "Dados",
     // embaixo a barra da caneta e os botões da vista
@@ -3435,6 +4166,7 @@
   // Painéis abriram/fecharam ou o cabeçalho mudou: reenquadra a figura na nova área livre.
   function refreshFraming() {
     if (camAnim) return;
+    if (state.mode === 'semelhanca') requestRebuild(); // Semelhança: lado a lado ou uma embaixo da outra, conforme a área livre
     updateViewOffset();
     if (view2D) { if (camera === orthoCam) fit2D(); }
     else if (triFitActive) { fitCameraDistance(); controls.update(); }
@@ -3447,6 +4179,7 @@
     const { w, h } = containerSize();
     lastSceneSize = w + 'x' + h + '@' + (window.devicePixelRatio || 1);
     perspCam.aspect = w / h;
+    if (state.mode === 'semelhanca') requestRebuild(); // a disposição das figuras acompanha a área livre
     renderer.setPixelRatio(Lab.pixelRatio());
     renderer.setSize(w, h);
     updateViewOffset();
@@ -3496,9 +4229,10 @@
     });
     document.querySelectorAll('.tabpanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== mode));
     document.querySelectorAll('.statspanel').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== mode));
-    const isVolume = mode === 'volume';
-    document.getElementById('sharedComponentsGroup').classList.toggle('hidden', isVolume);
-    document.getElementById('legend').classList.toggle('hidden', isVolume);
+    const isVolume = mode === 'volume', isSem = mode === 'semelhanca';
+    // Semelhança: cada situação desenha o que precisa (lados, ângulos, medidas); os componentes da figura não se aplicam
+    document.getElementById('sharedComponentsGroup').classList.toggle('hidden', isVolume || isSem);
+    document.getElementById('legend').classList.toggle('hidden', isVolume || isSem);
     document.getElementById('volumeLegend').classList.toggle('hidden', !isVolume);
     // Volume solids carry their own per-instance transform baked into their own nested groups —
     // the single shared transformGroup/floatGroup must stay neutral while in that tab.
@@ -3523,6 +4257,7 @@
       volume: 'Sólidos geométricos · volume · área da superfície · planificação',
       pitagoras: 'a² = b² + c² — comprovado com quadrados construídos sobre os lados',
       relacoes: 'Altura relativa à hipotenusa · projeções m e n · h² = m·n',
+      semelhanca: 'Fator k: lados proporcionais e ângulos iguais · sombras · Teorema de Tales · escalas de mapas e plantas',
       trigonometria: 'Aprofundamento (Ensino Médio) · seno, cosseno, tangente · leis dos senos e dos cossenos · círculo'
     };
     document.getElementById('topSubtitle').textContent = subtitles[mode];
@@ -3538,7 +4273,7 @@
   // ---------------- Endereço da aba (#aba=<slug>) e bloco "Praticar" (laboratório ↔ lista) ----------------
   // Slug = nome da aba no botão passado por Lab.slug ('Relações Métricas' → 'relacoes-metricas').
   const ABA_SLUG = { poligonos: 'poligonos', triangulos: 'triangulos', quadrilateros: 'quadrilateros', area: 'area',
-    volume: 'volume', pitagoras: 'pitagoras', relacoes: 'relacoes-metricas', trigonometria: 'trigonometria' };
+    volume: 'volume', pitagoras: 'pitagoras', relacoes: 'relacoes-metricas', semelhanca: 'semelhanca', trigonometria: 'trigonometria' };
   const SLUG_ABA = { relacoes: 'relacoes', 'trigonometria-em': 'trigonometria' };
   Object.keys(ABA_SLUG).forEach(m => { SLUG_ABA[ABA_SLUG[m]] = m; });
   document.querySelectorAll('.tab-btn').forEach(btn => { const sl = Lab.slug(btn.textContent); if (sl && !SLUG_ABA[sl]) SLUG_ABA[sl] = btn.dataset.tab; });
@@ -3562,7 +4297,8 @@
     area: [['9M3', 'Área de figuras planas'], ['9M2', 'Perímetro e comprimento da circunferência']],
     volume: [['9M4', 'Volume de prismas e cilindros'], ['9M1', 'Unidades de medida'], ['9G2', 'Sólidos geométricos e planificações']],
     pitagoras: [['9G8', 'Teorema de Pitágoras']],
-    relacoes: [['9G9', 'Relações métricas no triângulo retângulo']]
+    relacoes: [['9G9', 'Relações métricas no triângulo retângulo']],
+    semelhanca: [['9G7', 'Semelhança: triângulos, sombras, Tales e escalas']]
   };
   function renderPraticar(mode) {
     const grupo = document.getElementById('praticarGroup'), lista = document.getElementById('praticarList');
@@ -3832,6 +4568,99 @@
   wireAreaSlider('areaPolyNSlider', 'areaPolyNVal', state.area.poligono, 'n', 0, '', null, 'lados');
   wireAreaSlider('areaPolyRSlider', 'areaPolyRVal', state.area.poligono, 'raio', 1, '', null, 'raio');
   wireAreaSlider('areaCirculoRaioSlider', 'areaCirculoRaioVal', state.area.circulo, 'raio', 1, '', null, 'raio');
+
+  // ---------------- Wire up: Semelhança (Fase 7c) ----------------
+  // Caixas e deslizantes com o valor real (Fase 4b); botões das opções; "Esconder a resposta".
+  function wireSem(id, alvo, chave, tipo, casas, suf) {
+    const slider = document.getElementById(id), val = document.getElementById(id.replace(/Slider$/, 'Val'));
+    const mostra = (v) => fx(v, casas) + (suf || '');
+    campo(id, { tipo, get: () => alvo[chave], mostra, val });
+    slider.addEventListener('input', () => {
+      alvo[chave] = valorDe(slider);
+      if (val) val.textContent = mostra(alvo[chave]);
+      requestRebuild();
+    });
+  }
+  const SEM_CAMPOS = {
+    fator: { ab: 'semFatAbSlider', bc: 'semFatBcSlider', ca: 'semFatCaSlider', base: 'semFatBaseSlider', alt: 'semFatAltSlider', k: 'semKSlider' },
+    compara: { l1: ['semCmpL1aSlider', 'semCmpL1bSlider', 'semCmpL1cSlider'], l2: ['semCmpL2aSlider', 'semCmpL2bSlider', 'semCmpL2cSlider'],
+      a1: ['semCmpG1aSlider', 'semCmpG1bSlider'], a2: ['semCmpG2aSlider', 'semCmpG2bSlider'], r1: ['semCmpR1bSlider', 'semCmpR1hSlider'], r2: ['semCmpR2bSlider', 'semCmpR2hSlider'] },
+    paralela: { ad: 'semParAdSlider', db: 'semParDbSlider', ab: 'semParAbSlider', de: 'semParDeSlider', ae: 'semParAeSlider', bc: 'semParBcSlider', ac: 'semParAcSlider' },
+    sombras: { h1: 'semSomH1Slider', s1: 'semSomS1Slider', s2: 'semSomS2Slider', h2: 'semSomH2Slider' },
+    tales: { a1: 'semTalA1Slider', a2: 'semTalA2Slider', b1: 'semTalB1Slider', bt: 'semTalBtSlider' },
+    escala: { E: 'semEscESlider', mapa: 'semEscMapaSlider', real: 'semEscRealSlider', a: 'semEscASlider', b: 'semEscBSlider' }
+  };
+  const SEM_TIPO_CAMPO = { k: 'fator', E: 'escala' };
+  Object.keys(SEM_CAMPOS).forEach(sit => {
+    const sub = state.sem[sit];
+    Object.keys(SEM_CAMPOS[sit]).forEach(chave => {
+      const ids = SEM_CAMPOS[sit][chave];
+      const tipo = SEM_TIPO_CAMPO[chave] || (sit === 'compara' && /^a/.test(chave) ? 'angTri' : 'medida');
+      const casas = tipo === 'angTri' || tipo === 'escala' ? 0 : 1, suf = tipo === 'angTri' ? '°' : '';
+      if (Array.isArray(ids)) ids.forEach((id, i) => wireSem(id, sub[chave], i, tipo, casas, suf));
+      else wireSem(ids, sub, chave, tipo, casas, suf);
+    });
+  });
+  // opções (botões do painel): nome → [seletor, atributo data-, objeto, chave]
+  const SEM_OPCOES = {
+    tipo: ['.sem-tipo-btn', 'tipo', () => state.sem, 'tipo'], fig: ['.sem-fig-btn', 'fig', () => state.sem.fator, 'fig'], pos: ['.sem-pos-btn', 'pos', () => state.sem.fator, 'pos'],
+    cmp: ['.sem-cmp-btn', 'cmp', () => state.sem.compara, 'cmp'], par: ['.sem-par-btn', 'par', () => state.sem.paralela, 'pos'], med: ['.sem-med-btn', 'med', () => state.sem.paralela, 'med'],
+    nomes: ['.sem-nome-btn', 'nomes', () => state.sem.sombras, 'nomes'], sabe: ['.sem-sabe-btn', 'sabe', () => state.sem.sombras, 'sabe'],
+    tal: ['.sem-tal-btn', 'tal', () => state.sem.tales, 'sabe'], esc: ['.sem-esc-btn', 'esc', () => state.sem.escala, 'dir']
+  };
+  function semMostra(id, on) { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !on); }
+  // Painel da aba conforme as opções: grupos e linhas visíveis, botões ativos, interruptores.
+  function semSincronizaPainel() {
+    const S = state.sem;
+    ['fator', 'compara', 'paralela', 'sombras', 'tales', 'escala'].forEach(t => semMostra('semParams' + t.charAt(0).toUpperCase() + t.slice(1), S.tipo === t));
+    semMostra('semFatTri', S.fator.fig !== 'retangulo'); semMostra('semFatRet', S.fator.fig === 'retangulo');
+    semMostra('semCmpLados', S.compara.cmp === 'lados'); semMostra('semCmpAng', S.compara.cmp === 'angulos'); semMostra('semCmpRet', S.compara.cmp === 'retangulos');
+    const P = S.paralela;
+    semMostra('semParDbRow', P.pos !== 'oposto'); semMostra('semParAbRow', P.pos === 'oposto');
+    semMostra('semParAde', P.med !== 'abc'); semMostra('semParAbc', P.med === 'abc');
+    semMostra('semParAeRow', !P.reto); semMostra('semParAcRow', !P.reto);
+    semMostra('semSomS2Row', S.sombras.sabe !== 'altura'); semMostra('semSomH2Row', S.sombras.sabe === 'altura');
+    semMostra('semTalB1Row', S.tales.sabe !== 'total'); semMostra('semTalBtRow', S.tales.sabe === 'total');
+    const d = S.escala.dir;
+    semMostra('semEscERow', d !== 'descobrir'); semMostra('semEscMapaRow', d === 'mapa' || d === 'descobrir'); semMostra('semEscRealRow', d === 'real' || d === 'descobrir'); semMostra('semEscArea', d === 'area');
+    Object.keys(SEM_OPCOES).forEach(nome => {
+      const [sel, attr, obj, chave] = SEM_OPCOES[nome], v = obj()[chave];
+      document.querySelectorAll(sel).forEach(b => { const on = b.dataset[attr] === v; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+    });
+    const reto = document.getElementById('semParReto'), escB = document.getElementById('semEsconder');
+    if (reto) reto.checked = !!P.reto;
+    if (escB) escB.checked = !!S.esconder;
+  }
+  // Muda uma opção pelo mesmo caminho do botão (também usada pelo modo aula e pelos testes).
+  function semOpcao(nome, v) {
+    if (nome === 'reto') state.sem.paralela.reto = !!v;
+    else if (nome === 'esconder') state.sem.esconder = !!v;
+    else { const o = SEM_OPCOES[nome]; if (!o) throw new Error('opção desconhecida: ' + nome); o[2]()[o[3]] = v; }
+    semSincronizaPainel();
+    requestRebuild();
+  }
+  Object.keys(SEM_OPCOES).forEach(nome => {
+    const [sel, attr] = SEM_OPCOES[nome];
+    document.querySelectorAll(sel).forEach(b => b.addEventListener('click', () => semOpcao(nome, b.dataset[attr])));
+  });
+  document.getElementById('semParReto').addEventListener('change', (e) => semOpcao('reto', e.target.checked));
+  document.getElementById('semEsconder').addEventListener('change', (e) => semOpcao('esconder', e.target.checked));
+  // Monta uma situação de uma vez: semConfig('sombras', { nomes: 'torre', h1: 1.2, s1: 0.8, sabe: 'sombra', s2: 14, esconder: true }).
+  // As opções (botões) vêm antes; os números vão pelas caixas (valor real, como digitados).
+  const SEM_OPCAO_DE = { fator: { fig: 'fig', pos: 'pos' }, compara: { cmp: 'cmp' }, paralela: { pos: 'par', med: 'med', reto: 'reto' },
+    sombras: { nomes: 'nomes', sabe: 'sabe' }, tales: { sabe: 'tal' }, escala: { dir: 'esc' } };
+  function semConfig(tipo, cfg) {
+    cfg = cfg || {};
+    semOpcao('tipo', tipo);
+    Object.keys(cfg).forEach(k => { if (k === 'esconder') semOpcao('esconder', cfg[k]); else if (SEM_OPCAO_DE[tipo][k]) semOpcao(SEM_OPCAO_DE[tipo][k], cfg[k]); });
+    Object.keys(cfg).forEach(k => {
+      if (k === 'esconder' || SEM_OPCAO_DE[tipo][k]) return;
+      const ids = SEM_CAMPOS[tipo][k];
+      if (!ids) throw new Error(`semConfig: ${tipo}.${k}`);
+      if (Array.isArray(ids)) ids.forEach((id, i) => definirValor(id, cfg[k][i])); else definirValor(ids, cfg[k]);
+    });
+  }
+  semSincronizaPainel();
 
   // ---------------- Wire up: Volume ----------------
   const VOL_PARAM_GROUPS = { cubo:'Cubo', paralelepipedo:'Paralelepipedo', prisma:'Prisma', piramide:'Piramide', cilindro:'Cilindro', cone:'Cone', esfera:'Esfera', troncoCone:'TroncoCone', troncoPiramide:'TroncoPiramide' };
@@ -4580,7 +5409,7 @@
     if (textEl) cb.setAttribute('aria-label', textEl.textContent.trim());
   });
   document.querySelectorAll('.legend-item').forEach(b => b.setAttribute('aria-pressed', b.classList.contains('off') ? 'false' : 'true'));
-  document.querySelectorAll('.tab-btn, .ctrl-btn.quad-type-btn, .ctrl-btn.area-type-btn, .ctrl-btn.vol-type-btn, .ctrl-btn.trig-type-btn, .ctrl-btn.trap-type-btn')
+  document.querySelectorAll('.tab-btn, .ctrl-btn.quad-type-btn, .ctrl-btn.area-type-btn, .ctrl-btn.vol-type-btn, .ctrl-btn.trig-type-btn, .ctrl-btn.trap-type-btn, .ctrl-btn[class*="sem-"]')
     .forEach(b => b.setAttribute('aria-pressed', b.classList.contains('active') ? 'true' : 'false'));
 
   // ---------------- Annotation layer: pen / eraser toolbar ----------------
@@ -4827,6 +5656,8 @@
   }
   const REL_IDS = { pyth: 'toggleRelPyth', bn: 'toggleRelBn', cm: 'toggleRelCm', hmn: 'toggleRelHmn', ahbc: 'toggleRelAhbc' };
   // todas = false: só a relação de Pitágoras (sem a altura h e as projeções m e n na figura)
+  // Semelhança: a situação e os valores da pergunta (pelos mesmos caminhos dos botões e das caixas)
+  function aulaSem(tipo, cfg) { semConfig(tipo, cfg); aulaRefazer(); }
   function aulaRelacoes(b, c, todas) {
     aulaVer(VER_TRIANGULO);
     Object.keys(REL_IDS).forEach(k => aulaMarcar(REL_IDS[k], !!todas || k === 'pyth'));
@@ -5103,6 +5934,63 @@
         resposta: 'Dobra: h = 4,8.',
         porque: 'O triângulo novo é uma ampliação do antigo (tudo × 2): a · h = b · c dá 10 · h = 6 · 8 = 48, h = 4,8. Comprimentos dobram; só as áreas ficam 4 vezes maiores.' },
     ],
+    semelhanca: [
+      { id: 'sem-area-k',
+        pergunta: 'Um retângulo de 3 cm por 2 cm tem área de 6 cm². Vou fazer uma cópia com <b>fator k = 2</b> (cada lado × 2). Qual será a área da cópia?',
+        alternativas: ['12 cm²: dobra, como os lados', '24 cm²: fica 4 vezes maior', '48 cm²: fica 8 vezes maior', '20 cm²'],
+        correta: 1,
+        preparar() { aulaSem('fator', { fig: 'retangulo', pos: 'lado', base: 3, alt: 2, k: 1, esconder: false }); aulaVistaPadrao(); },
+        fazer() {
+          aulaSem('fator', { k: 2 }); const c = semFatorCalc(state.sem.fator);
+          return `Mudei o fator de 1 para 2 (aqui, a unidade é o cm): a cópia ficou com ${semN(c.ladosK[0])} por ${semN(c.ladosK[1])}, perímetro ${semN(c.PK)} e área S${PRIMO} = ${semN(c.SK)}.`;
+        },
+        resposta: '24 cm²: 4 vezes a área do original.',
+        porque: 'Os dois lados dobram: 6 × 4 = 24 = 2 × 2 × 6, então com fator k a área fica multiplicada por k × k. Já o perímetro só dobra, de 10 para 20 cm (20 é o perímetro da cópia, não a área).' },
+      { id: 'sem-retangulos',
+        pergunta: 'Os dois retângulos têm os 4 ângulos retos. Um mede 4 por 2; o outro, 6 por 4. Eles são <b>semelhantes</b>?',
+        alternativas: ['Sim: os ângulos são todos iguais', 'Sim: cada lado cresceu 2', 'Não: os lados não são proporcionais', 'Não: um é maior que o outro'],
+        correta: 2,
+        preparar() { aulaSem('compara', { cmp: 'retangulos', r1: [4, 2], r2: [6, 4], esconder: true }); aulaVistaPadrao(); },
+        fazer() {
+          aulaSem('compara', { esconder: false }); const r = semComparaRet(state.sem.compara.r1, state.sem.compara.r2);
+          return `Mostrei a conferência: maior com maior, ${semN(r.b[1])} ÷ ${semN(r.a[1])} = ${semN(r.razoes[1])}; menor com menor, ${semN(r.b[0])} ÷ ${semN(r.a[0])} = ${semN(r.razoes[0])}.`;
+        },
+        resposta: 'Não são semelhantes: 6 ÷ 4 = 1,5, mas 4 ÷ 2 = 2.',
+        porque: 'Em quadriláteros, ângulos iguais não bastam: os lados correspondentes também têm de ser multiplicados pelo mesmo número. Um retângulo de 6 por 3 seria semelhante ao de 4 por 2 (k = 1,5).' },
+      { id: 'sem-sombra-torre',
+        pergunta: 'Na praça da igreja matriz de uma cidade do sertão, uma estaca de 1,2 m faz sombra de 0,8 m. No mesmo instante, a sombra da torre mede 14 m. Qual é a altura da torre?',
+        alternativas: ['21 m', 'Cerca de 9,33 m', '14,4 m', '16,8 m'],
+        correta: 0,
+        preparar() { aulaSem('sombras', { nomes: 'torre', sabe: 'sombra', h1: 1.2, s1: 0.8, s2: 14, esconder: true }); aulaVistaPadrao(); },
+        fazer() {
+          aulaSem('sombras', { esconder: false }); const c = semSombraCalc(state.sem.sombras);
+          return `Mostrei a altura: com raios de sol paralelos, altura ÷ sombra é ${semN(c.razao)} para os dois; a torre: ${semN(c.s2)} × ${semN(c.razao)} = ${semN(c.h2)} m.`;
+        },
+        resposta: 'A torre tem 21 m.',
+        porque: 'Os raios de sol chegam paralelos, então os triângulos da estaca e da torre são semelhantes: a altura é 1,5 vez a sombra (1,2 ÷ 0,8 = 1,5). Logo a torre mede 14 × 1,5 = 21 m.' },
+      { id: 'sem-tales',
+        pergunta: 'Três retas paralelas cortam duas transversais. Na primeira, os segmentos medem 3 e 5. Na segunda, o primeiro mede 4,5. Quanto mede o segundo?',
+        alternativas: ['6,5: 4,5 + 2', 'Cerca de 3,33: 3 × 5 ÷ 4,5', '22,5: 4,5 × 5', '7,5'],
+        correta: 3,
+        preparar() { aulaSem('tales', { sabe: 'b1', a1: 3, a2: 5, b1: 4.5, esconder: true }); aulaVistaPadrao(); },
+        fazer() {
+          aulaSem('tales', { esconder: false }); const c = semTalesCalc(state.sem.tales);
+          return `Mostrei EF: a razão é k = 4,5 ÷ 3 = ${semN(c.k)}, então EF = 5 × ${semN(c.k)} = ${semN(c.b2)}.`;
+        },
+        resposta: '7,5.',
+        porque: 'Pelo Teorema de Tales, os segmentos são proporcionais: 3 está para 5 assim como 4,5 está para o segundo. Como 4,5 = 1,5 × 3, o segundo é 1,5 × 5 = 7,5.' },
+      { id: 'sem-escala-mapa',
+        pergunta: 'No mapa do município, na escala 1 : 30.000, a estrada de um sítio até a sede mede 9 cm. Qual é a distância real?',
+        alternativas: ['270 m', '2,7 km', '27 km', '2.700 km'],
+        correta: 1,
+        preparar() { aulaSem('escala', { dir: 'mapa', E: 30000, mapa: 9, esconder: true }); aulaVistaPadrao(); },
+        fazer() {
+          aulaSem('escala', { esconder: false }); const c = semEscalaCalc(state.sem.escala);
+          return `Mostrei a medida real: ${semN(c.mapa)} × ${semN(c.E)} = ${semDistTexto(c.realCm)}.`;
+        },
+        resposta: '2,7 km (270.000 cm = 2.700 m).',
+        porque: 'Cada 1 cm do mapa vale 30.000 cm na realidade: 9 × 30.000 = 270.000 cm. Para passar a metros divide-se por 100 (2.700 m) e a quilômetros, por mais 1.000 (2,7 km).' },
+    ],
   };
 
   // Ao entrar: painéis recolhidos (o professor ainda abre pelo botão) e rótulos 1,3×.
@@ -5120,7 +6008,7 @@
       aoEntrar() {
         VIS_KEYS.forEach(k => { visByTab[state.mode][k] = state[k]; });
         aulaAntes = { ctrl: controlsPanel.classList.contains('panel-collapsed'), stats: statsPanel.classList.contains('panel-collapsed'),
-          vis: JSON.parse(JSON.stringify(visByTab)), xray: state.volume.xray };
+          vis: JSON.parse(JSON.stringify(visByTab)), xray: state.volume.xray, semEsconder: state.sem.esconder };
         setControlsCollapsed(true);
         setStatsCollapsed(true);
         aulaRotulos();
@@ -5131,6 +6019,7 @@
           Object.keys(a.vis).forEach(t => { if (t !== state.mode) Object.assign(visByTab[t], a.vis[t]); });
           aulaVer(a.vis[state.mode]);
           aulaMarcar('toggleVolXray', a.xray);
+          if (state.sem.esconder !== a.semEsconder) semOpcao('esconder', a.semEsconder); // Semelhança: "Esconder a resposta" como estava
           setControlsCollapsed(a.ctrl);
           setStatsCollapsed(a.stats);
         }
@@ -5141,7 +6030,9 @@
     });
   }
   // Para os testes em node (revisao/testes-geometria/t14_aula.js).
-  window.__geometria = { PERGUNTAS_AULA, AULA_A_DENTRO, AULA_QUAD_TORTO };
+  window.__geometria = { PERGUNTAS_AULA, AULA_A_DENTRO, AULA_QUAD_TORTO,
+    sem: { config: semConfig, opcao: semOpcao, get state() { return state.sem; }, get ultimo() { return semUltimo; }, get pe() { return semPe; }, get cena() { return semCena; },
+      calc: { fator: semFatorCalc, lados: semComparaLados, angulos: semComparaAngulos, ret: semComparaRet, paralela: semParalelaCalc, sombras: semSombraCalc, tales: semTalesCalc, escala: semEscalaCalc, dist: semDistTexto } } };
 
   // ---------------- Início ----------------
   applyNarrowDefaults();

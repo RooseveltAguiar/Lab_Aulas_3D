@@ -107,6 +107,29 @@
     return cEscuro >= cBranco ? '#0a1c3a' : '#ffffff';
   }
 
+  // ---------------- Estado compartilhado (Fase 7c, 2ª correção) ----------------
+  // Toda variável `let` lida ou escrita por funções que podem rodar durante a inicialização fica AQUI, antes de
+  // qualquer código que rode na hora. No navegador (30/12, teste/algebra.html da 401add2) o setDrawer() do meio do
+  // arquivo chamava manterLetreiroNaTela → conferirApertoLetreiro → seqLetreiroSemLugar, que lia `seqUltima` antes da
+  // linha dela (zona morta temporal): ReferenceError, a inicialização parava e, depois, o ResizeObserver, os
+  // controles da câmera e as abas esbarravam em `needsRender` e `reframePending`, que nunca chegaram a existir.
+  // O teste revisao/testes-hub/tdz.js confere isso (estático em todos os js do site e carregando a página).
+  // Laço de desenho sob demanda (veja frame()): pedido de quadro, "algo mudou", reconstrução pendente, reenquadrar.
+  let rafId = null, needsRender = true, pendingRebuild = false;
+  let reframePending = false;
+  // Arraste (pointerdown/move/up): o que está sendo arrastado.
+  let dragMode = null; // 'lineHandle' | 'freePoint' | null
+  let dragLineId = null, dragHandleIndex = -1, dragPointId = null, dragOtherRoot = null;
+  let dragPuzzleKind = null, dragPieceId = null;
+  let dragObjId = null;
+  let dragU = null;    // x da alça de inclinação/abertura, guardado no começo do arraste
+  let dragPropF = null; // escala da cena da proporção direta, parada durante o arraste
+  // Sequências: última análise (painel, letreiro, testes) e caixa (no mundo) do que foi desenhado (vista 2D e 3D).
+  let seqUltima = null;
+  let seqLayout = null;
+  // Altura do cabeçalho já aplicada em --header-h (syncHeaderHeight) e o quadro pedido para medi-la de novo.
+  let lastHeaderH = -1, headerRaf = 0;
+
   // ---------------- Scene setup ----------------
   const container = document.getElementById('scene-container');
   const scene = new THREE.Scene();
@@ -2358,9 +2381,11 @@
         planeGroup.add(buildPropInversaGroup());
       }
     } else if (state.mode === 'seq') {
+      // Fase 7c: o painel (e o texto do letreiro) antes do desenho, para o desenho já medir o letreiro com o texto
+      // novo (uma ou duas linhas) e decidir com ele se o letreiro vai para o "ⓘ" (seqLetreiroSemLugar).
       const A = seqAnalisar();
-      planeGroup.add(buildSeqGroup(A));
-      updateSeqPanel(A);
+      seqConstruindo = true;
+      try { updateSeqPanel(A); planeGroup.add(buildSeqGroup(A)); } finally { seqConstruindo = false; }
     } else if (state.mode === 'linear') {
       state.linear.lines.forEach(line => {
         planeGroup.add(buildLineGroup(line, R, line.id === state.linear.selectedId));
@@ -2400,7 +2425,10 @@
     // Valor numérico: a vista 3D também acompanha as barras até o professor girar/aproximar
     // (com os valores de sempre ela fica onde estava; só se afasta quando algo sairia da área livre).
     // Piscina (27/12): idem, para o relógio e os rótulos não ficarem atrás do letreiro do topo.
-    if (enquadraSozinha() && !camAnim && !toque3D) enquadrarAuto3D();
+    // Sequências na vista 2D (7c): a vista 3D só é enquadrada quando for usada (V), e não a cada posição n
+    // nova (arrastar o deslizante refazia a conta da câmera 3D, com até 2 áreas livres, a cada quadro).
+    if (state.mode === 'seq' && view === '2d' && !camAnim) seq3DPendente = true;
+    else if (enquadraSozinha() && !camAnim && !toque3D) enquadrarAuto3D();
     syncVistas();
     needsRender = true;
   }
@@ -2710,6 +2738,8 @@
   function ehInversa() { return state.mode === 'prop' && state.prop.mode === 'inversa'; }
   let reservaLetreiro = null; // retângulo do letreiro (px da cena) que o último enquadramento reservou
   let seqReservaLetreiro = null; // idem, na aba Sequências (Fase 7b, areasSeq)
+  let seqConstruindo = false; // Fase 7c: dentro do rebuild das Sequências (o desenho já vai usar o letreiro de agora)
+  let seq3DPendente = false; // Fase 7c: a vista 3D das Sequências ainda não foi enquadrada para o desenho de agora
   // Retângulo do letreiro na cena (px do container); com `textos`, a união dos retângulos que ele
   // teria com cada texto (o texto de agora volta no fim, sem desenhar no meio).
   function retanguloLetreiro(f, textos) {
@@ -2908,6 +2938,7 @@
     // mudou de altura na 3D e a sombra ficou mais comprida).
     if (alvo === '2d' && !viewTouched) aplicarOrtho(view2DKind, caixa2D());
     if (alvo === '3d' && ehValorNumerico() && !toque3D) enquadrarValor3D(); // a 3D de agora, antes de animar até ela
+    if (alvo === '3d' && state.mode === 'seq' && seq3DPendente && !toque3D) enquadrarSeq3D(); // idem (7c)
     if (reducedMotion()) { setActiveView(alvo); return; }
     startCamAnim(alvo);
   }
@@ -3102,7 +3133,6 @@
   // ▾. Tocar no "ⓘ" recolhe a gaveta: a cena cresce e o letreiro volta inteiro, no lugar dele. Fechar
   // a gaveta, desligar o modo aula ou girar a tela também o trazem de volta sozinho. Com a gaveta
   // aberta, a equação e os dados estão no painel, à vista.
-  // (funções, não constantes: o letreiro pode ser atualizado antes desta parte do arquivo rodar)
   function letreiroMiniEl() { return document.getElementById('letreiroMini'); }
   function separados4(a, b) { return a.right + 4 <= b.left + 0.5 || b.right + 4 <= a.left + 0.5 || a.bottom + 4 <= b.top + 0.5 || b.bottom + 4 <= a.top + 0.5; }
   function letreiroRecolhido() {
@@ -3118,7 +3148,7 @@
       if (r && r.width > 0 && r.height > 0) {
         const F = faixaDoLetreiro(r.left, r.right);
         const toca = ['viewBar', 'annotateToolbar'].some(id => { const o = retVisivel(document.getElementById(id)); return o && !separados4(r, o); });
-        recolher = toca || r.bottom > F.b - 4 + 0.5 || seqSemLugarComLetreiro(r);
+        recolher = toca || r.bottom > F.b - 4 + 0.5 || seqLetreiroSemLugar(r, el);
       }
     }
     const antes = letreiroRecolhido();
@@ -3128,17 +3158,31 @@
     if (antes !== recolher) { conferirReservaLetreiro(); conferirReservaSeq(); } // a piscina e as Sequências reenquadram sem (ou com) o letreiro
   }
   // Fase 7b: na aba Sequências, com a gaveta aberta, quando a cena não tem nenhuma área livre do letreiro,
-  // dos botões da vista e da caneta ao mesmo tempo (412×915 no modo aula: cena de ~170 px, letreiro de 49
-  // px), a figura ia para trás do letreiro ("Regra: 3n + 1", "+3" cobertos). Ele se recolhe no "ⓘ", como
-  // quando encosta nos botões. Mede o letreiro pelo tamanho dele (recolhido, ele guarda o tamanho).
-  function seqSemLugarComLetreiro(r) {
-    if (!ehSeq() || !planeGroup.children.length) return false;
-    const f = freeRect(), rc = container.getBoundingClientRect();
+  // dos botões da vista e da caneta ao mesmo tempo, a figura ia para trás do letreiro: ele se recolhe no "ⓘ".
+  // Fase 7c (teste da 7b no navegador, 412×915, palitos n = 30, "Mostrar a regra", modo aula, gaveta aberta): no
+  // navegador o texto cabe numa linha (29 px; o modelo do teste dava duas, 49 px) e sobrava uma faixa "livre" de
+  // ~60 px entre ele e "Ver em 3D": a regra acima não recolhia e a figura (com 5 a 9 linhas de rótulos) ia a 0 px de
+  // altura. Agora, no modo aula, ele também se recolhe quando custa à figura: com ele, a figura sai com rótulos
+  // menores (ou compacta) ou com menos de 80% do tamanho que teria sem ele (o desenho é montado de verdade nos dois
+  // casos, com as áreas livres de cada um: seqMontarLayout). Mede o letreiro pelo tamanho dele (recolhido, ele guarda o tamanho) e
+  // não depende do estado atual (recolhido ou não): a resposta é a mesma em qualquer ordem dos toques.
+  const SEQ_CUSTO_LETREIRO = 0.8;
+  function seqLetreiroSemLugar(r, el) {
+    const A = seqUltima;
+    if (!ehSeq() || !A) return false;
+    const f = seqBaseLivre(), rc = container.getBoundingClientRect();
     const q = { l: r.left - rc.left, t: r.top - rc.top, r: r.right - rc.left, b: r.bottom - rc.top };
     if (q.b <= f.t || q.t >= f.h - f.b || q.r <= f.l || q.l >= f.w - f.r) return false; // fora da área livre
-    const ocupados = [retanguloBotoesVista(f), q, retanguloCaneta(f), retanguloAbaPainel('controlsToggle', f), retanguloAbaPainel('statsToggle', f)];
-    const cruza = a => ocupados.some(o => o && o.r > a.l && o.l < a.w - a.r && o.b > a.t && o.t < a.h - a.b);
-    return areasLivres(f, ocupados).every(cruza);
+    const com = seqAreasCom(f, seqOcupados(f, q));
+    if (!com.limpas.length) return true; // nenhuma área livre dele, dos botões e da caneta (7b)
+    if (!(Lab.aula && Lab.aula.ativo) || letreiroArrastado(el)) return false; // arrastado: fica onde o professor pôs
+    const sem = seqAreasCom(f, seqOcupados(f, null));
+    const chave = JSON.stringify([q, f, sem.todas, com.todas, seqRotuloPx()]), memo = seqLetreiroSemLugar.memo;
+    if (memo && memo.A === A && memo.chave === chave) return memo.v;
+    const mCom = seqMontarLayout(A, com.limpas), mSem = seqMontarLayout(A, sem.limpas.length ? sem.limpas : sem.todas);
+    const v = seqPior(mCom, mSem) || mCom.figPx < SEQ_CUSTO_LETREIRO * mSem.figPx;
+    seqLetreiroSemLugar.memo = { A, chave, v };
+    return v;
   }
   // Fase 7b: com o "✏️" e o "ⓘ" na barra da gaveta, os botões de rótulo ficam estreitos (92 px em 360,
   // 100 px em 375) e "📊 Resultados" quebrava em duas linhas. Abaixo de 120 px o ícone sai (CSS).
@@ -4110,18 +4154,14 @@
   drawerControlsBtn.addEventListener('click', () => { drawerView = 'controls'; setDrawer(drawerView, false); });
   drawerStatsBtn.addEventListener('click', () => { drawerView = 'stats'; setDrawer(drawerView, false); });
   drawerCollapseBtn.addEventListener('click', () => setDrawer(drawerView, !document.body.classList.contains('drawer-collapsed')));
-  setDrawer('controls', false);
+  // (a gaveta começa em Controles, aberta: setDrawer('controls', false) no Init, no fim do arquivo — ela confere o
+  // letreiro, que monta a figura das Sequências: só pode rodar depois de tudo declarado)
 
   // ---------------- Drag interactions ----------------
   const raycaster = new THREE.Raycaster();
   const pointerNDC = new THREE.Vector2();
   const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  let dragMode = null; // 'lineHandle' | 'freePoint' | null
-  let dragLineId = null, dragHandleIndex = -1, dragPointId = null, dragOtherRoot = null;
-  let dragPuzzleKind = null, dragPieceId = null;
-  let dragObjId = null;
-  let dragU = null;    // x da alça de inclinação/abertura, guardado no começo do arraste
-  let dragPropF = null; // escala da cena da proporção direta, parada durante o arraste
+  // (o estado do arraste — dragMode, dragLineId, …, dragPropF — fica no bloco de estado, no começo do arquivo)
   const dragHitPoint = new THREE.Vector3();
   const dragOffset = new THREE.Vector3();
   let lastPieceTap = null;
@@ -4460,12 +4500,11 @@
   // Só desenha quando algo mudou (needsRender) ou enquanto há animação: câmera com inércia,
   // alturas se ajustando na proporção direta, piscina enchendo. Parado, não gasta nada.
   // Reconstruções pedidas por arraste/controles são agrupadas: no máximo 1 por quadro.
-  let rafId = null, needsRender = true, pendingRebuild = false;
+  // (rafId, needsRender e pendingRebuild ficam no bloco de estado, no começo do arquivo)
   function schedule() { if (rafId === null && !document.hidden) rafId = requestAnimationFrame(frame); }
   function requestRender() { needsRender = true; schedule(); }
   function scheduleRebuild() { pendingRebuild = true; schedule(); }
-  // Reconstrói e reenquadra a câmera na atividade (troca de aba/tipo).
-  let reframePending = false;
+  // Reconstrói e reenquadra a câmera na atividade (troca de aba/tipo). (reframePending: bloco de estado)
   function scheduleReframe() { reframePending = true; pieceNote = null; scheduleRebuild(); }
   function flushRebuild() { if (pendingRebuild) { pendingRebuild = false; rebuild(); } }
 
@@ -4926,8 +4965,7 @@
     const termoN = sq.invalida ? NaN : sq.termo(n);
     return { st, sq, n, dif, exprs, testes, comp, termoN, red: st.fonte === 'figura' && n > SEQ_FIG[st.fig].teto };
   }
-  let seqUltima = null; // última análise (painel, testes)
-  let seqLayout = null; // caixa (no mundo) do que foi desenhado: vista 2D e enquadramento 3D
+  // (seqUltima e seqLayout ficam no bloco de estado, no começo do arquivo)
 
   // ---- Desenho ----
   const SEQ_GEO = {
@@ -4956,7 +4994,18 @@
     return sp;
   }
   // Uma "coisa" da fileira: figura k, cartão do termo k ou "…" (com os rótulos embaixo).
-  function seqItens(A, hl) {
+  // Fase 7c: o desenho é medido muitas vezes (áreas, tamanhos de rótulo, com e sem o letreiro): a parte que não
+  // depende de hl (figuras, textos e larguras dos rótulos por unidade de hl) é feita uma vez por análise.
+  function seqItens(A, hl, compacto) {
+    const cache = A.itensBase || (A.itensBase = {}), chave = compacto ? 'c' : 'n';
+    const base = cache[chave] || (cache[chave] = seqItensBase(A, compacto));
+    return base.map(b => {
+      const it = Object.assign({}, b);
+      if (b.tipo === 'cartao') { it.w = Math.max(1.5, b.vwPorHl * hl + 0.5); it.h = Math.max(1.0, hl * 2.3); }
+      return it;
+    });
+  }
+  function seqItensBase(A, compacto) {
     const st = A.st, sq = A.sq, n = A.n, itens = [];
     const fig = st.fonte === 'figura';
     let posicoes;
@@ -4967,15 +5016,14 @@
       const termo = sq.termo(k), ehN = k === n, rot = [];
       let it;
       if (fig) {
-        const f = seqFigura(st.fig, k);
+        const figs = A.figs || (A.figs = {}), f = figs[k] || (figs[k] = seqFigura(st.fig, k));
         it = { tipo: 'fig', k, f, w: f.x1 - f.x0, h: f.y1 - f.y0 };
         rot.push({ t: `Figura ${num(k)}`, destaque: ehN });
         rot.push({ t: `${seqNum(termo)} ${seqUn(sq.def, termo)}` });
-        if (f.red) rot.push({ t: '(desenho reduzido)', fraco: true });
+        if (f.red && !compacto) rot.push({ t: '(desenho reduzido)', fraco: true }); // compacto (7c): o "…" da figura e o painel dizem
       } else {
         const valor = seqNum(termo);
-        const vw = seqLargura(valor, hl * 1.35);
-        it = { tipo: 'cartao', k, valor, w: Math.max(1.5, vw + 0.5), h: Math.max(1.0, hl * 2.3) };
+        it = { tipo: 'cartao', k, valor, vwPorHl: seqLargura(valor, 1.35) }; // w e h dependem de hl (seqItens)
         rot.push({ t: `posição ${num(k)}`, destaque: ehN });
       }
       A.testes.forEach((te, i) => {
@@ -4984,6 +5032,7 @@
         rot.push({ t: `${A.testes.filter(Boolean).length > 1 ? 'AB'[i] + ': ' : ''}${ok ? '✓' : '✗'} ${seqNum(v)}`, ok, falha: !ok });
       });
       it.rotulos = rot;
+      it.lwPorHl = Math.max(0, ...rot.map(r => seqLargura(r.t, 1)));
       itens.push(it);
     });
     // diferença entre vizinhos (só entre posições seguidas)
@@ -4999,13 +5048,53 @@
     return itens;
   }
   // Fileiras: uma (o mais comum) ou duas (celular em pé: 1, 2, 3 em cima; o resto embaixo).
-  function seqMontarLayout(A) {
-    const f = typeof freeRect === 'function' ? freeRect() : { w: 1366, h: 768, l: 0, r: 0, t: 0, b: 0 };
-    const fw = Math.max(50, f.w - f.l - f.r), fh = Math.max(50, f.h - f.t - f.b), px = seqRotuloPx();
-    const regra = A.st.revelar && !A.sq.invalida;
+  // Fase 7c: (1) o desenho é montado para a área livre em que vai ficar (as de areasSeq: fora do letreiro, dos botões
+  // da vista e da caneta; antes era o freeRect() inteiro e o enquadramento depois o espremia numa área menor) — a de
+  // figura maior; (2) numa área baixa (celular no modo aula com a gaveta aberta) os rótulos (≈15,6 px, 3 a 9 linhas)
+  // não cabiam e a figura ia a 0 px de altura: os rótulos diminuem (85%, 70%, até 10 px) até a figura ter ≥ 25% da
+  // altura da área (no máximo 28 px); se nem assim, o desenho fica "compacto": sem a linha "(desenho reduzido)" (o
+  // "…" da figura, o letreiro e Resultados dizem) e com o cartão "Regra: …" na linha das diferenças, à direita (se
+  // não couber ali, fica só em Resultados; recolhida a gaveta, a cena cresce e ele volta ao lugar de sempre), com os
+  // rótulos de novo de 15,6 px a 10 px; se nem assim, fica o primeiro desenho (rótulos maiores, sem compactar) com a
+  // figura de pelo menos 90% da maior possível. Com `areas`, só as monta (sem conferir o letreiro): é como
+  // seqLetreiroSemLugar compara com e sem o letreiro.
+  const SEQ_ROTULO_MIN = 10;
+  function seqMontarLayout(A, areas) {
+    if (!areas) {
+      conferirApertoLetreiro(); areas = areasSeq(seqBaseLivre());
+      if (!areas || !areas.length) areas = [freeRect()];
+    }
+    let melhor = null;
+    areas.forEach(f => { const m = seqLayoutNaArea(A, f); if (!melhor || seqPior(melhor, m) || (!seqPior(m, melhor) && m.figPx > melhor.figPx * (1 + 1e-9))) melhor = m; });
+    return melhor;
+  }
+  // `a` é pior que `b` sem olhar o tamanho da figura: não chegou ao mínimo dela, ficou compacto ou com rótulos menores.
+  function seqPior(a, b) {
+    if (a.ok !== b.ok) return !a.ok;
+    if (a.compacto !== b.compacto) return a.compacto;
+    return a.p < b.p - 1e-9;
+  }
+  function seqLayoutNaArea(A, f) {
+    const fw = Math.max(50, f.w - f.l - f.r), fh = Math.max(50, f.h - f.t - f.b), px0 = seqRotuloPx();
+    const pMin = Math.min(px0, SEQ_ROTULO_MIN), ps = [px0];
+    [0.85, 0.7].forEach(k => { const p = Math.max(pMin, px0 * k); if (p < ps[ps.length - 1] - 1e-9) ps.push(p); });
+    if (ps[ps.length - 1] > pMin + 1e-9) ps.push(pMin);
+    const figMin = Math.min(28, 0.25 * fh), tentados = [];
+    for (const compacto of [false, true]) for (const p of ps) {
+      const m = seqLayoutComRotulo(A, fw, fh, p, compacto);
+      m.p = p; m.compacto = compacto; m.figPx = m.esc * Math.max(...m.rows.map(r => r.hFig)); m.ok = m.figPx >= figMin - 1e-9; m.area = f;
+      if (m.ok) return m;
+      tentados.push(m);
+    }
+    // nenhum chega ao mínimo: o primeiro (rótulos maiores, sem compactar) com figura de ≥ 90% da maior
+    const maior = Math.max(...tentados.map(m => m.figPx));
+    return tentados.find(m => m.figPx >= 0.9 * maior - 1e-9);
+  }
+  function seqLayoutComRotulo(A, fw, fh, px, compacto) {
+    const regraPedida = A.st.revelar && !A.sq.invalida, regra = regraPedida && !compacto;
     const medir = (hl, linhas) => {
-      const itens = seqItens(A, hl), gx = Math.max(0.7, 1.3 * hl), lh = 1.3 * hl;
-      itens.forEach(it => { it.lw = Math.max(0, ...it.rotulos.map(r => seqLargura(r.t, hl))); it.slot = Math.max(it.w, it.lw); });
+      const itens = seqItens(A, hl, compacto), gx = Math.max(0.7, 1.3 * hl), lh = 1.3 * hl;
+      itens.forEach(it => { it.lw = (it.lwPorHl || 0) * hl; it.slot = Math.max(it.w, it.lw); });
       const fil = linhas === 1 ? [itens] : (() => { const corte = A.st.fonte === 'figura' ? 3 : 5; return itens.length > corte ? [itens.slice(0, corte), itens.slice(corte)] : [itens]; })();
       let W = 0, H = 0;
       const rows = fil.map(row => {
@@ -5028,7 +5117,17 @@
       if (linhas === 2 && m.rows.length < 2) return;
       if (!melhor || m.esc > melhor.esc * 1.08) melhor = m;
     });
-    return Object.assign(melhor, { regra });
+    // compacto: o cartão "Regra: …" sai da linha de cima e vai para a linha das diferenças, à direita, por cima das
+    // figuras que não têm diferença antes ("…" e a figura n), se couber ali; senão, fica de fora (está em Resultados)
+    let regraNaFileira = false;
+    if (regraPedida && compacto) {
+      const R = melhor.rows[melhor.rows.length - 1], hl = melhor.hl, gx = melhor.gx, wR = seqLargura(`Regra: ${A.sq.regra}`, hl);
+      let x = -R.w / 2, ini = -R.w / 2;
+      R.row.forEach(it => { if (it.difAntes) ini = Math.max(ini, x - gx / 2 + seqLargura(it.difAntes, hl) / 2 + 0.3 * hl); x += it.slot + gx; });
+      regraNaFileira = R.w / 2 - ini >= wR - 1e-9;
+      melhor.regraX = R.w / 2 - wR / 2;
+    }
+    return Object.assign(melhor, { regra: regra || regraNaFileira, regraNaFileira });
   }
   function buildSeqGroup(A) {
     const g = new THREE.Group(), st = A.st, sq = A.sq;
@@ -5044,7 +5143,7 @@
       inc(x - sp.userData.bw / 2, yy - sp.userData.bh / 2, x + sp.userData.bw / 2, yy + sp.userData.bh / 2);
       return sp;
     };
-    if (L.regra) {
+    if (L.regra && !L.regraNaFileira) {
       const sp = rotulo(`Regra: ${sq.regra}`, 0, y - 0.6 * hl, { color: '#0a1c3a', bg: 'rgba(255,199,44,0.95)', papel: 'regra' });
       sp.userData.regra = sq.regra;
       y -= 1.6 * hl;
@@ -5137,6 +5236,10 @@
         });
         x += it.slot + L.gx;
       });
+      if (L.regraNaFileira && ri === L.rows.length - 1) { // compacto (7c): na linha das diferenças, à direita
+        const sp = rotulo(`Regra: ${sq.regra}`, L.regraX, yDif, { color: '#0a1c3a', bg: 'rgba(255,199,44,0.95)', papel: 'regra' });
+        sp.userData.regra = sq.regra;
+      }
       y -= R.h;
     });
     seqLayout = { x0, x1, y0, y1, hl, linhas: L.rows.length };
@@ -5382,7 +5485,7 @@
   // Vista 2D: a área livre sem os botões da vista, a caneta e o letreiro (o que custar menos à figura).
   function retanguloCaneta(f) {
     const el = document.getElementById('annotateToolbar');
-    if (!el || !el.getBoundingClientRect) return null;
+    if (!el || !el.getBoundingClientRect || el.classList.contains('caneta-recolhida')) return null; // 7c: no "✏️", não ocupa a cena
     const rb = el.getBoundingClientRect(), rc = container.getBoundingClientRect();
     if (!(rb.width > 0 && rb.height > 0) || rb.width > f.w * 0.6 || rb.height > f.h * 0.6) return null;
     return { l: rb.left - rc.left, t: rb.top - rc.top, r: rb.right - rc.left, b: rb.bottom - rc.top };
@@ -5395,31 +5498,75 @@
     if (!(rb.width > 0 && rb.height > 0) || rb.width > f.w * 0.3 || rb.height > f.h * 0.4) return null;
     return { l: rb.left - rc.left, t: rb.top - rc.top, r: rb.right - rc.left, b: rb.bottom - rc.top };
   }
-  function seqOcupados(f) { return [retanguloBotoesVista(f), retanguloLetreiro(f, null), retanguloCaneta(f), retanguloAbaPainel('controlsToggle', f), retanguloAbaPainel('statsToggle', f)]; }
+  // `letreiro`: o retângulo dele (ou null, sem ele); sem o argumento, o de agora (recolhido no "ⓘ": nenhum).
+  function seqOcupados(f, letreiro) {
+    const cel = window.innerWidth <= 900;
+    return [cel ? seqRetanguloCel('viewBar', f) : retanguloBotoesVista(f), letreiro === undefined ? seqRetanguloLetreiro(f) : letreiro,
+      cel ? seqRetanguloCel('annotateToolbar', f) : retanguloCaneta(f), retanguloAbaPainel('controlsToggle', f), retanguloAbaPainel('statsToggle', f)];
+  }
+  // Fase 7c: no celular, os botões da vista e a caneta pelo lugar deles, sem o limite de 60% da largura/40% da altura
+  // (em 360 px "Ver em 3D · Vista padrão" tem ~245 px: passava do limite e não contava; o freeRect() reservava a faixa
+  // de baixo, que a base das Sequências não reserva mais). Escondidos (ou a caneta no "✏️"): não ocupam.
+  function seqRetanguloCel(id, f) {
+    const el = document.getElementById(id);
+    if (!el || !el.getBoundingClientRect || el.hidden || el.classList.contains('hidden') || el.classList.contains('caneta-recolhida')) return null;
+    const rb = el.getBoundingClientRect(), rc = container.getBoundingClientRect();
+    if (!(rb.width > 0 && rb.height > 0) || rb.width > f.w + 0.5 || rb.height > f.h + 0.5) return null;
+    return { l: rb.left - rc.left, t: rb.top - rc.top, r: rb.right - rc.left, b: rb.bottom - rc.top };
+  }
+  // O letreiro à vista (recolhido no "ⓘ" ou sem texto: nenhum). No celular (7c), sem o limite de 40% da altura da cena
+  // do retanguloLetreiro(): numa cena baixa ele passava do limite e a figura podia ir para trás dele.
+  function seqRetanguloLetreiro(f) {
+    if (window.innerWidth > 900) return retanguloLetreiro(f, null);
+    const el = document.getElementById('shapeNameBanner');
+    if (!el || !el.getBoundingClientRect || el.classList.contains('hidden-banner') || !el.textContent || letreiroRecolhido()) return null;
+    const r = el.getBoundingClientRect(), rc = container.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return null;
+    return { l: r.left - rc.left, t: r.top - rc.top, r: r.right - rc.left, b: r.bottom - rc.top };
+  }
+  // Fase 7c: no celular, a base das Sequências é a cena menos 8 px de cada lado; o letreiro, os botões da vista e a
+  // caneta entram como retângulos ocupados (areasLivres). O freeRect() do celular reserva 40 px em cima (letreiro) e
+  // 64 px embaixo (botões) e, numa cena baixa (modo aula com a gaveta aberta: 137–169 px em 412×915), cai nos "30% de
+  // cada lado": a figura ficava na faixa do meio (40% da cena), mesmo com o letreiro recolhido no "ⓘ".
+  function seqBaseLivre() {
+    const f = freeRect();
+    return window.innerWidth > 900 ? f : { w: f.w, h: f.h, l: 8, r: 8, t: 8, b: 8 };
+  }
+  // As áreas livres (sem repetição) e, delas, as que não passam por trás de nada ocupado.
+  function seqAreasCom(f, ocupados) {
+    const vistas = new Set(), todas = areasLivres(f, ocupados).filter(a => { const k = [a.l, a.t, a.r, a.b].map(v => v.toFixed(2)).join(); if (vistas.has(k)) return false; vistas.add(k); return true; });
+    const cruza = a => ocupados.some(o => o && o.r > a.l && o.l < a.w - a.r && o.b > a.t && o.t < a.h - a.b);
+    // uma área livre dentro de outra nunca deixa a figura maior: fica só a de fora (menos contas no enquadramento 3D)
+    const dentro = (a, b) => a !== b && a.l >= b.l - 1e-6 && a.r >= b.r - 1e-6 && a.t >= b.t - 1e-6 && a.b >= b.b - 1e-6;
+    const limpas = todas.filter(a => !cruza(a));
+    return { todas, limpas: limpas.filter(a => !limpas.some(b => dentro(a, b))) };
+  }
   // Fase 7b (como na piscina, 29/12 b): quando nenhuma borda empurrada deixa 30% da cena, areasLivres()
   // devolve a área sem empurrar, por trás do letreiro (ou dos botões). Em 412×915, no modo aula com a
   // gaveta aberta (cena de ~170 px), era essa a escolhida e o letreiro cobria "Regra: 3n + 1" e o "+3".
   // Agora as áreas que passam por trás de algo ocupado só contam se não sobra nenhuma outra.
   function areasSeq(f) {
-    const ocupados = seqOcupados(f), todas = areasLivres(f, ocupados);
+    const ocupados = seqOcupados(f), a = seqAreasCom(f, ocupados);
     seqReservaLetreiro = ocupados[1] || null;
-    const cruza = a => ocupados.some(o => o && o.r > a.l && o.l < a.w - a.r && o.b > a.t && o.t < a.h - a.b);
-    const limpas = todas.filter(a => !cruza(a));
-    return limpas.length ? limpas : todas;
+    return a.limpas.length ? a.limpas : a.todas;
   }
   // O letreiro voltou do "ⓘ" (ou foi para ele) depois do último enquadramento: reenquadra uma vez, se o
   // professor não girou/aproximou a vista nem arrastou o letreiro.
+  // Fase 7c: o desenho é montado para a área livre (o tamanho dos rótulos depende dela), então refaz o desenho,
+  // e não só o enquadramento; dentro do próprio rebuild (o letreiro muda junto com o painel) não precisa.
   function conferirReservaSeq() {
-    if (!ehSeq() || camAnim || !planeGroup.children.length) return;
+    if (!ehSeq() || seqConstruindo || camAnim || !planeGroup.children.length) return;
     const el = document.getElementById('shapeNameBanner');
     if (el && el.style && el.style.transform === 'none') return; // arrastado pelo professor
-    const r = retanguloLetreiro(freeRect(), null), q = seqReservaLetreiro;
+    const r = seqRetanguloLetreiro(seqBaseLivre()), q = seqReservaLetreiro;
     if (!r === !q && (!r || (r.b <= q.b + 1 && r.t >= q.t - 1 && r.l >= q.l - 1 && r.r <= q.r + 1))) return;
-    refitOrtho(true); // 3D: se não girou/aproximou; 2D: se não mexeu no zoom
+    if (view === '2d' ? viewTouched : toque3D) return; // o professor mexeu no zoom/girou: a vista fica como ele deixou
+    pendingRebuild = false;
+    rebuild(); // 3D: enquadra de novo (não girou/aproximou); 2D: idem (não mexeu no zoom)
     requestRender();
   }
   function freeRectSeq(box) {
-    const f = freeRect(), opcoes = areasSeq(f);
+    const f = seqBaseLivre(), opcoes = areasSeq(f);
     const unidPorPx = o => Math.max(box.w / (o.w - o.l - o.r), box.h / (o.h - o.t - o.b));
     return opcoes.reduce((m, o) => (unidPorPx(o) < unidPorPx(m) - 1e-12 ? o : m));
   }
@@ -5444,10 +5591,11 @@
   }
   function enquadrarSeq3D() {
     if (!ehSeq() || !planeGroup.children.length) return false;
+    seq3DPendente = false;
     baseCameraPadrao();
     const pts = pontosSeq3D();
     if (!pts.length) return false;
-    const f = freeRect(), areas = areasSeq(f);
+    const f = seqBaseLivre(), areas = areasSeq(f);
     let melhor = null;
     areas.forEach(a => { const k = camaraQueCabe(pts, a); if (k && (!melhor || k.dist < melhor.dist - 1e-9)) melhor = k; });
     if (!melhor) { frameOn(defaultFramingCenter(), defaultFramingRadius(), false); return true; }
@@ -5626,7 +5774,7 @@
   // --header-h = altura real do cabeçalho (o painel esquerdo, os resultados e, no celular, a cena
   // começam logo abaixo dele). Mesmo cuidado do ResizeObserver acima: agenda para o próximo
   // quadro e só muda a variável se a altura mudou.
-  let lastHeaderH = -1, headerRaf = 0;
+  // (lastHeaderH e headerRaf ficam no bloco de estado, no começo do arquivo)
   function syncHeaderHeight() {
     const hh = Math.ceil(topbarEl.offsetHeight);
     if (hh === lastHeaderH) return;
@@ -6011,6 +6159,8 @@
   window.__algebra = { state, PERGUNTAS_AULA, seq: SEQ_API };
 
   // ---------------- Init ----------------
+  // Daqui para baixo tudo já está declarado: a carga que monta a cena e confere o letreiro começa aqui.
+  setDrawer('controls', false);
   syncLinePanelToSelection();
   syncSeqUI();
   updateHint();

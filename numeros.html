@@ -335,6 +335,8 @@
   #statsToggle.panel-collapsed { right: 0; border-radius: 10px 0 0 10px; }
 
   .hidden { display: none !important; }
+  /* Fase 7c: "ⓘ" do letreiro recolhido (só no celular, na faixa de cima da gaveta; o JS tira o .hidden). */
+  #letreiroMini { display: none; }
 
   /* ---------- Vista 2D / 3D (canto superior esquerdo da área livre, abaixo do cabeçalho) ---------- */
   #vistaBar {
@@ -424,7 +426,30 @@
     /* Fase 7b: "html" na frente para valer de fato (antes o css/aula.css, carregado depois, punha 19,5 px no celular). */
     html body.modo-aula #shapeNameBanner { font-size: 15px; }
     body.modo-aula #shapeNameBanner.pilula-larga { top: calc(var(--header-h) + var(--aula-cartao-h) + 58px); }
-    body.modo-aula #statsToggle, body.modo-aula #statsToggle.panel-collapsed { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); }
+    /* Fase 7c (teste de 29/12, Potência e raiz em 360×740 e 375×667): com a gaveta aberta, a cena do modo aula
+       fica baixa (31 a 145 px) e "📊 Resultados" cobria o letreiro amarelo e a figura. Com a gaveta aberta, o
+       botão fica na faixa de cima da gaveta, à esquerda de "▾ Recolher" (como no Dados e Chance) e a pílula do
+       topo usa a largura toda; com a gaveta recolhida (regras seguintes), volta ao alto da cena. */
+    body.modo-aula #statsToggle, body.modo-aula #statsToggle.panel-collapsed { top: auto; bottom: calc(var(--gaveta) - 48px); }
+    body.modo-aula #controlsToggle, body.modo-aula #controlsToggle.panel-collapsed { left: calc(var(--botao-res-dir, 140px) + 8px); }
+    body.modo-aula #shapeNameBanner { left: 8px; }
+    body.modo-aula.gaveta-fechada #statsToggle, body.modo-aula.gaveta-fechada #statsToggle.panel-collapsed { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); bottom: auto; }
+    body.modo-aula.gaveta-fechada #controlsToggle, body.modo-aula.gaveta-fechada #controlsToggle.panel-collapsed { left: 8px; }
+    body.modo-aula.gaveta-fechada #shapeNameBanner { left: calc(var(--botao-res-dir, 140px) + 10px); }
+    body.modo-aula.gaveta-fechada #shapeNameBanner.pilula-larga { left: 8px; } /* a larga continua com a largura toda */
+    /* Cena mais baixa que os botões dela (classe posta em js/numeros.js, aba Números naturais): "Ver em 3D"/
+       "Vista padrão" e a caneta saem da vista (voltam ao recolher a gaveta; V e 0 continuam) e o letreiro
+       amarelo da potência e raiz se recolhe no "ⓘ" da faixa da gaveta, ao lado de "▾ Recolher". */
+    body.cena-apertada #vistaBar, body.cena-apertada #annotateToolbar { visibility: hidden; }
+    #letreiroMini {
+      display: flex; position: fixed; right: 8px; left: auto; top: auto; bottom: calc(var(--gaveta) - 48px); z-index: 7;
+      width: 44px; height: 44px; padding: 0; align-items: center; justify-content: center;
+      background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; color: var(--cream);
+      font-size: 20px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+    }
+    /* Fase 7c2: o "ⓘ" aparece em qualquer ferramenta da aba Números naturais quando os rótulos não cabem com letra
+       de 14 px (também fora do modo aula, com a gaveta aberta): "▾ Recolher" abre lugar para ele. */
+    body.letreiro-no-i #controlsToggle, body.letreiro-no-i #controlsToggle.panel-collapsed { right: 60px; }
     body.modo-aula #stats { top: calc(var(--header-h) + var(--aula-cartao-h) + 60px); max-height: max(120px, calc(100% - var(--header-h) - var(--aula-cartao-h) - 60px - var(--gaveta) - var(--aula-barra-h) - 80px)); }
     body.modo-aula #vistaBar, body.modo-aula.controles-recolhidos #vistaBar { top: auto; bottom: calc(var(--gaveta) + var(--aula-barra-h) + 12px); }
     body.modo-aula #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + var(--aula-barra-h) + 70px); }
@@ -504,6 +529,7 @@
 
 <button class="panel-toggle" id="controlsToggle" aria-label="Recolher painel de controles" aria-expanded="true" aria-controls="controls">‹</button>
 <button class="panel-toggle" id="statsToggle" aria-label="Recolher painel de resultados" aria-expanded="true" aria-controls="stats">›</button>
+<button type="button" class="hidden" id="letreiroMini" aria-label="Mostrar o letreiro (recolhe a gaveta)" title="Mostrar o letreiro (recolhe a gaveta)">ⓘ</button>
 
 <div id="controls">
   <p id="hintGaveta"></p>
@@ -972,5 +998,5 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/numeros.js?v=2026-12-fase7b"></script>
+<script src="js/numeros.js?v=2026-12-fase7c2"></script>
 </body></html>

@@ -41,11 +41,12 @@ body.modo-aula #scene-container {
   bottom: calc(var(--aula-base) + var(--aula-barra-h));
 }
 body.modo-aula #annotateToolbar { bottom: calc(var(--aula-base) + var(--aula-barra-h) + 12px); }
-/* Painel que o professor abrir no modo aula fica por cima do cartão (e abaixo da barra). */
+/* Painel que o professor abrir no modo aula fica abaixo da barra e (Fase 8b3) ABAIXO do cartão "Pergunte à turma": no
+   computador ele começa onde o cartão termina (antes flutuava por cima e cobria a pergunta). */
 body.modo-aula #controls, body.modo-aula #stats { z-index: 7; }
 @media (min-width: 901px) {
-  body.modo-aula #controls { bottom: var(--aula-barra-h); }
-  body.modo-aula #stats { max-height: calc(100% - var(--header-h, 0px) - var(--aula-barra-h) - 40px); }
+  body.modo-aula #controls { top: calc(var(--header-h, 0px) + var(--aula-cartao-h)); bottom: var(--aula-barra-h); }
+  body.modo-aula #stats { top: calc(var(--header-h, 0px) + var(--aula-cartao-h) + 8px); max-height: calc(100% - var(--header-h, 0px) - var(--aula-cartao-h) - var(--aula-barra-h) - 20px); }
 }
 
 /* ---------- Cartão "Pergunte à turma" ---------- */
@@ -60,6 +61,10 @@ body.modo-aula #controls, body.modo-aula #stats { z-index: 7; }
   box-shadow: 0 8px 24px rgba(0,0,0,0.35);
 }
 .aula-cartao-topo { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; flex-wrap: wrap; font-size: 0.62em; margin-bottom: 0.25em; }
+/* Fase 8b3: a faixa de cima do cartão (etiqueta e passos) com letra mínima de 16 px no computador e 18 px na TV
+   (0,62 em dava 14,3 px em 1366 × 768 e 14,9 px em 1920 × 1080 no modo aula) */
+@media (min-width: 901px) { .aula-cartao-topo { font-size: max(0.62em, 16px); } }
+@media (min-width: 1600px) { .aula-cartao-topo { font-size: max(0.62em, 18px); } }
 .aula-etiqueta { font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; color: #ffc72c; }
 .aula-passos { display: flex; gap: 0.4em; list-style: none; margin: 0; padding: 0; }
 .aula-passo { padding: 0.1em 0.6em; border-radius: 999px; border: 1px solid rgba(255,255,255,0.25); color: #a9b7d1; font-weight: 700; }
@@ -156,6 +161,9 @@ body.modo-aula #controls, body.modo-aula #stats { z-index: 7; }
   .aula-entrar-txt { display: none; }
   .aula-cartao { left: 6px; right: 6px; font-size: calc(13px * var(--aula-escala) * var(--aula-ajuste, 1)); padding: 0.35em 0.6em 0.4em; }
   .aula-cartao-corpo { grid-template-columns: 1fr; }
+  /* Fase 8b (teste): no celular nada do cartão abaixo de 14 px (o topo tinha ~6,5 px e as alternativas ~9,4 px) */
+  .aula-cartao-topo { font-size: 14px; }
+  .aula-alts, .aula-porque { font-size: 1em; }
   .aula-barra { font-size: 13px; gap: 6px; padding-left: 6px; padding-right: 6px; }
   .aula-contador { font-size: 12px; line-height: 1.15; }
   .aula-contador .aula-c-sep { display: none; }
@@ -163,6 +171,7 @@ body.modo-aula #controls, body.modo-aula #stats { z-index: 7; }
 }
 @media (max-width: 560px) {
   .aula-alts { grid-template-columns: 1fr; }
+  .aula-alts.aula-alts-curtas { grid-template-columns: 1fr 1fr; } /* Fase 8b: alternativas curtas em 2 colunas (menos linhas) */
   .aula-btn { padding: 6px 8px; }
   .aula-icone, .aula-pequeno { min-width: 40px; padding: 6px 4px; }
   #aulaRelogioZerar { display: none; } /* no celular: toque longo no relógio zera */

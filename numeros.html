@@ -376,7 +376,9 @@
     .tab-btn { padding: 10px 14px; }
     #scene-container { top: var(--header-h); bottom: var(--gaveta); }
     #controls {
-      width: 100%; height: calc(var(--gaveta) - 52px); bottom: 0; top: auto;
+      /* Fase 8b: 60 px (antes 52): no teste da 8a (640×700), com a gaveta aberta, "▾ Recolher controles" encostava na
+         linha de botões de ferramenta da aba Números naturais (4 px entre eles); agora sobram 12 px. */
+      width: 100%; height: calc(var(--gaveta) - 60px); bottom: 0; top: auto;
       border-right: none; border-top: none; background: transparent; backdrop-filter: none;
       padding: 8px 16px calc(22px + env(safe-area-inset-bottom, 0px)); transition: height 0.25s ease;
     }
@@ -488,7 +490,7 @@
     html body.modo-aula .topbar .tab-btn { font-size: 16px; padding: 10px 12px; }
   }
 </style>
-<link rel="stylesheet" href="css/aula.css?v=2026-12-fase4c">
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase8b3">
 </head><body>
 
 <div id="scene-container"></div>
@@ -960,6 +962,6 @@
 <script src="vendor/three.r128.min.js?v=2026-12-fase1"></script>
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
-<script src="js/aula.js?v=2026-12-fase4c"></script>
+<script src="js/aula.js?v=2026-12-fase8b2"></script>
 <script src="js/numeros.js?v=2026-12-fase8a"></script>
 </body></html>

@@ -613,6 +613,164 @@
     body.cena-apertada .eq-quadro, body.cena-apertada .eq-quadro * { visibility: hidden; pointer-events: none; }
     .eq-res-linhas { --eq-letra: 17px; --eq-letra-op: 14px; }
   }
+  /* ---------- Proporcionalidade (Fase 8b): situações animadas, tabela, constante e regra de três ---------- */
+  .prop-nota { font-size: 11.5px; color: var(--ink-soft); font-weight: 700; margin: 8px 0 4px; line-height: 1.4; }
+  .prop-par { margin-bottom: 8px; }
+  .prop-anim-btns .ctrl-btn { flex: 1 1 45%; padding: 8px 8px; }
+  #propDobroBtn.active, .prop-tipo-esc.active { background: var(--red-strong); border-color: var(--red-strong); color: #fff; }
+  .prop-tabela-digitar { display: grid; grid-template-columns: auto repeat(4, minmax(0, 1fr)); gap: 6px; align-items: center; }
+  .prop-tabela-digitar input.slider-typein { width: 100%; min-width: 0; max-width: none; box-sizing: border-box; }
+  .prop-td-rot { font-weight: 800; color: var(--yellow); font-family: 'JetBrains Mono', monospace; }
+  #propQuadroAnimar { grid-area: ant; } #propQuadroInfo { grid-area: num; } #propQuadroDobro { grid-area: prox; }
+  #propQuadroDobro.active { background: var(--red-strong); border-color: var(--red-strong); }
+  .pq-titulo { font-size: var(--eq-letra-op); font-weight: 800; color: var(--ink-soft); line-height: 1.3; margin-bottom: 4px; overflow-wrap: anywhere; }
+  .pq-k { font-family: 'Manrope', sans-serif; font-weight: 900; font-size: var(--eq-letra); line-height: 1.25; color: var(--yellow); overflow-wrap: anywhere; }
+  .pq-k.pq-muda { color: #ff8f87; }
+  .pq-k small { display: block; font-size: var(--eq-letra-op); font-weight: 700; color: var(--cream); }
+  .pq-tab { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: var(--eq-letra-op); font-family: 'JetBrains Mono', monospace; }
+  .pq-tab th { text-align: right; color: var(--yellow); font-family: 'Manrope', sans-serif; font-weight: 800; padding: 3px 5px; border-bottom: 1px solid var(--line); }
+  .pq-tab td { text-align: right; padding: 3px 5px; border-bottom: 1px dashed var(--line); color: var(--cream); white-space: nowrap; }
+  .pq-tab tr.pq-ref td { background: rgba(79,195,247,0.14); }
+  .pq-tab tr.pq-q td { background: rgba(62,207,142,0.16); color: #7cf0b6; font-weight: 800; }
+  .pq-tab tr.pq-dobro td { background: rgba(255,199,44,0.14); color: #ffe08a; }
+  .pq-tab tr.pq-agora td { outline: 2px solid var(--yellow); outline-offset: -2px; }
+  .pq-tab td.pq-muda { color: #ff8f87; font-weight: 800; }
+  .pq-regra, .pq-dobro, .pq-veredito, .pq-cel-linha { font-size: var(--eq-letra-op); line-height: 1.35; font-weight: 700; color: var(--cream); overflow-wrap: anywhere; }
+  .pq-regra { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+  .pq-regra b, .pq-dobro b, .pq-cel-linha b { color: var(--yellow); }
+  .pq-regra .pq-res { color: #7cf0b6; font-weight: 900; }
+  .pq-dobro { margin-top: 6px; color: #ffe08a; }
+  .pq-veredito { margin-top: 6px; color: #7cf0b6; }
+  .pq-veredito.pq-nao { color: #ff8f87; }
+  .pq-cel-linha { display: none; }
+  .prop-res { margin-top: 12px; }
+  .prop-res .pq-tab { font-size: 13px; }
+  @media (min-width: 1600px) { .prop-nota { font-size: 13px; } .prop-res .pq-tab { font-size: 15px; } }
+  @media (max-width: 900px) {
+    .prop-nota { font-size: 14px; }
+    .prop-res .pq-tab { font-size: 14px; }
+    /* no celular o quadro é uma faixa: só a constante e a linha de agora (o resto fica em Resultados) */
+    #propQuadroLinhas > :not(.pq-cel) { display: none; }
+    #propQuadroLinhas > .pq-cel-linha { display: block; }
+    .pq-k { font-size: 17px; }
+    .pq-k small { display: inline; font-size: 14px; }
+  }
+  /* ---------- Fase 8b2: a cena da Proporcionalidade em HTML/SVG (#propCena; posições em px por js/algebra.js) ----------
+     Letra: --pc-f (rótulos, tabela, gráfico, quadro) e --pc-fc (contador): celular 14/20 px, notebook 16/24 (aula 17/26),
+     TV 18/30 (aula 20/34). js/algebra.js (pcLetras) usa os mesmos números para montar a cena. */
+  :root { --pc-f: 16px; --pc-fc: 24px; --pc-fc2: 20px; }
+  @media (min-width: 901px) { body.modo-aula { --pc-f: 17px; --pc-fc: 26px; --pc-fc2: 22px; } }
+  @media (min-width: 1600px) { :root { --pc-f: 18px; --pc-fc: 30px; --pc-fc2: 24px; } body.modo-aula { --pc-f: 20px; --pc-fc: 34px; --pc-fc2: 28px; } }
+  @media (max-width: 900px) { :root { --pc-f: 14px; --pc-fc: 20px; --pc-fc2: 20px; } }
+  #propCena { position: fixed; z-index: 1; pointer-events: none; font-family: 'Manrope', sans-serif; color: var(--cream); }
+  #propCena > * { position: absolute; box-sizing: border-box; margin: 0; }
+  .pc-painel { background-color: rgba(14,35,70,0.94); border: 1px solid var(--line); border-radius: 14px; background-size: cover; background-position: center; }
+  .pc-casa { border: 3px solid; border-radius: 12px; background: rgba(10,28,58,0.6); }
+  .pc-casa.pc-vazia { border-style: dashed; border-color: rgba(169,183,209,0.45) !important; background: transparent; }
+  .pc-casa.pc-agora { box-shadow: 0 0 0 2px rgba(255,199,44,0.45) inset; }
+  .pc-casa.pc-pergunta { box-shadow: 0 0 0 2px #7cf0b6 inset; }
+  .pc-interr { font-size: var(--pc-fc); font-weight: 900; line-height: 1.35; color: rgba(169,183,209,0.6); text-align: center; }
+  .pc-rot { font-size: var(--pc-f); font-weight: 700; line-height: 1.35; white-space: nowrap; text-align: center; overflow: visible; }
+  .pc-rot.pc-forte { font-weight: 900; }
+  .pc-leg { font-size: var(--pc-f); font-weight: 700; line-height: 1.35; white-space: nowrap; color: var(--ink-soft); }
+  .pc-placa { background: rgba(10,28,58,0.88); border-radius: 6px; }
+  .pc-cont { font-size: var(--pc-fc); font-weight: 900; line-height: 1.35; white-space: nowrap; text-align: center; display: flex; align-items: center; justify-content: center; background: rgba(10,28,58,0.9); border: 1px solid var(--line); border-radius: 12px; }
+  .pc-cont.pc-cont-menor { font-size: var(--pc-fc2); }  /* painel estreito: o contador um pouco menor antes de perder as unidades */
+  .pc-val { font-size: var(--pc-f); font-weight: 900; line-height: 1.35; white-space: nowrap; display: flex; align-items: center; justify-content: center; background: #06142c; border: 1px solid var(--line); border-radius: 10px; }
+  .pc-btn { pointer-events: auto; font-family: 'Manrope', sans-serif; font-size: var(--pc-fc); font-weight: 900; line-height: 1; padding: 0; color: #0a1c3a; background: #4fc3f7; border: 0; border-radius: 50%; cursor: pointer; }
+  .pc-btn:disabled { opacity: 0.35; cursor: default; }
+  .pc-tag { font-size: var(--pc-f); font-weight: 900; line-height: 1.6; white-space: nowrap; text-align: center; color: #0a1c3a; border-radius: 8px; }
+  .pc-fig { pointer-events: none; user-select: none; -webkit-user-drag: none; }
+  .pc-liq { opacity: 0.85; overflow: hidden; }
+  .pc-liq-cor { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 100%; }
+  .pc-liq-vidro { border-radius: 0 0 10px 10px; }
+  /* Fase 8b3: o contorno do corpo da figura real (medido em revisao/amostras-8b/gerador-8b3/liquido.py, 3% de parede) */
+  .pc-liq-balde { clip-path: polygon(97% 0%, 94% 7.1%, 91.2% 14.3%, 89.6% 21.4%, 88.6% 28.6%, 87.9% 35.7%, 87.2% 42.9%, 86.5% 50%, 85.6% 57.1%, 84.9% 64.3%, 84% 71.4%, 83.3% 78.6%, 82.1% 85.7%, 77.9% 92.9%, 68.4% 100%, 31.6% 100%, 22.1% 92.9%, 18.1% 85.7%, 17% 78.6%, 16% 71.4%, 15.3% 64.3%, 14.6% 57.1%, 13.7% 50%, 12.8% 42.9%, 12.1% 35.7%, 11.1% 28.6%, 10.4% 21.4%, 9.1% 14.3%, 6.3% 7.1%, 3% 0%); }
+  .pc-liq-jarra { clip-path: polygon(85% 0%, 86.5% 7.1%, 88.7% 14.3%, 83.8% 21.4%, 85.7% 28.6%, 89.4% 35.7%, 93.2% 42.9%, 95.8% 50%, 96.5% 57.1%, 96.7% 64.3%, 97% 71.4%, 94.5% 78.6%, 90.7% 85.7%, 85.6% 92.9%, 79.4% 100%, 21.3% 100%, 14.4% 92.9%, 9.3% 85.7%, 6.2% 78.6%, 3.6% 71.4%, 3% 64.3%, 3% 57.1%, 4.9% 50%, 7.4% 42.9%, 10.6% 35.7%, 15% 28.6%, 17.6% 21.4%, 18.4% 14.3%, 17.6% 7.1%, 15% 0%); opacity: 0.8; }
+  .pc-marca { border-radius: 2px; }
+  .pc-trilho { border-radius: 6px; }
+  .pc-trilho.pc-rua { background: #4a5568 repeating-linear-gradient(90deg, transparent 0 18px, rgba(253,249,241,0.75) 18px 34px) center / 100% 3px no-repeat; }
+  .pc-trilho.pc-piscina { background: #2a8fd6 repeating-linear-gradient(90deg, #ffc72c 0 8px, #e0483e 8px 16px) center / 100% 3px no-repeat; }
+  .pc-poste { border-radius: 2px; opacity: 0.9; }
+  .pc-visor { font-family: 'JetBrains Mono', monospace; font-size: var(--pc-f); font-weight: 800; line-height: 1.35; white-space: nowrap; text-align: center; color: #7cf0b6; }
+  .pc-ponteiros line { stroke: #0a1c3a; stroke-linecap: round; }
+  .pc-pont-m { stroke-width: 5; } .pc-pont-h { stroke-width: 8; }
+  .pc-placa-p { font-size: var(--pc-f); font-weight: 900; color: #fff; background: #2f6fd0; border: 2px solid #fff; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+  .pc-tab { padding: 6px 10px; overflow: visible; }
+  .pc-tab .pq-tab { font-size: var(--pc-f); margin: 0; }
+  .pc-tab .pq-tab th:not(.pq-nq) { white-space: normal; } /* 8b3: na camada o cabeçalho quebra no espaço ("funcionários / (x)"), como js/algebra.js conta (pcTabLargura); "y ÷ x" não */
+  .pq-tab th { white-space: nowrap; } /* "y ÷ x" numa linha só */
+  /* Fase 8b3 (teste da 8b2 no navegador): nenhum texto da camada é cortado (a largura estimada tem 15% de folga, e o que
+     passasse dela fica à vista, sem overflow: hidden); contador e "− valor +" sem quebra; a nota do gráfico no celular. */
+  .pc-cont, .pc-val, .pc-tag, .pc-visor, .pc-placa-p { overflow: visible; }
+  .pc-nota { color: #ffe08a; font-weight: 800; text-align: left; }
+  .pc-painel.pc-nota-painel { background-color: rgba(255,199,44,0.12); border-color: rgba(255,199,44,0.5); }
+  .prop-res-graf { margin: 10px 0 6px; overflow-x: auto; }
+  .prop-res-graf .pc-graf { position: relative; }
+  /* Resultados: "Fórmula" e o valor não se colam quando o valor é longo (a linha quebra, com espaço entre os dois) */
+  #propStatsSit .stat-line, #propStatsTipo .stat-line { flex-wrap: wrap; gap: 2px 12px; }
+  #propStatsSit .stat-line .num, #propStatsTipo .stat-line .num { margin-left: auto; text-align: right; }
+  /* letra de Resultados no computador (≥ 16 px nos textos, ≥ 14 px na tabela) */
+  @media (min-width: 901px) {
+    .prop-res .pq-regra, .prop-res .pq-dobro, .prop-res .pq-veredito, .prop-res .pq-titulo { font-size: 16px; }
+    .prop-res .pq-tab { font-size: 14px; }
+  }
+  @media (min-width: 1600px) { .prop-res .pq-tab { font-size: 15px; } }
+  .pc-graf { pointer-events: none; }
+  .pc-svg { display: block; overflow: visible; }
+  .pc-svg text { font-family: 'Manrope', sans-serif; font-weight: 700; fill: #d8dee9; }
+  .pc-svg-num, .pc-svg-nome, .pc-svg-tit, .pc-svg-rot { font-size: var(--pc-f); }
+  .pc-svg-tit { font-weight: 900; fill: var(--cream); }
+  .pc-svg-nx { fill: #9fe7ff; font-weight: 800; } .pc-svg-ny { fill: #7cf0b6; font-weight: 800; }
+  .pc-svg-rot { fill: #ffd0c2; }
+  .pc-svg-interr { font-weight: 900; fill: #ffc72c; }
+  .pc-svg-eixo { stroke: #d8dee9; stroke-width: 2; }
+  .pc-svg-grade { stroke: rgba(255,255,255,0.09); stroke-width: 1; }
+  .pc-svg-reta { stroke: #ffc72c; stroke-width: 3; stroke-linecap: round; }
+  .pc-svg-reta.pc-svg-nem { stroke: #ff8f87; }
+  .pc-svg-curva { fill: none; stroke: #4fc3f7; stroke-width: 3; }
+  .pc-svg-poli { fill: none; stroke: #ff8f87; stroke-width: 3; }
+  .pc-svg-ponto { stroke: #0a1c3a; stroke-width: 2; }
+  .pc-svg-anel { fill: none; stroke: #ffc72c; stroke-width: 3; }
+  .pc-svg-anel.pc-svg-esperado { stroke: #ff8f87; stroke-dasharray: 4 3; }
+  .pc-gota.pc-cai { animation: pc-cai 0.7s linear infinite; }
+  @keyframes pc-cai { from { transform: translateY(-6px); opacity: 1; } to { transform: translateY(14px); opacity: 0.2; } }
+  @media (prefers-reduced-motion: reduce) { .pc-gota.pc-cai { animation: none; } }
+  /* Tabela com a cor de cada grupo (a mesma da casa e do ponto do gráfico) */
+  .pq-tab tr.pq-g0 td:first-child { box-shadow: inset 5px 0 0 #ff8f87; }
+  .pq-tab tr.pq-g1 td:first-child { box-shadow: inset 5px 0 0 #4fc3f7; }
+  .pq-tab tr.pq-g2 td:first-child { box-shadow: inset 5px 0 0 #c084fc; }
+  .pq-tab tr.pq-g3 td:first-child { box-shadow: inset 5px 0 0 #ffc72c; }
+  .pq-tab tr.pq-g4 td:first-child { box-shadow: inset 5px 0 0 #3ecf8e; }
+  .pq-tab tr.pq-gz td:first-child { box-shadow: inset 5px 0 0 #9aa8c0; }
+  .pq-tab tr.pq-vazia td { color: rgba(169,183,209,0.6); }
+  .pq-tab td:first-child { padding-left: 12px; }
+  .pq-tab th.pq-nq { white-space: nowrap; }
+  /* Quadro da Proporcionalidade: a letra dos textos é a da camada (≥ 16 px no notebook, ≥ 20 px na TV no modo aula) */
+  #propQuadro .pq-titulo, #propQuadro .pq-regra, #propQuadro .pq-dobro, #propQuadro .pq-veredito, #propQuadro .pq-frase, #propQuadro .pq-tab, #propQuadro .pq-cel-linha { font-size: var(--pc-f); }
+  #propQuadro .pq-k small { font-size: var(--pc-f); }
+  .pq-frase { line-height: 1.35; font-weight: 700; color: var(--cream); margin-top: 6px; overflow-wrap: anywhere; }
+  .pq-regra .pq-conta { color: #ffe08a; }
+  .pq-cel-k { display: none; }
+  @media (max-width: 900px) {
+    #propQuadroLinhas > .pq-cel-k { display: block; }
+    #propQuadro .pq-cel-k { font-size: 17px; }
+  }
+  /* Parte A da 8b: no celular, no modo aula com a gaveta aberta, quando o quadro inteiro (96 px) não cabe com os botões
+     da vista e a figura mas um quadro baixo cabe, ele fica com uma linha (js/algebra.js, conferirCenaApertada). */
+  @media (max-width: 900px) {
+    body.quadro-compacto { --eq-quadro-cel: 58px; }
+    body.quadro-compacto #eqQuadroLinhas > .eq-op-atual, body.quadro-compacto #propQuadroLinhas > .pq-k { display: none; }
+  }
+  /* Parte A da 8b: com a caneta ligada no celular, numa aba com quadro, quando a barra em pé não cabe abaixo do quadro,
+     ela fica deitada (uma linha) no pé da cena, e "Ver em 3D/Vista padrão" saem enquanto ela estiver assim. */
+  @media (max-width: 900px) {
+    #annotateToolbar.caneta-deitada { flex-direction: row; }
+    #annotateToolbar.caneta-deitada #annotateDragHandle { width: 14px; height: 44px; margin: 0 -2px 0 0; flex-direction: column; }
+    #annotateToolbar.caneta-deitada .annotate-swatches { margin-top: 0; }
+    body.caneta-deitada #viewBar, body.caneta-deitada #viewBar > * { visibility: hidden; pointer-events: none; }
+  }
+
   /* Barra de abas com 6 abas (Fase 8a): até 600 px, 2 linhas fixas de 3 (quebra .tab-quebra), todas à vista. */
   .tab-quebra { display: none; }
   @media (max-width: 600px) {
@@ -654,7 +812,7 @@
     body.modo-aula #viewBar { bottom: calc(var(--drawer-cur) + var(--aula-barra-h) + 12px); }
   }
 </style>
-<link rel="stylesheet" href="css/aula.css?v=2026-12-fase4c">
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase8b3">
 </head>
 <body>
 
@@ -891,15 +1049,92 @@
       <div class="type-grid" style="display:flex; flex-wrap:wrap; gap:8px;">
         <button class="ctrl-btn prop-type-btn active" data-type="direta" aria-pressed="true">Direta</button>
         <button class="ctrl-btn prop-type-btn" data-type="inversa" aria-pressed="false">Inversa</button>
+        <button class="ctrl-btn prop-type-btn" data-type="nenhuma" aria-pressed="false">Nem uma nem outra</button>
+        <button class="ctrl-btn prop-type-btn" data-type="tipo" aria-pressed="false" style="flex:1 1 100%;">🤔 Que tipo é?</button>
       </div>
     </div>
 
-    <div class="group" id="propParamsDireta">
+    <!-- Fase 8b: situações animadas (Direta: 5 + Sombras; Nem uma nem outra: táxi e estacionamento) -->
+    <div class="group" id="propParamsSit">
+      <div class="group-title"><span class="num">2</span> Situação</div>
+      <div id="propSitBtns" class="seq-grade" role="group" aria-label="Situação"></div>
+      <div id="propExBox" class="hidden">
+        <div class="prop-nota">Exemplos (das provas):</div>
+        <div id="propExBtns" class="seq-grade" role="group" aria-label="Exemplo"></div>
+      </div>
+      <div id="propRefBox">
+        <div class="prop-nota" id="propRefTitulo">Referência (o que a situação já diz):</div>
+        <div class="row prop-par">
+          <div class="row-label"><label for="propX1" id="propX1Rot">bolos</label> <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein" id="propX1" value="3" aria-describedby="propX1Aviso"></div>
+          <div class="campo-aviso hidden" id="propX1Aviso" role="status" aria-live="polite"></div>
+        </div>
+        <div class="row prop-par">
+          <div class="row-label"><label for="propY1" id="propY1Rot">ovos</label> <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein" id="propY1" value="12" aria-describedby="propY1Aviso"></div>
+          <div class="campo-aviso hidden" id="propY1Aviso" role="status" aria-live="polite"></div>
+        </div>
+      </div>
+      <div class="prop-nota" style="margin-top:10px;">Pergunta — o que a turma vai descobrir (?):</div>
+      <div class="seq-grade" role="group" aria-label="O que descobrir">
+        <button type="button" class="ctrl-btn prop-perg-btn active" data-perg="y" aria-pressed="true" id="propPergY">? = ovos</button>
+        <button type="button" class="ctrl-btn prop-perg-btn" data-perg="x" aria-pressed="false" id="propPergX">? = bolos</button>
+      </div>
+      <div class="row prop-par" style="margin-top:8px;">
+        <div class="row-label"><label for="propQ" id="propQRot">com bolos</label> <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein" id="propQ" value="5" aria-describedby="propQAviso"></div>
+        <div class="campo-aviso hidden" id="propQAviso" role="status" aria-live="polite"></div>
+      </div>
+      <div class="seq-grade prop-anim-btns" role="group" aria-label="Animação">
+        <button type="button" class="ctrl-btn" id="propAnimarBtn" aria-keyshortcuts="M">▶ Animar</button>
+        <button type="button" class="ctrl-btn" id="propFimBtn">⏭ Ver o fim</button>
+        <button type="button" class="ctrl-btn" id="propDobroBtn" aria-pressed="false">× 2 (teste do dobro)</button>
+        <button type="button" class="ctrl-btn" id="propRecomecarBtn">↺ Recomeçar</button>
+      </div>
+      <div class="prop-nota">Tecla M: animar · pausar · continuar.</div>
+    </div>
+
+    <!-- Fase 8b: Que tipo é? -->
+    <div class="group hidden" id="propParamsTipo">
+      <div class="group-title"><span class="num">2</span> Que tipo é?</div>
+      <div class="prop-nota">A tabela aparece sem o nome. A turma decide; depois, revele com o teste do dobro e a constante.</div>
+      <div class="seq-grade" role="group" aria-label="Resposta da turma">
+        <button type="button" class="ctrl-btn prop-tipo-esc" data-esc="direta" aria-pressed="false">Direta</button>
+        <button type="button" class="ctrl-btn prop-tipo-esc" data-esc="inversa" aria-pressed="false">Inversa</button>
+        <button type="button" class="ctrl-btn prop-tipo-esc" data-esc="nenhuma" aria-pressed="false" style="flex:1 1 100%;">Nem uma nem outra</button>
+      </div>
+      <div class="seq-grade">
+        <button type="button" class="ctrl-btn" id="propTipoRevelarBtn">🔍 Revelar</button>
+        <button type="button" class="ctrl-btn" id="propTipoSortearBtn">🎲 Outra tabela</button>
+      </div>
+      <div class="prop-nota" style="margin-top:12px;">Ou digite a tabela da questão (2 a 4 pares x → y):</div>
+      <div class="prop-tabela-digitar" role="group" aria-label="Tabela digitada">
+        <span class="prop-td-rot">x</span>
+        <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein prop-td" id="propTX0" aria-label="x do 1º par">
+        <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein prop-td" id="propTX1" aria-label="x do 2º par">
+        <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein prop-td" id="propTX2" aria-label="x do 3º par">
+        <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein prop-td" id="propTX3" aria-label="x do 4º par">
+        <span class="prop-td-rot">y</span>
+        <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein prop-td" id="propTY0" aria-label="y do 1º par">
+        <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein prop-td" id="propTY1" aria-label="y do 2º par">
+        <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein prop-td" id="propTY2" aria-label="y do 3º par">
+        <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein prop-td" id="propTY3" aria-label="y do 4º par">
+      </div>
+      <button type="button" class="ctrl-btn" id="propTipoUsarBtn" style="width:100%; margin-top:8px;">Usar esta tabela</button>
+      <div class="campo-aviso hidden" id="propTipoAviso" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="group hidden" id="propParamsDireta">
       <div class="group-title"><span class="num">2</span> Cidade e Sombras</div>
       <div style="font-size:11px; color:var(--ink-soft); font-weight:700; margin-bottom:10px;">Arraste o sol no céu para qualquer posição · arraste o topo de qualquer construção para mudar sua altura</div>
       <div class="row">
         <div class="row-label"><label for="propDiretaXSlider">Altura do prédio (x)</label> <span class="val" id="propDiretaXVal">3,0</span></div>
         <input type="range" id="propDiretaXSlider" min="1" max="8" value="3" step="0.5">
+      </div>
+      <div class="prop-nota" style="margin-top:10px;">Ou digite uma referência (a sombra fica com a razão exata):</div>
+      <div class="row prop-par">
+        <div class="row-label"><label for="propRefPoste">Poste de (m)</label> <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein" id="propRefPoste" value="" placeholder="—" aria-describedby="propRefAviso"></div>
+      </div>
+      <div class="row prop-par">
+        <div class="row-label"><label for="propRefSombra">faz sombra de (m)</label> <input type="text" inputmode="decimal" autocomplete="off" class="slider-typein" id="propRefSombra" value="" placeholder="—" aria-describedby="propRefAviso"></div>
+        <div class="campo-aviso hidden" id="propRefAviso" role="status" aria-live="polite"></div>
       </div>
       <button class="ctrl-btn" id="propSunResetBtn" style="width:100%; margin-top:10px;">☀️ Voltar o sol para 40°</button>
     </div>
@@ -1195,7 +1430,18 @@
 </div>
 
 <div class="statspanel hidden" data-tab="prop">
-  <div id="propStatsDireta">
+  <div id="propStatsSit">
+    <h2 id="propSitTitulo"><span class="ico">◆</span> Receita × porções — proporção direta</h2>
+    <div class="stat-line"><span class="lab">Constante (y ÷ x)</span><span class="num orange" id="propStatK">4</span></div>
+    <div class="stat-line"><span class="lab">Fórmula</span><span class="num" id="propStatFormula">ovos = 4 × bolos</span></div>
+    <div class="stat-line"><span class="lab">Resposta (?)</span><span class="num green" id="propStatResp">anime para descobrir</span></div>
+    <div id="propResLinhas" class="prop-res"></div>
+  </div>
+  <div id="propStatsTipo" class="hidden">
+    <h2><span class="ico">◆</span> Que tipo é?</h2>
+    <div id="propTipoRes" class="prop-res"></div>
+  </div>
+  <div id="propStatsDireta" class="hidden">
     <h2><span class="ico">◆</span> Cidade e Sombras — proporção direta</h2>
     <div class="stat-line"><span class="lab">Altura do sol (elevação)</span><span class="num orange" id="propStatDiretaAngulo">40°</span></div>
     <div class="stat-line"><span class="lab">Direção do sol (azimute)</span><span class="num orange" id="propStatDiretaAzimute">0°</span></div>
@@ -1257,6 +1503,18 @@
   <button type="button" class="eq-passo-btn" id="eqPassoProx" aria-keyshortcuts="N" aria-label="Próximo passo (tecla N)" title="Próximo passo (tecla N)"><span class="eq-passo-rot">Passo </span>▶</button>
 </div>
 
+<!-- Fase 8b2: a cena das situações da Proporcionalidade em HTML/SVG (casas com figuras, contador, − valor +, gráfico e,
+     quando cabe, a tabela), por cima do canvas; montada por js/algebra.js (pcMontar) na maior área livre -->
+<div id="propCena" class="prop-cena hidden" role="region" aria-label="Cena da situação: figuras, contador e gráfico"></div>
+
+<!-- Fase 8b: tabela, constante e regra de três da Proporcionalidade na cena, com Animar e × 2 -->
+<div id="propQuadro" class="eq-quadro prop-quadro hidden" role="region" aria-label="Tabela, constante e regra de três">
+  <div id="propQuadroLinhas" class="eq-linhas" aria-live="polite"></div>
+  <button type="button" class="eq-passo-btn" id="propQuadroAnimar" aria-keyshortcuts="M" aria-label="Animar (tecla M)" title="Animar (tecla M)"><span class="pq-ico">▶</span><span class="eq-passo-rot"> Animar</span></button>
+  <span class="eq-passo-num" id="propQuadroInfo"></span>
+  <button type="button" class="eq-passo-btn" id="propQuadroDobro" aria-label="Teste do dobro (× 2)" title="Teste do dobro: dobra x">× 2</button>
+</div>
+
 <div id="shapeNameBanner">y = x</div>
 
 <div id="viewBar" role="group" aria-label="Vista da cena">
@@ -1267,7 +1525,7 @@
 <script src="vendor/three.r128.min.js?v=2026-12-fase1"></script>
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
-<script src="js/aula.js?v=2026-12-fase4c"></script>
-<script src="js/algebra.js?v=2026-12-fase8a"></script>
+<script src="js/aula.js?v=2026-12-fase8b2"></script>
+<script src="js/algebra.js?v=2026-12-fase8b3"></script>
 </body>
 </html>

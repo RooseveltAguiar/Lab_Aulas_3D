@@ -655,6 +655,87 @@
     .pq-k { font-size: 17px; }
     .pq-k small { display: inline; font-size: 14px; }
   }
+  /* ---------- Fase 8b2: a cena da Proporcionalidade em HTML/SVG (#propCena; posições em px por js/algebra.js) ----------
+     Letra: --pc-f (rótulos, tabela, gráfico, quadro) e --pc-fc (contador): celular 14/20 px, notebook 16/24 (aula 17/26),
+     TV 18/30 (aula 20/34). js/algebra.js (pcLetras) usa os mesmos números para montar a cena. */
+  :root { --pc-f: 16px; --pc-fc: 24px; --pc-fc2: 20px; }
+  @media (min-width: 901px) { body.modo-aula { --pc-f: 17px; --pc-fc: 26px; --pc-fc2: 22px; } }
+  @media (min-width: 1600px) { :root { --pc-f: 18px; --pc-fc: 30px; --pc-fc2: 24px; } body.modo-aula { --pc-f: 20px; --pc-fc: 34px; --pc-fc2: 28px; } }
+  @media (max-width: 900px) { :root { --pc-f: 14px; --pc-fc: 20px; --pc-fc2: 20px; } }
+  #propCena { position: fixed; z-index: 1; pointer-events: none; font-family: 'Manrope', sans-serif; color: var(--cream); }
+  #propCena > * { position: absolute; box-sizing: border-box; margin: 0; }
+  .pc-painel { background-color: rgba(14,35,70,0.94); border: 1px solid var(--line); border-radius: 14px; background-size: cover; background-position: center; }
+  .pc-casa { border: 3px solid; border-radius: 12px; background: rgba(10,28,58,0.6); }
+  .pc-casa.pc-vazia { border-style: dashed; border-color: rgba(169,183,209,0.45) !important; background: transparent; }
+  .pc-casa.pc-agora { box-shadow: 0 0 0 2px rgba(255,199,44,0.45) inset; }
+  .pc-casa.pc-pergunta { box-shadow: 0 0 0 2px #7cf0b6 inset; }
+  .pc-interr { font-size: var(--pc-fc); font-weight: 900; line-height: 1.35; color: rgba(169,183,209,0.6); text-align: center; }
+  .pc-rot { font-size: var(--pc-f); font-weight: 700; line-height: 1.35; white-space: nowrap; text-align: center; overflow: hidden; }
+  .pc-rot.pc-forte { font-weight: 900; }
+  .pc-leg { font-size: var(--pc-f); font-weight: 700; line-height: 1.35; white-space: nowrap; color: var(--ink-soft); }
+  .pc-placa { background: rgba(10,28,58,0.88); border-radius: 6px; }
+  .pc-cont { font-size: var(--pc-fc); font-weight: 900; line-height: 1.35; white-space: nowrap; text-align: center; display: flex; align-items: center; justify-content: center; background: rgba(10,28,58,0.9); border: 1px solid var(--line); border-radius: 12px; }
+  .pc-cont.pc-cont-menor { font-size: var(--pc-fc2); }  /* painel estreito: o contador um pouco menor antes de perder as unidades */
+  .pc-val { font-size: var(--pc-f); font-weight: 900; line-height: 1.35; white-space: nowrap; display: flex; align-items: center; justify-content: center; background: #06142c; border: 1px solid var(--line); border-radius: 10px; }
+  .pc-btn { pointer-events: auto; font-family: 'Manrope', sans-serif; font-size: var(--pc-fc); font-weight: 900; line-height: 1; padding: 0; color: #0a1c3a; background: #4fc3f7; border: 0; border-radius: 50%; cursor: pointer; }
+  .pc-btn:disabled { opacity: 0.35; cursor: default; }
+  .pc-tag { font-size: var(--pc-f); font-weight: 900; line-height: 1.6; white-space: nowrap; text-align: center; color: #0a1c3a; border-radius: 8px; }
+  .pc-fig { pointer-events: none; user-select: none; -webkit-user-drag: none; }
+  .pc-liq { transform-origin: 50% 100%; opacity: 0.85; border-radius: 0 0 10px 10px; }
+  .pc-liq-balde { clip-path: polygon(0 0, 100% 0, 86% 100%, 14% 100%); }
+  .pc-liq-jarra { clip-path: polygon(4% 0, 92% 0, 100% 55%, 88% 100%, 12% 100%, 0 55%); opacity: 0.8; }
+  .pc-marca { border-radius: 2px; }
+  .pc-trilho { border-radius: 6px; }
+  .pc-trilho.pc-rua { background: #4a5568 repeating-linear-gradient(90deg, transparent 0 18px, rgba(253,249,241,0.75) 18px 34px) center / 100% 3px no-repeat; }
+  .pc-trilho.pc-piscina { background: #2a8fd6 repeating-linear-gradient(90deg, #ffc72c 0 8px, #e0483e 8px 16px) center / 100% 3px no-repeat; }
+  .pc-poste { border-radius: 2px; opacity: 0.9; }
+  .pc-visor { font-family: 'JetBrains Mono', monospace; font-size: var(--pc-f); font-weight: 800; line-height: 1.35; white-space: nowrap; text-align: center; color: #7cf0b6; }
+  .pc-ponteiros line { stroke: #0a1c3a; stroke-linecap: round; }
+  .pc-pont-m { stroke-width: 5; } .pc-pont-h { stroke-width: 8; }
+  .pc-placa-p { font-size: var(--pc-f); font-weight: 900; color: #fff; background: #2f6fd0; border: 2px solid #fff; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+  .pc-tab { padding: 6px 10px; }
+  .pc-tab .pq-tab { font-size: var(--pc-f); margin: 0; }
+  .pq-tab th { white-space: nowrap; } /* "y ÷ x" numa linha só */
+  .pc-graf { pointer-events: none; }
+  .pc-svg { display: block; overflow: visible; }
+  .pc-svg text { font-family: 'Manrope', sans-serif; font-weight: 700; fill: #d8dee9; }
+  .pc-svg-num, .pc-svg-nome, .pc-svg-tit, .pc-svg-rot { font-size: var(--pc-f); }
+  .pc-svg-tit { font-weight: 900; fill: var(--cream); }
+  .pc-svg-nx { fill: #9fe7ff; font-weight: 800; } .pc-svg-ny { fill: #7cf0b6; font-weight: 800; }
+  .pc-svg-rot { fill: #ffd0c2; }
+  .pc-svg-interr { font-weight: 900; fill: #ffc72c; }
+  .pc-svg-eixo { stroke: #d8dee9; stroke-width: 2; }
+  .pc-svg-grade { stroke: rgba(255,255,255,0.09); stroke-width: 1; }
+  .pc-svg-reta { stroke: #ffc72c; stroke-width: 3; stroke-linecap: round; }
+  .pc-svg-reta.pc-svg-nem { stroke: #ff8f87; }
+  .pc-svg-curva { fill: none; stroke: #4fc3f7; stroke-width: 3; }
+  .pc-svg-poli { fill: none; stroke: #ff8f87; stroke-width: 3; }
+  .pc-svg-ponto { stroke: #0a1c3a; stroke-width: 2; }
+  .pc-svg-anel { fill: none; stroke: #ffc72c; stroke-width: 3; }
+  .pc-svg-anel.pc-svg-esperado { stroke: #ff8f87; stroke-dasharray: 4 3; }
+  .pc-gota.pc-cai { animation: pc-cai 0.7s linear infinite; }
+  @keyframes pc-cai { from { transform: translateY(-6px); opacity: 1; } to { transform: translateY(14px); opacity: 0.2; } }
+  @media (prefers-reduced-motion: reduce) { .pc-gota.pc-cai { animation: none; } }
+  /* Tabela com a cor de cada grupo (a mesma da casa e do ponto do gráfico) */
+  .pq-tab tr.pq-g0 td:first-child { box-shadow: inset 5px 0 0 #ff8f87; }
+  .pq-tab tr.pq-g1 td:first-child { box-shadow: inset 5px 0 0 #4fc3f7; }
+  .pq-tab tr.pq-g2 td:first-child { box-shadow: inset 5px 0 0 #c084fc; }
+  .pq-tab tr.pq-g3 td:first-child { box-shadow: inset 5px 0 0 #ffc72c; }
+  .pq-tab tr.pq-g4 td:first-child { box-shadow: inset 5px 0 0 #3ecf8e; }
+  .pq-tab tr.pq-gz td:first-child { box-shadow: inset 5px 0 0 #9aa8c0; }
+  .pq-tab tr.pq-vazia td { color: rgba(169,183,209,0.6); }
+  .pq-tab td:first-child { padding-left: 12px; }
+  .pq-tab th.pq-nq { white-space: nowrap; }
+  /* Quadro da Proporcionalidade: a letra dos textos é a da camada (≥ 16 px no notebook, ≥ 20 px na TV no modo aula) */
+  #propQuadro .pq-titulo, #propQuadro .pq-regra, #propQuadro .pq-dobro, #propQuadro .pq-veredito, #propQuadro .pq-frase, #propQuadro .pq-tab, #propQuadro .pq-cel-linha { font-size: var(--pc-f); }
+  #propQuadro .pq-k small { font-size: var(--pc-f); }
+  .pq-frase { line-height: 1.35; font-weight: 700; color: var(--cream); margin-top: 6px; overflow-wrap: anywhere; }
+  .pq-regra .pq-conta { color: #ffe08a; }
+  .pq-cel-k { display: none; }
+  @media (max-width: 900px) {
+    #propQuadroLinhas > .pq-cel-k { display: block; }
+    #propQuadro .pq-cel-k { font-size: 17px; }
+  }
   /* Parte A da 8b: no celular, no modo aula com a gaveta aberta, quando o quadro inteiro (96 px) não cabe com os botões
      da vista e a figura mas um quadro baixo cabe, ele fica com uma linha (js/algebra.js, conferirCenaApertada). */
   @media (max-width: 900px) {
@@ -711,7 +792,7 @@
     body.modo-aula #viewBar { bottom: calc(var(--drawer-cur) + var(--aula-barra-h) + 12px); }
   }
 </style>
-<link rel="stylesheet" href="css/aula.css?v=2026-12-fase8b">
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase8b2">
 </head>
 <body>
 
@@ -1402,6 +1483,10 @@
   <button type="button" class="eq-passo-btn" id="eqPassoProx" aria-keyshortcuts="N" aria-label="Próximo passo (tecla N)" title="Próximo passo (tecla N)"><span class="eq-passo-rot">Passo </span>▶</button>
 </div>
 
+<!-- Fase 8b2: a cena das situações da Proporcionalidade em HTML/SVG (casas com figuras, contador, − valor +, gráfico e,
+     quando cabe, a tabela), por cima do canvas; montada por js/algebra.js (pcMontar) na maior área livre -->
+<div id="propCena" class="prop-cena hidden" role="region" aria-label="Cena da situação: figuras, contador e gráfico"></div>
+
 <!-- Fase 8b: tabela, constante e regra de três da Proporcionalidade na cena, com Animar e × 2 -->
 <div id="propQuadro" class="eq-quadro prop-quadro hidden" role="region" aria-label="Tabela, constante e regra de três">
   <div id="propQuadroLinhas" class="eq-linhas" aria-live="polite"></div>
@@ -1420,7 +1505,7 @@
 <script src="vendor/three.r128.min.js?v=2026-12-fase1"></script>
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
-<script src="js/aula.js?v=2026-12-fase8b"></script>
-<script src="js/algebra.js?v=2026-12-fase8b"></script>
+<script src="js/aula.js?v=2026-12-fase8b2"></script>
+<script src="js/algebra.js?v=2026-12-fase8b2"></script>
 </body>
 </html>

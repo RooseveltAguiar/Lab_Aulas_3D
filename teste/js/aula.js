@@ -365,13 +365,17 @@
   }
 
   // Cartão sem rolagem: com alternativas longas, a letra diminui em passos de 5% até tudo caber
-  // (mínimo 70% na TV/notebook; no celular, 80%, e o que sobrar rola dentro do cartão).
+  // (mínimo 70% na TV/notebook; no celular, 80%; e nunca abaixo de 14 px; o que sobrar rola dentro do cartão).
   function caberCartao() {
     const c = ui.cartao;
     if (!c || c.hidden || !c.style || !c.style.setProperty) return;
-    const minimo = (window.innerWidth || 1920) <= 760 ? 0.8 : 0.7;
+    let minimo = (window.innerWidth || 1920) <= 760 ? 0.8 : 0.7;
     let ajuste = 1;
     c.style.setProperty('--aula-ajuste', '1');
+    // Fase 8b (teste): a letra do cartão nunca fica abaixo de 14 px (no celular, com 0,7–0,8, caía para ~10 px);
+    // o que não couber rola dentro do cartão.
+    const cs = window.getComputedStyle ? window.getComputedStyle(c) : null, base = cs ? parseFloat(cs.fontSize) : NaN;
+    if (base > 0) minimo = Math.min(1, Math.max(minimo, 14 / base));
     for (let i = 0; i < 8 && ajuste > minimo + 1e-9; i++) {
       const sh = c.scrollHeight, ch = c.clientHeight;
       if (!(sh > ch + 1)) break;

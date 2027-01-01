@@ -156,6 +156,9 @@ body.modo-aula #controls, body.modo-aula #stats { z-index: 7; }
   .aula-entrar-txt { display: none; }
   .aula-cartao { left: 6px; right: 6px; font-size: calc(13px * var(--aula-escala) * var(--aula-ajuste, 1)); padding: 0.35em 0.6em 0.4em; }
   .aula-cartao-corpo { grid-template-columns: 1fr; }
+  /* Fase 8b (teste): no celular nada do cartão abaixo de 14 px (o topo tinha ~6,5 px e as alternativas ~9,4 px) */
+  .aula-cartao-topo { font-size: 14px; }
+  .aula-alts, .aula-porque { font-size: 1em; }
   .aula-barra { font-size: 13px; gap: 6px; padding-left: 6px; padding-right: 6px; }
   .aula-contador { font-size: 12px; line-height: 1.15; }
   .aula-contador .aula-c-sep { display: none; }

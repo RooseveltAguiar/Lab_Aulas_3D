@@ -670,7 +670,7 @@
   .pc-casa.pc-agora { box-shadow: 0 0 0 2px rgba(255,199,44,0.45) inset; }
   .pc-casa.pc-pergunta { box-shadow: 0 0 0 2px #7cf0b6 inset; }
   .pc-interr { font-size: var(--pc-fc); font-weight: 900; line-height: 1.35; color: rgba(169,183,209,0.6); text-align: center; }
-  .pc-rot { font-size: var(--pc-f); font-weight: 700; line-height: 1.35; white-space: nowrap; text-align: center; overflow: hidden; }
+  .pc-rot { font-size: var(--pc-f); font-weight: 700; line-height: 1.35; white-space: nowrap; text-align: center; overflow: visible; }
   .pc-rot.pc-forte { font-weight: 900; }
   .pc-leg { font-size: var(--pc-f); font-weight: 700; line-height: 1.35; white-space: nowrap; color: var(--ink-soft); }
   .pc-placa { background: rgba(10,28,58,0.88); border-radius: 6px; }
@@ -681,9 +681,12 @@
   .pc-btn:disabled { opacity: 0.35; cursor: default; }
   .pc-tag { font-size: var(--pc-f); font-weight: 900; line-height: 1.6; white-space: nowrap; text-align: center; color: #0a1c3a; border-radius: 8px; }
   .pc-fig { pointer-events: none; user-select: none; -webkit-user-drag: none; }
-  .pc-liq { transform-origin: 50% 100%; opacity: 0.85; border-radius: 0 0 10px 10px; }
-  .pc-liq-balde { clip-path: polygon(0 0, 100% 0, 86% 100%, 14% 100%); }
-  .pc-liq-jarra { clip-path: polygon(4% 0, 92% 0, 100% 55%, 88% 100%, 12% 100%, 0 55%); opacity: 0.8; }
+  .pc-liq { opacity: 0.85; overflow: hidden; }
+  .pc-liq-cor { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 100%; }
+  .pc-liq-vidro { border-radius: 0 0 10px 10px; }
+  /* Fase 8b3: o contorno do corpo da figura real (medido em revisao/amostras-8b/gerador-8b3/liquido.py, 3% de parede) */
+  .pc-liq-balde { clip-path: polygon(97% 0%, 94% 7.1%, 91.2% 14.3%, 89.6% 21.4%, 88.6% 28.6%, 87.9% 35.7%, 87.2% 42.9%, 86.5% 50%, 85.6% 57.1%, 84.9% 64.3%, 84% 71.4%, 83.3% 78.6%, 82.1% 85.7%, 77.9% 92.9%, 68.4% 100%, 31.6% 100%, 22.1% 92.9%, 18.1% 85.7%, 17% 78.6%, 16% 71.4%, 15.3% 64.3%, 14.6% 57.1%, 13.7% 50%, 12.8% 42.9%, 12.1% 35.7%, 11.1% 28.6%, 10.4% 21.4%, 9.1% 14.3%, 6.3% 7.1%, 3% 0%); }
+  .pc-liq-jarra { clip-path: polygon(85% 0%, 86.5% 7.1%, 88.7% 14.3%, 83.8% 21.4%, 85.7% 28.6%, 89.4% 35.7%, 93.2% 42.9%, 95.8% 50%, 96.5% 57.1%, 96.7% 64.3%, 97% 71.4%, 94.5% 78.6%, 90.7% 85.7%, 85.6% 92.9%, 79.4% 100%, 21.3% 100%, 14.4% 92.9%, 9.3% 85.7%, 6.2% 78.6%, 3.6% 71.4%, 3% 64.3%, 3% 57.1%, 4.9% 50%, 7.4% 42.9%, 10.6% 35.7%, 15% 28.6%, 17.6% 21.4%, 18.4% 14.3%, 17.6% 7.1%, 15% 0%); opacity: 0.8; }
   .pc-marca { border-radius: 2px; }
   .pc-trilho { border-radius: 6px; }
   .pc-trilho.pc-rua { background: #4a5568 repeating-linear-gradient(90deg, transparent 0 18px, rgba(253,249,241,0.75) 18px 34px) center / 100% 3px no-repeat; }
@@ -693,9 +696,26 @@
   .pc-ponteiros line { stroke: #0a1c3a; stroke-linecap: round; }
   .pc-pont-m { stroke-width: 5; } .pc-pont-h { stroke-width: 8; }
   .pc-placa-p { font-size: var(--pc-f); font-weight: 900; color: #fff; background: #2f6fd0; border: 2px solid #fff; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
-  .pc-tab { padding: 6px 10px; }
+  .pc-tab { padding: 6px 10px; overflow: visible; }
   .pc-tab .pq-tab { font-size: var(--pc-f); margin: 0; }
+  .pc-tab .pq-tab th:not(.pq-nq) { white-space: normal; } /* 8b3: na camada o cabeçalho quebra no espaço ("funcionários / (x)"), como js/algebra.js conta (pcTabLargura); "y ÷ x" não */
   .pq-tab th { white-space: nowrap; } /* "y ÷ x" numa linha só */
+  /* Fase 8b3 (teste da 8b2 no navegador): nenhum texto da camada é cortado (a largura estimada tem 15% de folga, e o que
+     passasse dela fica à vista, sem overflow: hidden); contador e "− valor +" sem quebra; a nota do gráfico no celular. */
+  .pc-cont, .pc-val, .pc-tag, .pc-visor, .pc-placa-p { overflow: visible; }
+  .pc-nota { color: #ffe08a; font-weight: 800; text-align: left; }
+  .pc-painel.pc-nota-painel { background-color: rgba(255,199,44,0.12); border-color: rgba(255,199,44,0.5); }
+  .prop-res-graf { margin: 10px 0 6px; overflow-x: auto; }
+  .prop-res-graf .pc-graf { position: relative; }
+  /* Resultados: "Fórmula" e o valor não se colam quando o valor é longo (a linha quebra, com espaço entre os dois) */
+  #propStatsSit .stat-line, #propStatsTipo .stat-line { flex-wrap: wrap; gap: 2px 12px; }
+  #propStatsSit .stat-line .num, #propStatsTipo .stat-line .num { margin-left: auto; text-align: right; }
+  /* letra de Resultados no computador (≥ 16 px nos textos, ≥ 14 px na tabela) */
+  @media (min-width: 901px) {
+    .prop-res .pq-regra, .prop-res .pq-dobro, .prop-res .pq-veredito, .prop-res .pq-titulo { font-size: 16px; }
+    .prop-res .pq-tab { font-size: 14px; }
+  }
+  @media (min-width: 1600px) { .prop-res .pq-tab { font-size: 15px; } }
   .pc-graf { pointer-events: none; }
   .pc-svg { display: block; overflow: visible; }
   .pc-svg text { font-family: 'Manrope', sans-serif; font-weight: 700; fill: #d8dee9; }
@@ -792,7 +812,7 @@
     body.modo-aula #viewBar { bottom: calc(var(--drawer-cur) + var(--aula-barra-h) + 12px); }
   }
 </style>
-<link rel="stylesheet" href="css/aula.css?v=2026-12-fase8b2">
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase8b3">
 </head>
 <body>
 
@@ -1506,6 +1526,6 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase8b2"></script>
-<script src="js/algebra.js?v=2026-12-fase8b2"></script>
+<script src="js/algebra.js?v=2026-12-fase8b3"></script>
 </body>
 </html>

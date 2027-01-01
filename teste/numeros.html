@@ -1,0 +1,967 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Laboratório de Números 3D · Prof. Roosevelt Aguiar</title>
+<script>
+  // Fase 8a: a aba "Balança de Operações" saiu deste laboratório; o endereço antigo abre a aba Equações da Álgebra
+  // antes de a página ser montada (location.replace: o Voltar não cai de novo aqui).
+  if (/(?:^|[#&])aba=(?:balanca-de-operacoes|balanca)(?:&|$)/i.test(location.hash)) location.replace('algebra.html#aba=equacoes');
+</script>
+<style>  :root {
+    --navy: #0f2a54;
+    --navy-deep: #0a1c3a;
+    --navy-mid: #163a72;
+    --orange: #f0891c;
+    --yellow: #ffc72c;
+    --red: #e0483e;
+    --red-ativo: #c0392b; /* fundo de botão ativo: contraste 5,2:1 com o texto creme */
+    --green: #3ecf8e;
+    --blue: #4fc3f7;
+    --purple: #c084fc;
+    --cream: #fdf9f1;
+    --line: rgba(255,255,255,0.12);
+    --panel-bg: rgba(15,42,84,0.92);
+    --ink-soft: #a9b7d1;
+    --header-h: 100px;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    font-family: 'Manrope', sans-serif;
+    background: var(--navy-deep);
+    color: var(--cream);
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    overscroll-behavior: none;
+  }
+
+  :focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
+  .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+
+  @font-face { font-family: 'Fraunces'; src: local('Georgia'); }
+
+  #scene-container { position: fixed; inset: 0; z-index: 0; }
+  #scene-container canvas { display:block; touch-action: none; }
+
+  /* ---------- Annotation layer (pen / eraser) ---------- */
+  #annotateCanvas {
+    position: fixed; inset: 0; z-index: 2;
+    pointer-events: none;
+  }
+  #annotateCanvas.drawing-active { pointer-events: auto; z-index: 5; }
+
+  /* Barra da caneta: canto inferior esquerdo da área livre da cena (depois do painel de
+     controles e do botão ‹), para nunca cobrir o painel de Resultados à direita. */
+  #annotateToolbar {
+    position: fixed; bottom: 22px; left: 374px; right: auto; z-index: 6;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    background: var(--panel-bg); backdrop-filter: blur(6px);
+    border: 1px solid var(--line); border-radius: 16px; padding: 10px;
+  }
+  body.controles-recolhidos #annotateToolbar { left: 38px; }
+  #annotateDragHandle {
+    width: 100%; height: 16px; margin-bottom: -2px;
+    display: flex; align-items: center; justify-content: center; gap: 3px;
+    cursor: move; touch-action: none;
+  }
+  #annotateDragHandle span { width: 4px; height: 4px; border-radius: 50%; background: rgba(255,255,255,0.32); }
+  #annotateDragHandle:hover span { background: rgba(255,255,255,0.6); }
+  .annotate-btn {
+    width: 42px; height: 42px; border-radius: 11px;
+    background: rgba(255,255,255,0.06); border: 1px solid var(--line);
+    color: var(--cream); font-size: 18px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    line-height: 1;
+  }
+  .annotate-btn:hover { background: rgba(255,255,255,0.14); }
+  .annotate-btn:active { transform: scale(0.94); }
+  .annotate-btn.active { background: var(--red-ativo); border-color: var(--red-ativo); }
+  .annotate-swatches { display: flex; gap: 6px; margin-top: 2px; }
+  .annotate-swatch { width: 30px; height: 30px; border-radius: 50%; cursor: pointer; border: 2px solid rgba(255,255,255,0.25); display: inline-block; padding: 0; }
+  .annotate-swatch.active { border-color: #fff; box-shadow: 0 0 0 2px rgba(255,255,255,0.15); }
+
+  .topbar {
+    position: fixed; top: 0; left: 0; right: 0;
+    z-index: 5; display:flex; align-items:center; justify-content:space-between;
+    flex-wrap: wrap; gap: 10px;
+    padding: 16px 22px;
+    background: linear-gradient(180deg, rgba(10,20,42,0.92), rgba(10,20,42,0.0));
+    pointer-events: none;
+  }
+  .topbar > * { pointer-events: auto; }
+  .brand { display:flex; align-items:center; gap: 12px; }
+  .brand .stripe { width: 5px; height: 46px; border-radius: 3px; background: linear-gradient(180deg, var(--orange), var(--red)); }
+  .brand h1 { font-family: 'Fraunces', serif; font-size: 21px; font-weight: 800; letter-spacing: 0.2px; }
+  .brand .subtitle { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+  .brand .credit { font-size: 11px; color: var(--ink-soft); opacity: 0.8; margin-top: 1px; }
+
+  .tabbar {
+    display:flex; gap: 8px; pointer-events: auto;
+    overflow-x: auto; max-width: 100%;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .tabbar::-webkit-scrollbar { display: none; }
+  .tab-btn {
+    background: rgba(255,255,255,0.06); border: 1px solid var(--line); color: var(--ink-soft);
+    font-family: 'Manrope', sans-serif; font-weight: 700; font-size: 12.5px;
+    padding: 9px 16px; border-radius: 999px; cursor: pointer; transition: 0.15s;
+    flex-shrink: 0;
+  }
+  .tab-btn:hover { background: rgba(255,255,255,0.12); color: var(--cream); }
+  .tab-btn.active { background: var(--red-ativo); border-color: var(--red-ativo); color: #fff; }
+
+  .hint {
+    pointer-events: auto;
+    font-size: 11px; color: var(--ink-soft); font-weight: 600;
+    background: rgba(255,255,255,0.06); border: 1px solid var(--line);
+    padding: 7px 13px; border-radius: 999px;
+    display:flex; align-items:center; gap: 8px;
+  }
+  .hint .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--yellow); flex-shrink:0; }
+
+  #shapeNameBanner {
+    position: fixed;
+    left: var(--pilula-cx, 50%);
+    top: calc(var(--header-h) + 6px);
+    transform: translateX(-50%);
+    z-index: 4;
+    background: rgba(253,249,241,0.95);
+    color: #0a1c3a;
+    font-family: 'Fraunces', serif;
+    font-weight: 800;
+    font-size: 17px;
+    padding: 7px 18px;
+    border-radius: 10px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.3);
+    pointer-events: auto;
+    cursor: grab;
+    white-space: normal;
+    text-align: center;
+    max-width: min(620px, 82vw, var(--pilula-max, 620px));
+    line-height: 1.3;
+    transition: opacity 0.15s;
+    touch-action: none;
+    user-select: none;
+  }
+  #shapeNameBanner:active { cursor: grabbing; }
+  #shapeNameBanner.hidden-banner { opacity: 0; }
+
+  /* O painel começa ABAIXO do cabeçalho (altura medida em JS) e rola dentro de si:
+     nada do cabeçalho fica por cima de um botão do painel. */
+  #controls {
+    position: fixed; top: var(--header-h); left: 0; bottom: 0;
+    width: 336px; z-index: 4;
+    background: var(--panel-bg);
+    backdrop-filter: blur(6px);
+    border-right: 1px solid var(--line);
+    border-top: 1px solid var(--line);
+    padding: 18px 22px 22px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transition: transform 0.28s ease, top 0.15s;
+  }
+  #controls.panel-collapsed { transform: translateX(-100%); }
+  #controls::-webkit-scrollbar { width: 6px; }
+  #controls::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 3px; }
+
+  .group { margin-bottom: 26px; }
+  .group-title {
+    font-size: 12px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase;
+    color: var(--yellow); margin-bottom: 12px; display:flex; align-items:center; gap: 8px;
+  }
+  .group-title .num {
+    width: 18px; height: 18px; border-radius: 50%; background: var(--red-ativo);
+    color: #fff; font-size: 10.5px; display:flex; align-items:center; justify-content:center; flex-shrink:0;
+  }
+
+  .row { margin-bottom: 14px; }
+  .row:last-child { margin-bottom: 0; }
+  .row-label {
+    display:flex; align-items:center; justify-content:space-between;
+    font-size: 13px; font-weight: 700; color: var(--cream); margin-bottom: 8px;
+  }
+  .row-label .val {
+    font-family: 'JetBrains Mono', monospace; font-size: 12.5px; font-weight: 700;
+    color: var(--red); background: rgba(224,72,62,0.14); padding: 2px 8px; border-radius: 6px;
+  }
+  .row-label .val.hidden-for-typein { display: none; }
+
+  input.slider-typein {
+    font-family: 'JetBrains Mono', monospace; font-size: 12.5px; font-weight: 700;
+    color: var(--red); background: rgba(224,72,62,0.14);
+    border: 1px solid rgba(224,72,62,0.4); border-radius: 6px;
+    padding: 2px 6px; width: 56px; text-align: right;
+  }
+  input.slider-typein:focus { border-color: var(--red); background: rgba(224,72,62,0.22); }
+  input.slider-typein::-webkit-outer-spin-button, input.slider-typein::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+  input[type=range] {
+    -webkit-appearance: none; width: 100%; height: 5px; border-radius: 3px;
+    background: rgba(255,255,255,0.14);
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--red); cursor: pointer; border: 3px solid var(--cream);
+    box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+  }
+  input[type=range]::-moz-range-thumb {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--red); cursor: pointer; border: 3px solid var(--cream);
+  }
+
+  .ctrl-btn {
+    background: rgba(255,255,255,0.05); border: 1px solid var(--line); color: var(--cream);
+    font-family: 'Manrope', sans-serif; font-weight: 700; font-size: 12.5px;
+    padding: 10px 14px; border-radius: 10px; cursor: pointer; transition: 0.15s;
+  }
+  .ctrl-btn:hover { background: rgba(255,255,255,0.11); }
+  .ctrl-btn.active { background: var(--red-ativo); border-color: var(--red-ativo); color: var(--cream); }
+  .ctrl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .campo { width:100%; padding:9px 10px; border-radius:8px; border:1px solid var(--line); background:rgba(255,255,255,0.06); color:var(--cream); font-family:'Manrope',sans-serif; font-size:16px; }
+  .aviso { font-size:12.5px; line-height:1.45; color:#ffc72c; margin-top:8px; }
+  .aviso:empty { display:none; }
+  /* Fase 4b: caixa com valor que não serve: borda grossa tracejada (não só cor) + aviso escrito. */
+  input.campo-invalido, textarea.campo-invalido { border: 2px dashed #ff7a70 !important; background: rgba(224,72,62,0.12) !important; }
+  .aviso.aviso-erro { color: #ffb4ad; font-weight: 700; border-left: 3px solid #ff7a70; padding-left: 8px; }
+  #hintGaveta { display:none; }
+
+  .toggle-row { display:flex; align-items:center; justify-content:space-between; margin-bottom: 12px; font-size: 13px; font-weight: 700; }
+  .toggle-row:last-child { margin-bottom: 0; }
+  .toggle-row .swatch { width: 12px; height: 12px; border-radius: 4px; display:inline-block; margin-right: 8px; vertical-align: -1px; }
+  .switch { position: relative; display:inline-block; width: 40px; height: 22px; flex-shrink:0; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider-toggle { position:absolute; cursor:pointer; inset:0; background: rgba(255,255,255,0.15); border-radius: 999px; transition: 0.2s; }
+  .slider-toggle::before { content:""; position:absolute; width:16px; height:16px; left:3px; top:3px; background:#fff; border-radius:50%; transition:0.2s; }
+  .switch input:checked + .slider-toggle { background: var(--red); }
+  .switch input:checked + .slider-toggle::before { transform: translateX(18px); }
+
+  #stats {
+    position: fixed; top: calc(var(--header-h) + 18px); right: 22px; z-index: 4;
+    width: 300px; background: var(--panel-bg); backdrop-filter: blur(6px);
+    border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px;
+    max-height: calc(100% - var(--header-h) - 40px); overflow-y: auto; overscroll-behavior: contain;
+    transition: transform 0.28s ease, opacity 0.28s ease, top 0.15s;
+  }
+  #stats.panel-collapsed { transform: translateX(340px); opacity: 0; pointer-events: none; }
+  #stats::-webkit-scrollbar { width: 6px; }
+  #stats::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 3px; }
+  #stats h2 { font-family: 'Fraunces', serif; font-size: 16px; margin-bottom: 16px; display:flex; align-items:center; gap:8px; }
+  #stats h2 .ico { color: var(--yellow); }
+  .stat-line { display:flex; align-items:baseline; justify-content:space-between; padding: 7px 0; border-bottom: 1px dashed var(--line); font-size: 13px; }
+  .stat-line:last-of-type { border-bottom: none; }
+  .stat-line .lab { color: var(--ink-soft); font-weight: 600; }
+  .stat-line .num { font-family:'JetBrains Mono', monospace; font-weight: 700; }
+  .stat-line .num.orange { color: var(--orange); }
+  .stat-line .num.green { color: var(--green); }
+  .lista-multiplos { font-size: 13px; line-height: 1.55; margin: 0 0 8px; word-break: break-word; font-family: 'JetBrains Mono', monospace; }
+  .formula-box {
+    margin-top: 14px; background: rgba(255,255,255,0.05); border: 1px solid var(--line);
+    border-radius: 10px; padding: 12px 14px; font-family:'JetBrains Mono', monospace; font-size: 12px;
+    line-height: 1.6; color: var(--ink-soft);
+  }
+  .formula-box b { color: var(--cream); }
+
+  .fat-step { margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px dashed var(--line); line-height: 1.5; }
+  .fat-step:last-child { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
+  .fat-step-num {
+    display:inline-flex; align-items:center; justify-content:center;
+    width: 16px; height: 16px; border-radius: 50%; background: var(--red-ativo); color:#fff;
+    font-size: 10px; font-weight: 800; margin-right: 6px; flex-shrink:0;
+  }
+  .fat-pair { padding: 3px 0 3px 22px; color: var(--ink-soft); }
+  .fat-pair-match { color: #3ecf8e; font-weight: 800; }
+
+  .prop-table { width:100%; border-collapse: collapse; font-size: 12px; }
+  .prop-table th { text-align:left; color: var(--yellow); font-weight:800; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  .prop-table td { padding: 5px 6px; border-bottom: 1px dashed var(--line); font-family:'JetBrains Mono', monospace; }
+  .prop-table tr.prop-row-current td { color: var(--cream); font-weight: 800; background: rgba(224,72,62,0.14); }
+
+  .point-item {
+    display:flex; align-items:center; gap: 8px; padding: 9px 10px; border-radius: 10px;
+    margin-bottom: 8px; background: rgba(255,255,255,0.05); border: 1px solid var(--line);
+  }
+  .point-item.selected { background: rgba(224,72,62,0.18); border-color: var(--red); }
+  .point-item input.pt-coord {
+    width: 52px; font-family:'JetBrains Mono', monospace; font-size: 12px; font-weight:700;
+    background: rgba(255,255,255,0.08); border: 1px solid var(--line); border-radius: 6px;
+    color: var(--cream); padding: 4px 6px; text-align:center;
+  }
+  .point-item .pt-label { font-size: 11px; color: var(--ink-soft); font-weight:700; }
+  .point-item .pt-del {
+    margin-left: auto; width: 22px; height: 22px; border-radius: 6px; border: none;
+    background: rgba(255,255,255,0.1); color: var(--ink-soft); font-size: 14px; cursor: pointer; line-height:1;
+  }
+  .point-item .pt-del:hover { background: var(--red); color: #fff; }
+  .point-verify-line { display:flex; align-items:flex-start; gap:8px; padding: 8px 0; border-bottom: 1px dashed var(--line); font-size: 12.5px; }
+  .point-verify-line:last-child { border-bottom:none; }
+  .point-verify-icon { flex-shrink:0; width:18px; height:18px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:800; margin-top:1px; }
+  .point-verify-icon.yes { background: rgba(62,207,142,0.2); color: var(--green); }
+  .point-verify-icon.no { background: rgba(224,72,62,0.2); color: var(--red); }
+
+  .line-instance-item {
+    display:flex; align-items:center; justify-content:space-between; gap: 8px;
+    padding: 9px 12px; border-radius: 10px; margin-bottom: 6px; cursor: pointer;
+    background: rgba(255,255,255,0.05); border: 1px solid var(--line);
+    font-size: 13px; font-weight: 700; color: var(--ink-soft);
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .line-instance-item:hover { background: rgba(255,255,255,0.09); }
+  .line-instance-item.selected { background: rgba(224,72,62,0.18); border-color: var(--red); color: var(--cream); }
+  .line-instance-item .line-swatch { width: 12px; height: 12px; border-radius: 50%; flex-shrink:0; margin-right: 8px; }
+  .line-instance-item .line-label { display:flex; align-items:center; flex-grow:1; }
+  .line-instance-item .line-del {
+    width: 22px; height: 22px; border-radius: 6px; border: none; flex-shrink:0;
+    background: rgba(255,255,255,0.1); color: var(--ink-soft); font-size: 14px; cursor: pointer; line-height:1;
+  }
+  .line-instance-item .line-del:hover { background: var(--red); color: #fff; }
+
+  .panel-toggle {
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 6;
+    width: 26px;
+    height: 58px;
+    background: var(--panel-bg);
+    backdrop-filter: blur(6px);
+    border: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    color: var(--cream);
+    font-size: 15px;
+    font-weight: 700;
+    transition: 0.2s;
+  }
+  #controlsToggle { left: 336px; border-radius: 0 10px 10px 0; border-left: none; }
+  #controlsToggle.panel-collapsed { left: 0; border-radius: 0 10px 10px 0; }
+  #statsToggle { right: 300px; border-radius: 10px 0 0 10px; border-right: none; }
+  #statsToggle.panel-collapsed { right: 0; border-radius: 10px 0 0 10px; }
+
+  .hidden { display: none !important; }
+  /* Fase 7c: "ⓘ" do letreiro recolhido (só no celular, na faixa de cima da gaveta; o JS tira o .hidden). */
+  #letreiroMini { display: none; }
+
+  /* ---------- Vista 2D / 3D (canto superior esquerdo da área livre, abaixo do cabeçalho) ---------- */
+  #vistaBar {
+    position: fixed; top: calc(var(--header-h) + 8px); left: 374px; z-index: 4;
+    display: flex; flex-direction: column; gap: 6px; width: 132px;
+  }
+  body.controles-recolhidos #vistaBar { left: 38px; }
+  #vistaBar .ctrl-btn { background: var(--panel-bg); backdrop-filter: blur(6px); padding: 8px 10px; text-align: left; white-space: nowrap; }
+  #vistaBar .ctrl-btn:hover { background: rgba(40,70,120,0.95); }
+
+  /* ---------- Praticar: um botão por descritor, abre a lista de questões ---------- */
+  .pratica-btn { display: block; width: 100%; margin-top: 8px; text-decoration: none; text-align: left; line-height: 1.4; }
+  .pratica-btn b { color: var(--yellow); font-family: 'JetBrains Mono', monospace; }
+
+  @media (max-width: 900px) {
+    /* Celular/tablet em pé: cena no topo, controles numa gaveta inferior que recolhe. */
+    body { --gaveta: 42vh; }
+    body.gaveta-fechada { --gaveta: calc(56px + env(safe-area-inset-bottom, 0px)); }
+    /* Fundo da gaveta inteira; o botão de recolher fica na faixa de cima e o painel rolável
+       começa ABAIXO dele (nada rola por baixo do botão). */
+    body::after {
+      content: ""; position: fixed; left: 0; right: 0; bottom: 0; height: var(--gaveta); z-index: 3;
+      background: var(--panel-bg); border-top: 1px solid var(--line); pointer-events: none;
+      transition: height 0.25s ease;
+    }
+    .brand .subtitle, .brand .credit, .topbar .hint { display: none; }
+    .brand h1 { font-size: 17px; }
+    .brand .stripe { height: 26px; }
+    .topbar { padding: 8px 10px; gap: 6px; background: rgba(10,20,42,0.96); }
+    .tabbar { width: 100%; justify-content: flex-start; }
+    .tab-btn { padding: 10px 14px; }
+    #scene-container { top: var(--header-h); bottom: var(--gaveta); }
+    #controls {
+      /* Fase 8b: 60 px (antes 52): no teste da 8a (640×700), com a gaveta aberta, "▾ Recolher controles" encostava na
+         linha de botões de ferramenta da aba Números naturais (4 px entre eles); agora sobram 12 px. */
+      width: 100%; height: calc(var(--gaveta) - 60px); bottom: 0; top: auto;
+      border-right: none; border-top: none; background: transparent; backdrop-filter: none;
+      padding: 8px 16px calc(22px + env(safe-area-inset-bottom, 0px)); transition: height 0.25s ease;
+    }
+    /* Recolhida: o painel some de vez (nenhuma linha de conteúdo aparece na borda de baixo). */
+    #controls.panel-collapsed { transform: none; display: none; }
+    #hintGaveta { display: block; font-size: 12px; color: var(--ink-soft); margin: -4px 0 14px; line-height: 1.4; }
+    /* Resultados: entre o botão do topo e a barra da caneta (que fica logo acima da gaveta). */
+    #stats {
+      top: calc(var(--header-h) + 60px); bottom: auto; right: 8px; left: 8px; width: auto;
+      max-height: max(120px, calc(100% - var(--header-h) - 60px - var(--gaveta) - 80px)); z-index: 6;
+    }
+    #stats.panel-collapsed { transform: none; opacity: 0; pointer-events: none; }
+    .panel-toggle { height: 44px; font-size: 14px; border-radius: 10px; z-index: 7; box-shadow: 0 4px 14px rgba(0,0,0,0.4); }
+    #controlsToggle, #controlsToggle.panel-collapsed {
+      left: 8px; right: 8px; width: auto; top: auto; bottom: calc(var(--gaveta) - 48px);
+      transform: none; border-radius: 10px; border: 1px solid var(--line); transition: bottom 0.25s ease;
+    }
+    #statsToggle, #statsToggle.panel-collapsed { width: auto; padding: 0 12px; right: auto; left: 8px; top: calc(var(--header-h) + 8px); bottom: auto; transform: none; border-radius: 10px; border: 1px solid var(--line); }
+    /* A pílula do topo começa depois do botão "Resultados"/"Fechar resultados" (posição medida
+       em JS) e se centraliza no espaço que sobra até a borda direita. */
+    #shapeNameBanner {
+      font-size: 13px; padding: 5px 10px; top: calc(var(--header-h) + 8px);
+      left: calc(var(--botao-res-dir, 140px) + 10px); right: 8px; transform: none;
+      width: fit-content; max-width: none; margin: 0 auto;
+    }
+    /* Fase 7b (aba Números naturais): pílula mais alta que "Resultados" (texto longo) desce para a linha de
+       baixo dele (8 + 44 + 6 px) e usa a largura toda: 1 ou 2 linhas em vez de 5 a 7 (classe posta em JS). */
+    #shapeNameBanner.pilula-larga { left: 8px; right: 8px; top: calc(var(--header-h) + 58px); }
+    /* Cena baixa demais para a pílula e a figura (modo aula com a gaveta aberta): a pílula sai; o letreiro da cena fica. */
+    #shapeNameBanner.pilula-sem-lugar { visibility: hidden; }
+    #annotateToolbar, body.controles-recolhidos #annotateToolbar { flex-direction: row; left: auto; right: 8px; bottom: calc(var(--gaveta) + 12px); padding: 6px; gap: 6px; }
+    #annotateDragHandle { display: none; }
+    #annotateToolbar:not(.aberta) .anot-extra { display: none; }
+    .annotate-btn { width: 44px; height: 44px; }
+    .annotate-swatches { margin-top: 0; align-items: center; }
+    /* Celular: acima da gaveta, no canto oposto ao da caneta; sobe quando a barra da caneta abre. */
+    #vistaBar, body.controles-recolhidos #vistaBar { top: auto; left: 8px; bottom: calc(var(--gaveta) + 12px); flex-direction: row; width: auto; transition: bottom 0.25s ease; }
+    #vistaBar .ctrl-btn { min-height: 44px; padding: 8px 10px; }
+    #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + 70px); }
+  }
+
+  /* ---------- Modo aula (Fase 2; o geral está em css/aula.css) ---------- */
+  /* No passo 1 a pílula do topo some: em algumas abas ela já mostraria o resultado. */
+  body.modo-aula.aula-passo-1 #shapeNameBanner { visibility: hidden; }
+  body.modo-aula #vistaBar { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); }
+  /* Fase 4b: no modo aula, o painel de controles recolhido some por inteiro (na TV sobrava uma faixa
+     de ~35 px); o botão ‹ › de abrir continua visível e tocável. */
+  @media (min-width: 901px) {
+    body.modo-aula #controls.panel-collapsed { transform: translateX(calc(-100% - 48px)); visibility: hidden; box-shadow: none; transition: transform 0.28s ease, top 0.15s, visibility 0s linear 0.28s; }
+  }
+  @media (max-width: 900px) {
+    body.modo-aula { --aula-base: var(--gaveta); }
+    /* Fase 7b: "html" na frente para valer de fato (antes o css/aula.css, carregado depois, punha 19,5 px no celular). */
+    html body.modo-aula #shapeNameBanner { font-size: 15px; }
+    body.modo-aula #shapeNameBanner.pilula-larga { top: calc(var(--header-h) + var(--aula-cartao-h) + 58px); }
+    /* Fase 7c (teste de 29/12, Potência e raiz em 360×740 e 375×667): com a gaveta aberta, a cena do modo aula
+       fica baixa (31 a 145 px) e "📊 Resultados" cobria o letreiro amarelo e a figura. Com a gaveta aberta, o
+       botão fica na faixa de cima da gaveta, à esquerda de "▾ Recolher" (como no Dados e Chance) e a pílula do
+       topo usa a largura toda; com a gaveta recolhida (regras seguintes), volta ao alto da cena. */
+    body.modo-aula #statsToggle, body.modo-aula #statsToggle.panel-collapsed { top: auto; bottom: calc(var(--gaveta) - 48px); }
+    body.modo-aula #controlsToggle, body.modo-aula #controlsToggle.panel-collapsed { left: calc(var(--botao-res-dir, 140px) + 8px); }
+    body.modo-aula #shapeNameBanner { left: 8px; }
+    body.modo-aula.gaveta-fechada #statsToggle, body.modo-aula.gaveta-fechada #statsToggle.panel-collapsed { top: calc(var(--header-h) + var(--aula-cartao-h) + 8px); bottom: auto; }
+    body.modo-aula.gaveta-fechada #controlsToggle, body.modo-aula.gaveta-fechada #controlsToggle.panel-collapsed { left: 8px; }
+    body.modo-aula.gaveta-fechada #shapeNameBanner { left: calc(var(--botao-res-dir, 140px) + 10px); }
+    body.modo-aula.gaveta-fechada #shapeNameBanner.pilula-larga { left: 8px; } /* a larga continua com a largura toda */
+    /* Cena mais baixa que os botões dela (classe posta em js/numeros.js, aba Números naturais): "Ver em 3D"/
+       "Vista padrão" e a caneta saem da vista (voltam ao recolher a gaveta; V e 0 continuam) e o letreiro
+       amarelo da potência e raiz se recolhe no "ⓘ" da faixa da gaveta, ao lado de "▾ Recolher". */
+    body.cena-apertada #vistaBar, body.cena-apertada #annotateToolbar { visibility: hidden; }
+    #letreiroMini {
+      display: flex; position: fixed; right: 8px; left: auto; top: auto; bottom: calc(var(--gaveta) - 48px); z-index: 7;
+      width: 44px; height: 44px; padding: 0; align-items: center; justify-content: center;
+      background: var(--panel-bg); border: 1px solid var(--line); border-radius: 10px; color: var(--cream);
+      font-size: 20px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+    }
+    /* Fase 7c2: o "ⓘ" aparece em qualquer ferramenta da aba Números naturais quando os rótulos não cabem com letra
+       de 14 px (também fora do modo aula, com a gaveta aberta): "▾ Recolher" abre lugar para ele. */
+    body.letreiro-no-i #controlsToggle, body.letreiro-no-i #controlsToggle.panel-collapsed { right: 60px; }
+    body.modo-aula #stats { top: calc(var(--header-h) + var(--aula-cartao-h) + 60px); max-height: max(120px, calc(100% - var(--header-h) - var(--aula-cartao-h) - 60px - var(--gaveta) - var(--aula-barra-h) - 80px)); }
+    body.modo-aula #vistaBar, body.modo-aula.controles-recolhidos #vistaBar { top: auto; bottom: calc(var(--gaveta) + var(--aula-barra-h) + 12px); }
+    body.modo-aula #annotateToolbar.aberta ~ #vistaBar { bottom: calc(var(--gaveta) + var(--aula-barra-h) + 70px); }
+  }
+  /* ---------- Números naturais (Fase 7a) ---------- */
+  .nat-barra-linha { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
+  .nat-barra-linha label { flex: 1.25; font-size:12px; font-weight:700; line-height:1.3; }
+  .nat-barra-linha input.campo { flex: 1; padding:7px 8px; font-size:15px; min-width:0; }
+  .nat-barra-linha input.campo:disabled { opacity: 0.75; border-style: dashed; color: var(--yellow); }
+  .nat-barra-linha .nat-pede { flex: 0 0 auto; width: 40px; padding: 7px 0; font-size: 15px; }
+  .nat-barra-linha .nat-pede.active { color:#fff; }
+  .nat-passos { margin: 0; padding-left: 20px; line-height: 1.55; }
+  .nat-passos li { margin-bottom: 6px; }
+  .nat-passos li.atual { color: var(--cream); font-weight: 800; }
+  .nat-passos .porque { display:block; font-size: 11.5px; color: var(--ink-soft); font-weight: 600; }
+  .nat-erro-comum { margin-top: 10px; padding: 10px 12px; border-radius: 10px; border: 1px dashed #ff7a70; color: #ffb4ad; font-size: 12.5px; line-height: 1.5; }
+  .nat-leituras { margin: 6px 0 0; padding-left: 18px; line-height: 1.55; }
+
+  /* ---------- Barra de abas no celular (Fase 7a; Fase 8a: 5 abas, sem a Balança): as abas cabem numa linha em 360 px, cada uma com um
+     nome curto (o nome inteiro continua sendo o nome do botão para o leitor de tela, os endereços e a matriz) ---------- */
+  .tab-curto { display: none; }
+  @media (max-width: 900px) {
+    .topbar { padding-left: 8px; padding-right: 8px; }
+    .tabbar { gap: 4px; }
+    .tab-btn, html body.modo-aula .topbar .tab-btn { font-size: 0; padding: 7px 5px; line-height: 1.15; text-align: center; }
+    .tab-curto { display: block; font-size: 11.5px; }
+  }
+  /* No modo aula do notebook, as 5 abas cabem numa linha (a letra da aula é 1,5 ×; aqui, 1,28 ×). */
+  @media (min-width: 901px) and (max-width: 1500px) {
+    html body.modo-aula .topbar .tab-btn { font-size: 16px; padding: 10px 12px; }
+  }
+</style>
+<link rel="stylesheet" href="css/aula.css?v=2026-12-fase8b3">
+</head><body>
+
+<div id="scene-container"></div>
+<canvas id="annotateCanvas"></canvas>
+
+<div id="annotateToolbar">
+  <div id="annotateDragHandle" title="Arraste para mover" aria-hidden="true">
+    <span></span><span></span><span></span><span></span><span></span>
+  </div>
+  <button id="annotatePenBtn" class="annotate-btn" title="Caneta — desenhar sobre a tela" aria-label="Caneta: desenhar sobre a tela" aria-pressed="false">✏️</button>
+  <button id="annotateEraserBtn" class="annotate-btn anot-extra" title="Borracha — apagar o que foi desenhado" aria-label="Borracha: apagar o que foi desenhado" aria-pressed="false">🧹</button>
+  <button id="annotateClearBtn" class="annotate-btn anot-extra" title="Limpar todas as anotações" aria-label="Limpar todas as anotações">🗑️</button>
+  <div class="annotate-swatches anot-extra" role="group" aria-label="Cor da caneta">
+    <button type="button" class="annotate-swatch active" data-color="#ffd93d" style="background:#ffd93d;" aria-label="Caneta amarela" aria-pressed="true"></button>
+    <button type="button" class="annotate-swatch" data-color="#ff5c5c" style="background:#ff5c5c;" aria-label="Caneta vermelha" aria-pressed="false"></button>
+    <button type="button" class="annotate-swatch" data-color="#ffffff" style="background:#ffffff;" aria-label="Caneta branca" aria-pressed="false"></button>
+  </div>
+</div>
+
+<div id="vistaBar" class="hidden" role="group" aria-label="Vista da cena">
+  <button class="ctrl-btn" id="vistaBtn" title="Ver em 3D (tecla V)" aria-label="Ver em 3D (tecla V)">🧊 Ver em 3D</button>
+  <button class="ctrl-btn" id="vistaPadraoBtn" title="Voltar à vista padrão (tecla 0)" aria-label="Vista padrão (tecla 0)">⟲ Vista padrão</button>
+</div>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="stripe"></div>
+    <div>
+      <h1><a href="matriz.html" title="Voltar à matriz de descritores" style="color:inherit;text-decoration:none">Laboratório de Números 3D</a></h1>
+      <div class="subtitle" id="topSubtitle">Reta numérica — posicione o número certo na marca certa</div>
+      <div class="credit">Prof. Roosevelt Aguiar</div>
+    </div>
+  </div>
+  <div class="tabbar">
+    <button class="tab-btn active" data-tab="reta">Reta Numérica<span class="tab-curto" aria-hidden="true">Reta</span></button>
+    <button class="tab-btn" data-tab="mmcmdc">MMC e MDC<span class="tab-curto" aria-hidden="true">MMC</span></button>
+    <button class="tab-btn" data-tab="fracoes">Frações Equivalentes<span class="tab-curto" aria-hidden="true">Frações</span></button>
+    <button class="tab-btn" data-tab="dinheiro">Descontos e Juros<span class="tab-curto" aria-hidden="true">Juros</span></button>
+    <button class="tab-btn" data-tab="naturais">Números naturais<span class="tab-curto" aria-hidden="true">Naturais</span></button>
+  </div>
+  <div class="hint" id="hintText"><span class="dot"></span> Zoom: botões + e −, pinça ou roda do mouse · arraste o vazio para deslizar a régua · arraste a bolinha (ou use as setas ← →)</div>
+</div>
+
+<button class="panel-toggle" id="controlsToggle" aria-label="Recolher painel de controles" aria-expanded="true" aria-controls="controls">‹</button>
+<button class="panel-toggle" id="statsToggle" aria-label="Recolher painel de resultados" aria-expanded="true" aria-controls="stats">›</button>
+<button type="button" class="hidden" id="letreiroMini" aria-label="Mostrar o letreiro (recolhe a gaveta)" title="Mostrar o letreiro (recolhe a gaveta)">ⓘ</button>
+
+<div id="controls">
+  <p id="hintGaveta"></p>
+
+  <div class="tabpanel" data-tab="reta">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Modo</div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px;">
+        <button class="ctrl-btn reta-mode-btn active" data-mode="inteiros" style="flex:1 1 45%;">Inteiros</button>
+        <button class="ctrl-btn reta-mode-btn" data-mode="racionais" style="flex:1 1 45%;">Racionais</button>
+        <button class="ctrl-btn reta-mode-btn" data-mode="decimais" style="flex:1 1 45%;">Decimais</button>
+        <button class="ctrl-btn reta-mode-btn" data-mode="irracionais" style="flex:1 1 45%;">Irracionais</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">2</span> Posicione este número</div>
+      <div id="retaTargetDisplay" style="text-align:center; font-size:34px; font-weight:800; color:var(--yellow); padding:14px 0 6px;">3</div>
+      <button class="ctrl-btn" id="retaVerificarBtn" style="width:100%; margin-top:6px; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">✓ Verificar</button>
+      <button class="ctrl-btn" id="retaRevelarBtn" style="width:100%; margin-top:8px;">💡 Mostrar resposta</button>
+      <button class="ctrl-btn" id="retaNovaBtn" style="width:100%; margin-top:8px;">🔀 Nova pergunta</button>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="retaZoomMenosBtn" style="flex:1; font-size:20px; padding:8px 0;" aria-label="Afastar (menos zoom)">−</button>
+        <button class="ctrl-btn" id="retaZoomMaisBtn" style="flex:1; font-size:20px; padding:8px 0;" aria-label="Aproximar (mais zoom)">+</button>
+      </div>
+      <button class="ctrl-btn" id="retaZoomOutBtn" style="width:100%; margin-top:8px;">🔭 Ver tudo (−100 a 100)</button>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="retaPanLeftBtn" style="flex:1;" aria-label="Mover a régua para a esquerda">◀ Mover</button>
+        <button class="ctrl-btn" id="retaPanRightBtn" style="flex:1;" aria-label="Mover a régua para a direita">Mover ▶</button>
+      </div>
+      <div id="retaZoomInfo" style="font-size:11px; color:var(--ink-soft); margin-top:8px; text-align:center;" aria-live="polite"></div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">3</span> Escolher o número (professor)</div>
+      <div class="row">
+        <label class="row-label" for="retaCustomInput">Um número específico (até 4 casas decimais; a régua cresce para caber)</label>
+        <input type="text" id="retaCustomInput" class="campo" inputmode="text" autocomplete="off" placeholder="ex: 42  ou  −7,5  ou  3/4  ou  1.500">
+      </div>
+      <button class="ctrl-btn" id="retaCustomBtn" style="width:100%; margin-top:8px;">Usar este número</button>
+      <div class="aviso" id="retaCustomAviso" aria-live="polite"></div>
+      <div class="row" style="margin-top:14px;">
+        <label class="row-label" for="retaListInput">Lista de números (separados por ponto e vírgula)</label>
+        <textarea id="retaListInput" class="campo" placeholder="ex: 5; −12; 3/4; 8,25" rows="2" style="resize:vertical;"></textarea>
+      </div>
+      <button class="ctrl-btn" id="retaListBtn" style="width:100%; margin-top:8px;">+ Adicionar à fila</button>
+      <div id="retaQueueInfo" style="font-size:11px; color:var(--ink-soft); margin-top:6px; text-align:center;" aria-live="polite"></div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">•</span> Placar</div>
+      <div style="text-align:center; font-size:22px; font-weight:800;" id="retaScoreDisplay" aria-label="Placar: acertos de tentativas">0 / 0</div>
+    </div>
+
+    <div class="group praticar" data-praticar="reta"></div>
+  </div>
+
+  <div class="tabpanel hidden" data-tab="mmcmdc">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Cena</div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px;">
+        <button class="ctrl-btn mmcmdc-mode-btn active" data-mode="mmc" aria-pressed="true" style="flex:1 1 30%;">🐸 Sapos (MMC)</button>
+        <button class="ctrl-btn mmcmdc-mode-btn" data-mode="mdc" aria-pressed="false" style="flex:1 1 30%;">▦ Piso (MDC)</button>
+        <button class="ctrl-btn mmcmdc-mode-btn" data-mode="fatores" aria-pressed="false" style="flex:1 1 30%;">◎ Fatores primos</button>
+      </div>
+    </div>
+
+    <div class="group" id="mmcParams">
+      <div class="group-title"><span class="num">2</span> Quantos sapos?</div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn sapo-count-btn active" data-count="2" aria-pressed="true" style="flex:1;">2 sapos</button>
+        <button class="ctrl-btn sapo-count-btn" data-count="3" aria-pressed="false" style="flex:1;">3 sapos</button>
+      </div>
+      <div class="group-title" style="margin-top:16px;"><span class="num">3</span> De quanto em quanto cada um pula</div>
+      <div id="sapoInputs"></div>
+      <div class="aviso" id="sapoAviso" aria-live="polite"></div>
+      <div class="group-title" style="margin-top:16px;"><span class="num">4</span> Aposta da turma (opcional)</div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="sapoApostaInput" style="font-size:12px; font-weight:700; flex:1.3;">Em que casa vão se encontrar?</label>
+        <input type="text" id="sapoApostaInput" class="campo" inputmode="numeric" autocomplete="off" placeholder="ex.: 12" style="flex:1; padding:7px 8px;">
+        <button class="ctrl-btn" id="sapoApostarBtn" style="flex:1;">Apostar</button>
+      </div>
+      <div class="aviso" id="sapoApostaAviso" aria-live="polite"></div>
+      <div style="display:flex; gap:8px; margin-top:12px;">
+        <button class="ctrl-btn" id="sapoPularBtn" style="flex:1; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">🐸 Pular</button>
+        <button class="ctrl-btn" id="sapoFimBtn" style="flex:1; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">⏩ Pular até o fim</button>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="sapoMaisBtn" style="flex:1;">➕ Mais encontros</button>
+        <button class="ctrl-btn" id="sapoRecomecarBtn" style="flex:1;">🔁 Recomeçar</button>
+      </div>
+      <div id="sapoInfo" style="text-align:center; font-size:14px; font-weight:700; padding:10px 0 4px; color:var(--yellow);" aria-live="polite"></div>
+    </div>
+
+    <div class="group hidden" id="mdcParams">
+      <div class="group-title"><span class="num">2</span> Tamanho do piso</div>
+      <div style="display:flex; gap:8px;">
+        <div class="row" style="flex:1;">
+          <label class="row-label" for="pisoA">Lado a (altura)</label>
+          <input type="text" id="pisoA" class="campo" inputmode="numeric" autocomplete="off" value="24" style="padding:8px 10px;">
+        </div>
+        <div class="row" style="flex:1;">
+          <label class="row-label" for="pisoB">Lado b (largura)</label>
+          <input type="text" id="pisoB" class="campo" inputmode="numeric" autocomplete="off" value="36" style="padding:8px 10px;">
+        </div>
+      </div>
+      <div class="aviso" id="pisoAviso" aria-live="polite"></div>
+      <div class="group-title" style="margin-top:16px;"><span class="num">3</span> Aposta da turma: a maior lajota</div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <label for="pisoApostaInput" style="font-size:12px; font-weight:700; flex:1.3;">Lado da maior lajota que serve:</label>
+        <input type="text" id="pisoApostaInput" class="campo" inputmode="numeric" autocomplete="off" placeholder="ex.: 6" style="flex:1; padding:7px 8px;">
+        <button class="ctrl-btn" id="pisoApostarBtn" style="flex:1;">Apostar</button>
+      </div>
+      <div class="aviso" id="pisoApostaAviso" aria-live="polite"></div>
+      <div class="group-title" style="margin-top:16px;"><span class="num">4</span> Lajota quadrada de lado n</div>
+      <div id="pisoLajotaTitulo" style="font-size:11.5px; color:var(--ink-soft); margin-bottom:6px;">Divisores do lado menor (toque para colocar):</div>
+      <div id="pisoLajotaBtns" style="display:flex; flex-wrap:wrap; gap:6px;"></div>
+      <div style="display:flex; gap:8px; align-items:center; margin-top:8px;">
+        <label for="pisoLajotaInput" style="font-size:12px; font-weight:700; flex:1;">Ou digite n:</label>
+        <input type="text" id="pisoLajotaInput" class="campo" inputmode="numeric" autocomplete="off" style="flex:1; padding:7px 8px;">
+        <button class="ctrl-btn" id="pisoLajotaBtn" style="flex:1;">Colocar</button>
+      </div>
+      <div class="aviso" id="pisoLajotaAviso" aria-live="polite"></div>
+      <div id="pisoInfo" style="text-align:center; font-size:14px; font-weight:700; padding:10px 0 4px; color:var(--yellow);" aria-live="polite"></div>
+      <button class="ctrl-btn" id="pisoMaiorBtn" style="width:100%; margin-top:10px; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">🏆 Maior lajota (MDC)</button>
+      <button class="ctrl-btn" id="pisoEuclidesBtn" style="width:100%; margin-top:8px;">✂ Cortar quadrados (Euclides)</button>
+      <button class="ctrl-btn" id="mdcGuideBtn" style="width:100%; margin-top:14px;">📖 Guia de divisibilidade</button>
+    </div>
+
+    <div class="group hidden" id="fatParams">
+      <div class="group-title"><span class="num">2</span> Os dois números</div>
+      <div style="display:flex; gap:8px;">
+        <div class="row" style="flex:1;">
+          <label class="row-label" for="fatA" style="color:var(--blue);">Número A</label>
+          <input type="text" id="fatA" class="campo" inputmode="numeric" autocomplete="off" value="24" style="padding:8px 10px;">
+        </div>
+        <div class="row" style="flex:1;">
+          <label class="row-label" for="fatB" style="color:var(--yellow);">Número B</label>
+          <input type="text" id="fatB" class="campo" inputmode="numeric" autocomplete="off" value="36" style="padding:8px 10px;">
+        </div>
+      </div>
+      <div class="aviso" id="fatAviso" aria-live="polite"></div>
+      <div class="group-title" style="margin-top:16px;"><span class="num">3</span> Passo a passo</div>
+      <button class="ctrl-btn" id="fatProximoBtn" style="width:100%; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">▶ Próximo</button>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="fatTudoBtn" style="flex:1;">⏭ Mostrar tudo</button>
+        <button class="ctrl-btn" id="fatRecomecarBtn" style="flex:1;">🔁 Recomeçar</button>
+      </div>
+      <div id="fatPassoInfo" style="text-align:center; font-size:14px; font-weight:700; padding:10px 0 4px; color:var(--yellow);" aria-live="polite"></div>
+    </div>
+
+    <div class="group praticar" data-praticar="mmcmdc"></div>
+  </div>
+
+  <div class="tabpanel hidden" data-tab="fracoes">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Modo</div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn frac-mode-btn active" data-mode="comparar" style="flex:1;">Comparar</button>
+        <button class="ctrl-btn frac-mode-btn" data-mode="operar" style="flex:1;">Operações</button>
+      </div>
+    </div>
+
+    <div class="group" id="fracCountGroup">
+      <div class="group-title"><span class="num">2</span> Quantas frações comparar?</div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn frac-count-btn" data-count="2">2</button>
+        <button class="ctrl-btn frac-count-btn" data-count="3">3</button>
+        <button class="ctrl-btn frac-count-btn" data-count="4">4</button>
+        <button class="ctrl-btn frac-count-btn" data-count="5">5</button>
+      </div>
+    </div>
+
+    <div class="group hidden" id="fracOpGroup">
+      <div class="group-title"><span class="num">2</span> Operação</div>
+      <div style="display:flex; gap:6px;">
+        <button class="ctrl-btn frac-op-btn active" data-op="somar" style="flex:1; padding:10px 0; font-size:20px;">+ −</button>
+        <button class="ctrl-btn frac-op-btn" data-op="multiplicar" style="flex:1; padding:10px 0; font-size:20px;">×</button>
+        <button class="ctrl-btn frac-op-btn" data-op="dividir" style="flex:1; padding:10px 0; font-size:20px;">÷</button>
+      </div>
+    </div>
+
+    <div class="group hidden" id="fracOpCountGroup">
+      <div class="group-title"><span class="num">3</span> Quantas frações?</div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn frac-opcount-btn" data-count="2">2</button>
+        <button class="ctrl-btn frac-opcount-btn" data-count="3">3</button>
+        <button class="ctrl-btn frac-opcount-btn" data-count="4">4</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-title"><span class="num">•</span> Numerador e denominador</div>
+      <div id="fracBarsInputs"></div>
+    </div>
+
+    <div class="group hidden" id="fracStepGroup">
+      <button class="ctrl-btn" id="fracStepBackBtn" style="width:48%; margin-right:4%;">◀ Passo anterior</button>
+      <button class="ctrl-btn" id="fracStepNextBtn" style="width:48%; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">Próximo passo ▶</button>
+      <div style="text-align:center; margin-top:8px; font-size:13px; color:var(--ink-soft);" id="fracStepIndicator">Passo 1 de 5</div>
+    </div>
+
+    <div class="group praticar" data-praticar="fracoes"></div>
+  </div>
+
+  <div class="tabpanel hidden" data-tab="dinheiro">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Modo</div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn dinheiro-mode-btn active" data-mode="desconto" style="flex:1;">Desconto</button>
+        <button class="ctrl-btn dinheiro-mode-btn" data-mode="juros" style="flex:1;">Juros Simples</button>
+      </div>
+    </div>
+
+    <div class="group" id="descontoGroup">
+      <label class="group-title" for="descPrecoInput"><span class="num">2</span> Preço original (R$)</label>
+      <input type="text" id="descPrecoInput" class="campo" inputmode="decimal" autocomplete="off" value="200">
+      <div class="aviso" id="descAviso" aria-live="polite"></div>
+
+      <div class="group-title" style="margin-top:16px;"><span class="num">3</span> Quantos descontos seguidos?</div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn desc-count-btn" data-count="1">1</button>
+        <button class="ctrl-btn desc-count-btn" data-count="2">2</button>
+        <button class="ctrl-btn desc-count-btn" data-count="3">3</button>
+      </div>
+
+      <div class="group-title" style="margin-top:16px;"><span class="num">•</span> Percentual de cada desconto</div>
+      <div id="descPercInputs"></div>
+    </div>
+
+    <div class="group hidden" id="jurosGroup">
+      <label class="group-title" for="jurosCapitalInput"><span class="num">2</span> Capital inicial (R$)</label>
+      <input type="text" id="jurosCapitalInput" class="campo" inputmode="decimal" autocomplete="off" value="1000">
+
+      <label class="group-title" style="margin-top:16px;" for="jurosTaxaInput"><span class="num">3</span> Taxa (% ao período)</label>
+      <input type="text" id="jurosTaxaInput" class="campo" inputmode="decimal" autocomplete="off" value="2">
+
+      <label class="group-title" style="margin-top:16px;" for="jurosTempoInput"><span class="num">4</span> Tempo (número de períodos)</label>
+      <input type="text" id="jurosTempoInput" class="campo" inputmode="numeric" autocomplete="off" value="6">
+      <div class="aviso" id="jurosAviso" aria-live="polite"></div>
+    </div>
+
+    <div class="group praticar" data-praticar="dinheiro"></div>
+  </div>
+
+  <div class="tabpanel hidden" data-tab="naturais">
+    <div class="group">
+      <div class="group-title"><span class="num">1</span> Ferramenta</div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px;">
+        <button class="ctrl-btn nat-mode-btn active" data-mode="caixas" aria-pressed="true" style="flex:1 1 45%;">📦 Caixas</button>
+        <button class="ctrl-btn nat-mode-btn" data-mode="barras" aria-pressed="false" style="flex:1 1 45%;">▬ Barras</button>
+        <button class="ctrl-btn nat-mode-btn" data-mode="expressao" aria-pressed="false" style="flex:1 1 45%;">( ) Expressão</button>
+        <button class="ctrl-btn nat-mode-btn" data-mode="potencia" aria-pressed="false" style="flex:1 1 45%;">■ Potência e raiz</button>
+      </div>
+    </div>
+
+    <div class="group" id="natCaixasParams">
+      <div class="group-title"><span class="num">2</span> Caixas da cooperativa</div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn nat-caixas-btn active" data-sub="arranjo" aria-pressed="true" style="flex:1;">Empilhar (×)</button>
+        <button class="ctrl-btn nat-caixas-btn" data-sub="repartir" aria-pressed="false" style="flex:1;">Repartir (÷)</button>
+      </div>
+      <div id="natArranjoBox" style="margin-top:12px;">
+        <div style="display:flex; gap:8px;">
+          <div class="row" style="flex:1;"><label class="row-label" for="natFilas">Filas</label><input type="text" id="natFilas" class="campo" inputmode="numeric" autocomplete="off" value="3" style="padding:8px 10px;"></div>
+          <div class="row" style="flex:1;"><label class="row-label" for="natColunas">Colunas</label><input type="text" id="natColunas" class="campo" inputmode="numeric" autocomplete="off" value="4" style="padding:8px 10px;"></div>
+          <div class="row" style="flex:1;"><label class="row-label" for="natCamadas">Camadas</label><input type="text" id="natCamadas" class="campo" inputmode="numeric" autocomplete="off" value="2" style="padding:8px 10px;"></div>
+        </div>
+        <div class="aviso" id="natArranjoAviso" aria-live="polite"></div>
+      </div>
+      <div id="natRepartirBox" class="hidden" style="margin-top:12px;">
+        <div class="row">
+          <label class="row-label" for="natItens">Quantos itens (pode ser uma conta, ex.: 7 × 15)</label>
+          <input type="text" id="natItens" class="campo" inputmode="text" autocomplete="off" value="53" style="padding:8px 10px;">
+        </div>
+        <div style="display:flex; gap:8px; margin-top:4px;">
+          <button class="ctrl-btn nat-como-btn active" data-como="caixas" aria-pressed="true" style="flex:1;">Em caixas de…</button>
+          <button class="ctrl-btn nat-como-btn" data-como="grupos" aria-pressed="false" style="flex:1;">Entre … grupos</button>
+        </div>
+        <div class="row" style="margin-top:10px;">
+          <label class="row-label" for="natPorCaixa" id="natPorCaixaRotulo">Cabem em cada caixa</label>
+          <input type="text" id="natPorCaixa" class="campo" inputmode="numeric" autocomplete="off" value="6" style="padding:8px 10px;">
+        </div>
+        <div class="aviso" id="natRepartirAviso" aria-live="polite"></div>
+        <div style="display:flex; gap:8px; margin-top:10px;">
+          <button class="ctrl-btn" id="natEmbalarBtn" style="flex:1; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">📦 Repartir</button>
+          <button class="ctrl-btn" id="natDesembalarBtn" style="flex:1;">🔁 Recomeçar</button>
+        </div>
+        <button class="ctrl-btn" id="natDivisoresBtn" style="width:100%; margin-top:8px;">↗ Divisores do número de itens (aba MMC e MDC)</button>
+      </div>
+    </div>
+
+    <div class="group hidden" id="natBarrasParams">
+      <div class="group-title"><span class="num">2</span> Modelo de barras</div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px;">
+        <button class="ctrl-btn nat-barras-btn active" data-tipo="partes" aria-pressed="true" style="flex:1 1 30%;">Parte e todo</button>
+        <button class="ctrl-btn nat-barras-btn" data-tipo="comparar" aria-pressed="false" style="flex:1 1 30%;">A mais / a menos</button>
+        <button class="ctrl-btn nat-barras-btn" data-tipo="vezes" aria-pressed="false" style="flex:1 1 30%;">Vezes</button>
+      </div>
+      <div id="natBarrasPartesN" style="display:flex; gap:6px; align-items:center; margin-top:10px;">
+        <span style="font-size:12px; font-weight:700; flex:1;">Quantas partes:</span>
+        <button class="ctrl-btn nat-npartes-btn" data-n="2" aria-pressed="false">2</button>
+        <button class="ctrl-btn nat-npartes-btn active" data-n="3" aria-pressed="true">3</button>
+        <button class="ctrl-btn nat-npartes-btn" data-n="4" aria-pressed="false">4</button>
+        <button class="ctrl-btn nat-npartes-btn" data-n="5" aria-pressed="false">5</button>
+      </div>
+      <div style="font-size:11.5px; color:var(--ink-soft); margin:10px 0 6px; line-height:1.45;">Toque em <b>?</b> para escolher o que o problema pede. Cada caixa aceita um número ou uma conta (ex.: 3 × 7).</div>
+      <div id="natBarrasInputs"></div>
+      <div class="aviso" id="natBarrasAviso" aria-live="polite"></div>
+      <div style="display:flex; gap:8px; margin-top:10px;">
+        <button class="ctrl-btn" id="natBarrasRevelarBtn" style="flex:1; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">💡 Mostrar a conta</button>
+        <button class="ctrl-btn" id="natBarrasEsconderBtn" style="flex:1;">🔁 Esconder</button>
+      </div>
+    </div>
+
+    <div class="group hidden" id="natExprParams">
+      <div class="group-title"><span class="num">2</span> Expressão numérica</div>
+      <label class="row-label" for="natExprInput" style="display:block;">Digite a expressão (× ou x, ÷ ou :, ^ para potência, √, ( ) [ ] { })</label>
+      <input type="text" id="natExprInput" class="campo" inputmode="text" autocomplete="off" spellcheck="false" value="4 + 2 × (9 − 3)" style="padding:8px 10px;">
+      <div class="aviso" id="natExprAviso" aria-live="polite"></div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;" id="natExprTeclas">
+        <button class="ctrl-btn nat-tecla-btn" data-tecla="×" aria-label="Escrever o sinal de vezes" style="flex:1;">×</button>
+        <button class="ctrl-btn nat-tecla-btn" data-tecla="÷" aria-label="Escrever o sinal de dividido" style="flex:1;">÷</button>
+        <button class="ctrl-btn nat-tecla-btn" data-tecla="−" aria-label="Escrever o sinal de menos" style="flex:1;">−</button>
+        <button class="ctrl-btn nat-tecla-btn" data-tecla="²" aria-label="Escrever ao quadrado" style="flex:1;">x²</button>
+        <button class="ctrl-btn nat-tecla-btn" data-tecla="√" aria-label="Escrever raiz quadrada" style="flex:1;">√</button>
+      </div>
+      <button class="ctrl-btn" id="natExprProximoBtn" style="width:100%; margin-top:10px; background: rgba(62,207,142,0.18); border-color: rgba(62,207,142,0.5); color: var(--green);">▶ Próxima etapa</button>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <button class="ctrl-btn" id="natExprTudoBtn" style="flex:1;">⏭ Resolver tudo</button>
+        <button class="ctrl-btn" id="natExprRecomecarBtn" style="flex:1;">🔁 Recomeçar</button>
+      </div>
+      <button class="ctrl-btn" id="natExprErroBtn" aria-pressed="false" style="width:100%; margin-top:8px;">⚠ Erro comum: da esquerda para a direita</button>
+      <div style="font-size:11.5px; color:var(--ink-soft); margin-top:12px;">Exemplos:</div>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:6px;" id="natExprExemplos"></div>
+    </div>
+
+    <div class="group hidden" id="natPotParams">
+      <div class="group-title"><span class="num">2</span> Potência e raiz com blocos</div>
+      <div style="display:flex; gap:8px;">
+        <button class="ctrl-btn nat-pot-btn active" data-sub="quadrado" aria-pressed="true" style="flex:1;">n² (quadrado)</button>
+        <button class="ctrl-btn nat-pot-btn" data-sub="cubo" aria-pressed="false" style="flex:1;">n³ (cubo)</button>
+        <button class="ctrl-btn nat-pot-btn" data-sub="raiz" aria-pressed="false" style="flex:1;">√ (raiz)</button>
+      </div>
+      <div class="row" style="margin-top:12px;" id="natBaseRow">
+        <label class="row-label" for="natBase">Lado n</label>
+        <input type="text" id="natBase" class="campo" inputmode="numeric" autocomplete="off" value="6" style="padding:8px 10px;">
+      </div>
+      <div class="row hidden" style="margin-top:12px;" id="natRadRow">
+        <label class="row-label" for="natRadicando">Quantos blocos (o número dentro da raiz)</label>
+        <input type="text" id="natRadicando" class="campo" inputmode="numeric" autocomplete="off" value="50" style="padding:8px 10px;">
+      </div>
+      <div class="aviso" id="natPotAviso" aria-live="polite"></div>
+    </div>
+
+    <div class="group praticar" data-praticar="naturais"></div>
+  </div>
+
+</div>
+
+<div id="stats">
+  <div class="statspanel" data-tab="reta">
+    <h2><span class="ico">◆</span> Reta Numérica</h2>
+    <div id="retaFeedbackMsg" class="hidden" aria-live="polite" style="margin:10px 0; padding:12px 14px; border-radius:10px; font-weight:700; font-size:14px;"></div>
+    <div class="formula-box" id="retaFormulaBox">
+      Arraste a bolinha amarela pela reta (ou use as setas ← →) até a posição pedida, depois toque em <b>Verificar</b>.
+    </div>
+  </div>
+
+  <div class="statspanel hidden" data-tab="mmcmdc">
+    <div id="mmcStats">
+      <h2><span class="ico">◆</span> Sapos na reta — MMC</h2>
+      <div id="sapoStatLinhas"></div>
+      <div class="stat-line"><span class="lab">Primeiro encontro (MMC)</span><span class="num green" id="sapoStatMmc">—</span></div>
+      <div class="formula-box" id="sapoFormulaBox"></div>
+    </div>
+    <div id="mdcStats" class="hidden">
+      <h2><span class="ico">◆</span> Piso com lajotas — MDC</h2>
+      <div id="pisoStatLinhas"></div>
+      <div id="pisoRevealMsg" class="hidden" style="margin:10px 0; padding:12px 14px; border-radius:10px; font-weight:700; font-size:14px; background:rgba(62,207,142,0.18); border:1px solid #3ecf8e; color:#3ecf8e;"></div>
+      <div class="formula-box" id="pisoFormulaBox"></div>
+      <div id="mdcGuidePanel" class="hidden" style="margin-top:14px;">
+        <h2 style="font-size:15px;"><span class="ico">◆</span> Guia rápido de divisibilidade</h2>
+        <div id="mdcGuideContent" style="font-size:13px; line-height:1.65; color:var(--ink-soft);"></div>
+      </div>
+    </div>
+    <div id="fatStats" class="hidden">
+      <h2><span class="ico">◆</span> Fatores primos — MDC e MMC</h2>
+      <div id="fatStatLinhas"></div>
+      <div class="formula-box" id="fatFormulaBox"></div>
+    </div>
+  </div>
+
+  <div class="statspanel hidden" data-tab="fracoes">
+    <h2><span class="ico">◆</span> Frações Equivalentes</h2>
+    <div id="fracStatLines"></div>
+    <div id="fracResultMsg" style="margin:10px 0; padding:12px 14px; border-radius:10px; font-weight:700; font-size:14px;"></div>
+    <div class="formula-box" id="fracFormulaBox">
+      Digite o numerador e o denominador de cada fração. No modo Comparar, veja quais terminam no mesmo lugar (equivalentes). No modo Operações, escolha +/−, × ou ÷ e acompanhe o caminho da conta passo a passo.
+    </div>
+  </div>
+
+  <div class="statspanel hidden" data-tab="dinheiro">
+    <h2><span class="ico">◆</span> Descontos e Juros</h2>
+    <div id="dinheiroStatLines"></div>
+    <div id="dinheiroResultMsg" style="margin:10px 0; padding:12px 14px; border-radius:10px; font-weight:700; font-size:14px;"></div>
+    <div class="formula-box" id="dinheiroFormulaBox">
+      No modo Desconto, cada desconto sucessivo se aplica sobre o preço JÁ reduzido pelo anterior, não sobre o preço original. No modo Juros Simples, o juro de cada período é sempre o mesmo valor fixo — por isso o crescimento é uma linha reta, não uma curva.
+    </div>
+  </div>
+
+  <div class="statspanel hidden" data-tab="naturais">
+    <h2><span class="ico">◆</span> <span id="natStatTitulo">Números naturais</span></h2>
+    <div id="natStatLinhas"></div>
+    <div id="natInfo" style="margin:10px 0; font-weight:700; font-size:14px; color:var(--yellow);" aria-live="polite"></div>
+    <div class="formula-box" id="natFormulaBox"></div>
+  </div>
+
+</div>
+
+<div id="shapeNameBanner"></div>
+
+<script src="vendor/three.r128.min.js?v=2026-12-fase1"></script>
+<script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
+<script src="js/comum.js?v=2026-12-fase4c"></script>
+<script src="js/aula.js?v=2026-12-fase8b2"></script>
+<script src="js/numeros.js?v=2026-12-fase8a"></script>
+</body></html>

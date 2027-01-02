@@ -676,6 +676,10 @@
   .pc-placa { background: rgba(10,28,58,0.88); border-radius: 6px; }
   .pc-cont { font-size: var(--pc-fc); font-weight: 900; line-height: 1.35; white-space: nowrap; text-align: center; display: flex; align-items: center; justify-content: center; background: rgba(10,28,58,0.9); border: 1px solid var(--line); border-radius: 12px; }
   .pc-cont.pc-cont-menor { font-size: var(--pc-fc2); }  /* painel estreito: o contador um pouco menor antes de perder as unidades */
+  /* Fase 8b4: o contador nunca perde as unidades nem o "R$ …,00": sem lugar numa linha, ele quebra em duas
+     ("10 funcionários →" / "150 bonés") e, por último, fica na letra dos rótulos (o mínimo) */
+  .pc-cont.pc-cont-min { font-size: var(--pc-f); }
+  .pc-cont.pc-cont-2l { white-space: pre; line-height: 1.05; }
   .pc-val { font-size: var(--pc-f); font-weight: 900; line-height: 1.35; white-space: nowrap; display: flex; align-items: center; justify-content: center; background: #06142c; border: 1px solid var(--line); border-radius: 10px; }
   .pc-btn { pointer-events: auto; font-family: 'Manrope', sans-serif; font-size: var(--pc-fc); font-weight: 900; line-height: 1; padding: 0; color: #0a1c3a; background: #4fc3f7; border: 0; border-radius: 50%; cursor: pointer; }
   .pc-btn:disabled { opacity: 0.35; cursor: default; }
@@ -684,6 +688,10 @@
   .pc-liq { opacity: 0.85; overflow: hidden; }
   .pc-liq-cor { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 50% 100%; }
   .pc-liq-vidro { border-radius: 0 0 10px 10px; }
+  /* Fase 8b4 (teste da 8b3, Etanol em 375 × 667: sobrava só o arco de baixo do líquido): o recipiente de vidro da mistura
+     não tinha desenho nenhum (a classe não existia no CSS). Agora ele tem o contorno inteiro (paredes e fundo) e a boca
+     aberta; o líquido fica 4 px para dentro dele. */
+  .pc-vidro { border: 3px solid rgba(223,233,245,0.85); border-top: 0; border-radius: 4px 4px 14px 14px; background: rgba(223,233,245,0.1); }
   /* Fase 8b3: o contorno do corpo da figura real (medido em revisao/amostras-8b/gerador-8b3/liquido.py, 3% de parede) */
   .pc-liq-balde { clip-path: polygon(97% 0%, 94% 7.1%, 91.2% 14.3%, 89.6% 21.4%, 88.6% 28.6%, 87.9% 35.7%, 87.2% 42.9%, 86.5% 50%, 85.6% 57.1%, 84.9% 64.3%, 84% 71.4%, 83.3% 78.6%, 82.1% 85.7%, 77.9% 92.9%, 68.4% 100%, 31.6% 100%, 22.1% 92.9%, 18.1% 85.7%, 17% 78.6%, 16% 71.4%, 15.3% 64.3%, 14.6% 57.1%, 13.7% 50%, 12.8% 42.9%, 12.1% 35.7%, 11.1% 28.6%, 10.4% 21.4%, 9.1% 14.3%, 6.3% 7.1%, 3% 0%); }
   .pc-liq-jarra { clip-path: polygon(85% 0%, 86.5% 7.1%, 88.7% 14.3%, 83.8% 21.4%, 85.7% 28.6%, 89.4% 35.7%, 93.2% 42.9%, 95.8% 50%, 96.5% 57.1%, 96.7% 64.3%, 97% 71.4%, 94.5% 78.6%, 90.7% 85.7%, 85.6% 92.9%, 79.4% 100%, 21.3% 100%, 14.4% 92.9%, 9.3% 85.7%, 6.2% 78.6%, 3.6% 71.4%, 3% 64.3%, 3% 57.1%, 4.9% 50%, 7.4% 42.9%, 10.6% 35.7%, 15% 28.6%, 17.6% 21.4%, 18.4% 14.3%, 17.6% 7.1%, 15% 0%); opacity: 0.8; }
@@ -698,18 +706,25 @@
   .pc-placa-p { font-size: var(--pc-f); font-weight: 900; color: #fff; background: #2f6fd0; border: 2px solid #fff; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
   .pc-tab { padding: 6px 10px; overflow: visible; }
   .pc-tab .pq-tab { font-size: var(--pc-f); margin: 0; }
+  .pc-tab.pc-tab-min .pq-tab { font-size: 16px; } /* 8b4: no modo aula do notebook, a tabela em reais na letra mínima (16 px) quando a de 17 px não cabe */
   .pc-tab .pq-tab th:not(.pq-nq) { white-space: normal; } /* 8b3: na camada o cabeçalho quebra no espaço ("funcionários / (x)"), como js/algebra.js conta (pcTabLargura); "y ÷ x" não */
   .pq-tab th { white-space: nowrap; } /* "y ÷ x" numa linha só */
   /* Fase 8b3 (teste da 8b2 no navegador): nenhum texto da camada é cortado (a largura estimada tem 15% de folga, e o que
      passasse dela fica à vista, sem overflow: hidden); contador e "− valor +" sem quebra; a nota do gráfico no celular. */
   .pc-cont, .pc-val, .pc-tag, .pc-visor, .pc-placa-p { overflow: visible; }
   .pc-nota { color: #ffe08a; font-weight: 800; text-align: left; }
+
   .pc-painel.pc-nota-painel { background-color: rgba(255,199,44,0.12); border-color: rgba(255,199,44,0.5); }
   .prop-res-graf { margin: 10px 0 6px; overflow-x: auto; }
   .prop-res-graf .pc-graf { position: relative; }
   /* Resultados: "Fórmula" e o valor não se colam quando o valor é longo (a linha quebra, com espaço entre os dois) */
   #propStatsSit .stat-line, #propStatsTipo .stat-line { flex-wrap: wrap; gap: 2px 12px; }
   #propStatsSit .stat-line .num, #propStatsTipo .stat-line .num { margin-left: auto; text-align: right; }
+  /* Fase 8b4 (teste da 8b3: 13 px em 1366 × 768 e 15,5 px em 1920 × 1080): Constante, Fórmula e Resposta com ≥ 16 px no
+     computador (17 na TV) e 14 px no celular */
+  #propStatsSit .stat-line, #propStatsTipo .stat-line { font-size: 16px; }
+  @media (min-width: 1600px) { #propStatsSit .stat-line, #propStatsTipo .stat-line { font-size: 17px; } }
+  @media (max-width: 900px) { #propStatsSit .stat-line, #propStatsTipo .stat-line { font-size: 14px; } }
   /* letra de Resultados no computador (≥ 16 px nos textos, ≥ 14 px na tabela) */
   @media (min-width: 901px) {
     .prop-res .pq-regra, .prop-res .pq-dobro, .prop-res .pq-veredito, .prop-res .pq-titulo { font-size: 16px; }
@@ -1526,6 +1541,6 @@
 <script src="vendor/OrbitControls.js?v=2026-12-fase1"></script>
 <script src="js/comum.js?v=2026-12-fase4c"></script>
 <script src="js/aula.js?v=2026-12-fase8b2"></script>
-<script src="js/algebra.js?v=2026-12-fase8b3"></script>
+<script src="js/algebra.js?v=2026-12-fase8b4"></script>
 </body>
 </html>

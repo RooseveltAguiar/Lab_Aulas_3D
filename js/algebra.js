@@ -2435,6 +2435,9 @@
   const PROP_ICONE = { receita: '🍰', torneira: '🚿', distancia: '🚶', trabalho: '🏭', mistura: '⛽', sombra: '☀️', taxi: '🚕', estac: '🅿️' };
   const PROP_SEG_MS = 800;   // cada trecho da animação (de uma linha da tabela à próxima)
   const PROP_LINHAS_MAX = 8; // linhas da tabela na animação (fora o "× 2")
+  // Fase 8b4: unidades abreviadas do contador e do cabeçalho da tabela da cena, quando a forma inteira não cabe
+  const PC_ABREV = { 'funcionários': 'func.', 'funcionário': 'func.', 'cadernos': 'cad.', 'caderno': 'cad.', 'pacotes': 'pct.', 'pacote': 'pct.',
+    'páginas': 'pág.', 'página': 'pág.', 'xícaras': 'xíc.', 'xícara': 'xíc.', 'L gasolina': 'L gas.', 'L refresco': 'L refr.' };
 
   function propEhFig() { return state.mode === 'prop' && (state.prop.mode === 'tipo' || state.prop.mode === 'nenhuma' || (state.prop.mode === 'direta' && state.prop.sit.direta !== 'sombra')); }
   function propEhSombra() { return state.mode === 'prop' && state.prop.mode === 'direta' && state.prop.sit.direta === 'sombra'; }
@@ -2454,6 +2457,12 @@
   // ---- Texto: número com unidade, razão, conversões ----
   function propN(v) { return num(Lab.arred(v, 9), 4); }
   function propNa(v) { const c = casasSeguras(v, 2); return (exato(v, c) ? '' : '≈ ') + fmtE(v, c); }
+  // Fase 8b4 (teste da 8b3): dinheiro SEMPRE com "R$" e duas casas ("R$ 19,40"), em todo lugar (contador, rótulos,
+  // selos, tabela, gráfico, quadro, Resultados); com "≈ " quando o valor tem mais de 2 casas (y ÷ x = ≈ R$ 7,67).
+  function propDin(v) { return Lab.moeda(v); }
+  function propDinA(v) { return (Math.abs(v * 100 - Math.round(v * 100)) <= 1e-6 * Math.max(1, Math.abs(v * 100)) ? '' : '≈ ') + Lab.moeda(v); }
+  // número de uma grandeza: em reais, "R$ 7,00"; o resto como sempre (propNa/propN)
+  function propNumA(v, u) { return u && u.dinheiro ? propDinA(v) : propNa(v); }
   function propUn(v, u, semNum) {
     if (u.dinheiro) return Lab.moeda(v);
     const n = semNum ? '' : propN(v) + ' ';
@@ -2531,7 +2540,7 @@
     D.ultimaVista = (() => { let u = -1; D.linhas.forEach((l, i) => { if (D.visiveis[i] && !(D.p === null && l.papel === 'q' && !l.ref)) u = i; }); return u; })();
     // textos
     D.kTexto = nem ? null : propRazao(D.k, D.x, D.y);
-    D.formula = nem ? `${D.y.dinheiro ? 'preço' : propCol(D.y)} = ${propNum(D.b, D.y)} + ${propNum(D.a, D.y)} × ${propCol(D.x)}` : `${D.y.dinheiro ? 'preço' : propCol(D.y)} = ${propN(D.k)} × ${propCol(D.x)}`;
+    D.formula = nem ? `${D.y.dinheiro ? 'preço' : propCol(D.y)} = ${propNum(D.b, D.y)} + ${propNum(D.a, D.y)} × ${propCol(D.x)}` : `${D.y.dinheiro ? 'preço' : propCol(D.y)} = ${propNum(D.k, D.y)} × ${propCol(D.x)}`;
     D.formulaXY = nem ? `y = ${propN(D.a)}x + ${propN(D.b)}` : `y = ${propN(D.k)}x`;
     D.respTexto = D.valido ? (v.perg === 'y' ? propUn(D.yQ, D.y) + propConv(D.yQ, D.y) : propUn(D.xQ, D.x) + propConv(D.xQ, D.x)) : '—';
     D.avisoResp = D.valido && v.perg === 'x' && D.x.contavel && !Number.isInteger(Lab.arred(D.xQ, 9)) ? `Dá ${propNa(D.xQ)} ${D.x.p}: ${D.x.p} se contam inteiros, então a resposta não é um número exato de ${D.x.p}.` : null;
@@ -2585,14 +2594,16 @@
     d.xs.forEach((x, i) => { const j = d.xs.findIndex(v => Math.abs(v - 2 * x) < 1e-9); if (j >= 0 && !par) par = [i, j]; });
     D.dobroPar = par;
     if (par) {
-      const [i, j] = par, y0 = d.ys[i], y2 = d.ys[j];
-      D.dobroTexto = `x dobra (${propN(d.xs[i])} → ${propN(d.xs[j])}) e y vai de ${propN(y0)} para ${propN(y2)}: ` +
-        (Math.abs(y2 - 2 * y0) < 1e-9 * Math.max(1, Math.abs(y2)) ? `dobra também (2 × ${propN(y0)} = ${propN(2 * y0)}) ✓` :
-          Math.abs(y2 - y0 / 2) < 1e-9 * Math.max(1, Math.abs(y2)) ? `cai pela metade (${propN(y0)} ÷ 2 = ${propN(y0 / 2)})` : `não dobra (2 × ${propN(y0)} = ${propN(2 * y0)}) nem cai pela metade (${propN(y0)} ÷ 2 = ${propN(y0 / 2)}) ✗`);
+      const [i, j] = par, y0 = d.ys[i], y2 = d.ys[j], Ny = v => propNum(v, d.y); // (8b4: em reais, "R$ 6,50")
+      D.dobroTexto = `x dobra (${propN(d.xs[i])} → ${propN(d.xs[j])}) e y vai de ${Ny(y0)} para ${Ny(y2)}: ` +
+        (Math.abs(y2 - 2 * y0) < 1e-9 * Math.max(1, Math.abs(y2)) ? `dobra também (2 × ${Ny(y0)} = ${Ny(2 * y0)}) ✓` :
+          Math.abs(y2 - y0 / 2) < 1e-9 * Math.max(1, Math.abs(y2)) ? `cai pela metade (${Ny(y0)} ÷ 2 = ${Ny(y0 / 2)})` : `não dobra (2 × ${Ny(y0)} = ${Ny(2 * y0)}) nem cai pela metade (${Ny(y0)} ÷ 2 = ${Ny(y0 / 2)}) ✗`);
     } else D.dobroTexto = 'Não há x e o dobro dele na tabela: compare y ÷ x e x · y em todas as linhas.';
-    D.vereditoTexto = c.tipo === 'direta' ? `Diretamente proporcionais: y ÷ x = ${propN(c.k)} em todas as linhas (y = ${propN(c.k)}x).` :
+    // (8b4: em reais, a constante de y ÷ x e o começo vão com "R$"; x · y em reais vezes x não é dinheiro: número)
+    const din = !!(d.y && d.y.dinheiro);
+    D.vereditoTexto = c.tipo === 'direta' ? `Diretamente proporcionais: y ÷ x = ${propNumA(c.k, d.y)} em todas as linhas (${din ? `preço = ${propDinA(c.k)} × ${propCol(d.x)}` : `y = ${propN(c.k)}x`}).` :
       c.tipo === 'inversa' ? `Inversamente proporcionais: x · y = ${propN(c.k)} em todas as linhas (y = ${propN(c.k)} ÷ x).` :
-        'Nem uma nem outra: y ÷ x muda e x · y também muda.' + (d.b ? ` Aqui y = ${propN(d.a)}x + ${propN(d.b)}: já começa em ${propN(d.b)} com x = 0.` : '');
+        'Nem uma nem outra: y ÷ x muda e x · y também muda.' + (d.b ? (din ? ` Aqui preço = ${propDin(d.b)} + ${propDin(d.a)} × ${propCol(d.x)}: já começa em ${propDin(d.b)} com 0 ${d.x.p}.` : ` Aqui y = ${propN(d.a)}x + ${propN(d.b)}: já começa em ${propN(d.b)} com x = 0.`) : '');
     return D;
   }
   function propTipoSortear(fonte, rnd) {
@@ -2608,22 +2619,26 @@
   // Cada linha da tabela leva a cor do seu grupo (pq-g0…pq-g4; a linha do 0 do táxi e do estacionamento, pq-gz): a mesma
   // da casa e do ponto do gráfico.
   // valor do y na tabela: em reais, com 2 casas ("7,40"); o resto como sempre
-  function propYCel(v, u) { return u && u.dinheiro ? Lab.moeda(v).replace(/^R\$\s*/, '') : propNa(v); }
-  function propTabelaHTML(D, completa, semDobro) {
+  // (8b4: com o "R$": "R$ 7,40"; antes a tabela tirava o "R$", e dinheiro sem "R$" ensina a notação errada)
+  function propYCel(v, u) { return propNumA(v, u); }
+  // curto (8b4): a tabela da camada com o nome da coluna abreviado ("func. (x)"): com as unidades no contador, a cena
+  // precisa de mais largura e a tabela cede (o quadro e Resultados ficam com o nome inteiro)
+  function propTabelaHTML(D, completa, semDobro, curto) {
+    const colX = curto ? (PC_ABREV[propCol(D.x)] || propCol(D.x)) : propCol(D.x), colY = curto ? (PC_ABREV[propCol(D.y)] || propCol(D.y)) : propCol(D.y);
     if (D.modo === 'tipo') {
       const rev = D.revelado;
-      let h = `<table class="pq-tab"><tr><th>${propCol(D.x)} (x)</th><th>${propCol(D.y)} (y)</th>${rev ? '<th class="pq-nq">y ÷ x</th><th class="pq-nq">x · y</th>' : ''}</tr>`;
+      let h = `<table class="pq-tab"><tr><th>${colX} (x)</th><th>${colY} (y)</th>${rev ? '<th class="pq-nq">y ÷ x</th><th class="pq-nq">x · y</th>' : ''}</tr>`;
       D.xs.forEach((x, i) => {
         const muda = (arr, c) => arr && !arr.every(v => Math.abs(v - arr[0]) <= 1e-9 * Math.max(1, Math.abs(arr[0]))) ? ' class="pq-muda"' : '';
-        h += `<tr class="pq-g${i % 5}"><td>${propN(x)}</td><td>${propN(D.ys[i])}</td>${rev ? `<td${muda(D.rz)}>${D.rz ? propNa(D.rz[i]) : '—'}</td><td${muda(D.pr)}>${propNa(D.pr[i])}</td>` : ''}</tr>`;
+        h += `<tr class="pq-g${i % 5}"><td>${propN(x)}</td><td>${propYCel(D.ys[i], D.y)}</td>${rev ? `<td${muda(D.rz)}>${D.rz ? propNumA(D.rz[i], D.y) : '—'}</td><td${muda(D.pr)}>${propNa(D.pr[i])}</td>` : ''}</tr>`;
       });
       return h + '</table>';
     }
-    let h = `<table class="pq-tab"><tr><th>${propCol(D.x)} (x)</th><th>${propCol(D.y)} (y)</th><th class="pq-nq">y ÷ x</th></tr>`;
+    let h = `<table class="pq-tab"><tr><th>${colX} (x)</th><th>${colY} (y)</th><th class="pq-nq">y ÷ x</th></tr>`;
     D.linhas.forEach((l, i) => {
       const q = l.papel === 'q', esconde = q && !D.revelado, vis = completa || D.visiveis[i];
       const xTxt = esconde && D.perg === 'x' ? '?' : propN(l.x), yTxt = esconde && D.perg === 'y' ? '?' : propYCel(l.y, D.y);
-      const rz = esconde || D.p === null ? '?' : l.x === 0 ? '—' : propNa(l.y / l.x); // antes de animar, a constante fica para a turma
+      const rz = esconde || D.p === null ? '?' : l.x === 0 ? '—' : propNumA(l.y / l.x, D.y); // antes de animar, a constante fica para a turma
       const cls = [pcGrupo(D, i).cls, vis ? '' : 'pq-vazia', l.ref ? 'pq-ref' : '', q ? 'pq-q' : '', i === D.ultimaVista && D.p !== null && !D.revelado ? 'pq-agora' : ''].join(' ').replace(/\s+/g, ' ').trim();
       // linha que ainda não apareceu: só o x e "?" (como a casa vazia)
       if (!vis) { h += `<tr class="${cls}" data-linha="${i}"><td>${D.perg === 'x' && q ? '?' : propN(l.x)}</td><td>?</td><td></td></tr>`; return; }
@@ -2631,25 +2646,25 @@
     });
     if (D.comDobro && !semDobro) {
       const d = D.dobro;
-      h += `<tr class="pq-dobro"><td>${propN(d.x0)}</td><td>${propYCel(d.y0, D.y)}</td><td>${d.x0 ? propNa(d.y0 / d.x0) : '—'}</td></tr>`;
-      h += `<tr class="pq-dobro"><td>${propN(d.x2)}</td><td>${propYCel(d.y2, D.y)}</td><td>${propNa(d.y2 / d.x2)}</td></tr>`;
+      h += `<tr class="pq-dobro"><td>${propN(d.x0)}</td><td>${propYCel(d.y0, D.y)}</td><td>${d.x0 ? propNumA(d.y0 / d.x0, D.y) : '—'}</td></tr>`;
+      h += `<tr class="pq-dobro"><td>${propN(d.x2)}</td><td>${propYCel(d.y2, D.y)}</td><td>${propNumA(d.y2 / d.x2, D.y)}</td></tr>`;
     }
     return h + '</table>';
   }
   // Regra de três em frase ("3 está para 12 assim como 5 está para ?") e, logo abaixo, a conta.
   // curto (8b3): a versão que o quadro usa quando nada mais cabe (sem a frase; só a conta)
   function propRegraHTML(D, curto) {
-    const X = D.x, Y = D.y, r = D.revelado;
+    const X = D.x, Y = D.y, r = D.revelado, Ny = v => propNum(v, Y); // (8b4: em reais, "R$ 6,00 · 5")
     if (D.nem) {
       return (curto ? `<b>A conta é</b> ${D.formula}` : `<b>Regra de três não serve aqui:</b> com 0 ${X.p} já são ${propUn(D.b, Y)}. A conta é ${D.formula}`) +
         (r ? `: ${propUn(D.xQ, X)} → ${propNum(D.b, Y)} + ${propNum(D.a, Y)} × ${propN(D.xQ)} = <span class="pq-res">${propUn(D.yQ, Y)}</span>` : '') + '.';
     }
     if (D.perg === 'y') {
-      return (curto ? '<b>Regra de três:</b> ' : `<b>Regra de três:</b> ${propN(D.x1)} está para ${propN(D.y1)} assim como ${propN(D.xQ)} está para ?<br>`) +
-        `<span class="pq-conta">${propN(D.x1)} · ? = ${propN(D.y1)} · ${propN(D.xQ)}` + (r ? ` → ? = ${propN(D.y1 * D.xQ)} ÷ ${propN(D.x1)} = <span class="pq-res">${D.respTexto}</span>` : '') + '</span>';
+      return (curto ? '<b>Regra de três:</b> ' : `<b>Regra de três:</b> ${propN(D.x1)} está para ${Ny(D.y1)} assim como ${propN(D.xQ)} está para ?<br>`) +
+        `<span class="pq-conta">${propN(D.x1)} · ? = ${Ny(D.y1)} · ${propN(D.xQ)}` + (r ? ` → ? = ${Ny(D.y1 * D.xQ)} ÷ ${propN(D.x1)} = <span class="pq-res">${D.respTexto}</span>` : '') + '</span>';
     }
-    return (curto ? '<b>Regra de três:</b> ' : `<b>Regra de três:</b> ${propN(D.x1)} está para ${propN(D.y1)} assim como ? está para ${propN(D.yQ)}<br>`) +
-      `<span class="pq-conta">${propN(D.y1)} · ? = ${propN(D.x1)} · ${propN(D.yQ)}` + (r ? ` → ? = ${propN(D.x1 * D.yQ)} ÷ ${propN(D.y1)} = <span class="pq-res">${D.respTexto}</span>` : '') + '</span>';
+    return (curto ? '<b>Regra de três:</b> ' : `<b>Regra de três:</b> ${propN(D.x1)} está para ${Ny(D.y1)} assim como ? está para ${Ny(D.yQ)}<br>`) +
+      `<span class="pq-conta">${Ny(D.y1)} · ? = ${propN(D.x1)} · ${Ny(D.yQ)}` + (r ? ` → ? = ${Ny(D.x1 * D.yQ)} ÷ ${Ny(D.y1)} = <span class="pq-res">${D.respTexto}</span>` : '') + '</span>';
   }
   function propDobroHTML(D, curto) {
     const d = D.dobro, X = D.x, Y = D.y;
@@ -2663,15 +2678,15 @@
     return `A cada ${propUn(D.x1, X)}: ${propUn(D.y1, Y)}.`;
   }
   // Nome curto de uma grandeza para o celular ("L etanol" → "etanol", "xícaras de flocão" → "xícaras").
-  function propNomeCurto(u) { if (u.dinheiro) return 'R$'; const c = u.curto || u.p; return /\s/.test(c) ? c.split(' ').slice(-1)[0] : c; }
+  function propNomeCurto(u) { if (u.dinheiro) return 'preço'; const c = u.curto || u.p; return /\s/.test(c) ? c.split(' ').slice(-1)[0] : c; }
   // Linhas do quadro no celular: a constante e a pergunta, nas versões que cabem na faixa (96 px; baixa: 58 px) sem rolar.
   function propCelVariantes(D) {
     if (D.modo === 'tipo') {
       const k = D.revelado ? (D.tipo === 'direta' ? 'Direta' : D.tipo === 'inversa' ? 'Inversa' : 'Nem uma nem outra') : 'Direta? Inversa? Nem uma nem outra?';
       return [[k, D.revelado ? D.vereditoTexto : 'Decidam pela tabela.'], [k, D.revelado ? '' : 'Decidam pela tabela.'], [k, '']]; // 8b3: só o título (a letra ficou mais larga)
     }
-    const kv = D.nem ? 'y ÷ x muda' : `${propNomeCurto(D.y)} ÷ ${propNomeCurto(D.x)} = ${D.p === null ? '?' : propN(D.k)}`;
-    const kc = D.nem ? 'y ÷ x muda' : `y ÷ x = ${D.p === null ? '?' : propN(D.k)}`;
+    const kv = D.nem ? 'y ÷ x muda' : `${propNomeCurto(D.y)} ÷ ${propNomeCurto(D.x)} = ${D.p === null ? '?' : propNumA(D.k, D.y)}`;
+    const kc = D.nem ? 'y ÷ x muda' : `y ÷ x = ${D.p === null ? '?' : propNumA(D.k, D.y)}`;
     const perg = (un, curto) => D.perg === 'y' ? `${un(D.xQ, D.x)} → ${D.revelado ? '<b>' + D.respTexto + '</b>' : '? ' + (D.y.dinheiro ? 'reais' : curto ? propNomeCurto(D.y) : D.y.p)}` :
       `${D.revelado ? '<b>' + D.respTexto + '</b>' : '? ' + (curto ? propNomeCurto(D.x) : D.x.p)} → ${un(D.yQ, D.y)}`;
     const dob = D.comDobro ? ` · × 2 ${D.dobro.ok ? '✓' : '✗'}` : '';
@@ -2761,7 +2776,8 @@
     B.push({ p: 4, c: 'pq-titulo', h: `O que a cena mostra · ${PROP_ICONE[D.sit] || ''} ${D.ex.titulo}`, curto: 'O que a cena mostra' });
     // a constante (nunca sai; sem a linha pequena de baixo, se faltar lugar)
     if (D.nem) B.push({ p: 99, c: 'pq-k pq-muda', h: `y ÷ x muda <small>${D.formula}</small>`, k: true, alt: 'y ÷ x muda', pAlt: 6 });
-    else B.push({ p: 99, c: 'pq-k', h: `${propCol(Y)} ÷ ${propCol(X)} = ${D.p === null ? '?' : propN(D.k)} <small>${D.p === null ? 'anime para ver a constante' : D.kTexto}</small>`, k: true, alt: `${propCol(Y)} ÷ ${propCol(X)} = ${D.p === null ? '?' : propN(D.k)}`, pAlt: 6 });
+    else { const kk = `${Y.dinheiro ? 'preço' : propCol(Y)} ÷ ${propCol(X)} = ${D.p === null ? '?' : propNumA(D.k, Y)}`; // (8b4: "preço ÷ cadernos = R$ 7,00")
+      B.push({ p: 99, c: 'pq-k', h: `${kk} <small>${D.p === null ? 'anime para ver a constante' : D.kTexto}</small>`, k: true, alt: kk, pAlt: 6 }); }
     if (!tabNaCamada) B.push({ p: 98, tab: true, h: propTabelaHTML(D), alt: D.comDobro ? propTabelaHTML(D, false, true) : null, pAlt: 5 });
     if (D.p !== null && !D.nem) B.push({ p: 3, c: 'pq-frase', h: propCadaHTML(D) });
     if (D.nem) B.push({ p: 95, c: 'pq-frase', h: `O gráfico é uma reta que começa em ${propNum(D.b, Y)}, não no zero.` });
@@ -2769,7 +2785,7 @@
     if (D.comDobro) B.push({ p: 96, c: 'pq-dobro', h: propDobroHTML(D), curto: propDobroHTML(D, true), pCurto: 9 }); // o × 2 foi pedido: não sai (fica curto)
     else if (D.nem && D.p !== null) B.push({ p: 2, c: 'pq-frase', h: 'Dobrar x não dobra y (teste com × 2).' });
     if (!D.nem && D.p !== null) B.push({ p: 2, c: 'pq-frase', h: 'O gráfico é uma reta que sai do zero.' });
-    if (D.revelado) B.push(D.nem ? { p: 7, c: 'pq-veredito pq-nao', h: 'Não é proporcional (nem direta nem inversa): y ÷ x muda.' } : { p: 7, c: 'pq-veredito', h: `É proporcionalidade direta: y ÷ x é sempre ${propN(D.k)}.` });
+    if (D.revelado) B.push(D.nem ? { p: 7, c: 'pq-veredito pq-nao', h: 'Não é proporcional (nem direta nem inversa): y ÷ x muda.' } : { p: 7, c: 'pq-veredito', h: `É proporcionalidade direta: y ÷ x é sempre ${propNumA(D.k, Y)}.` });
     if (D.avisoResp && D.revelado) B.push({ p: 1, c: 'pq-dobro', h: '⚠ ' + D.avisoResp });
     pqCaber(B, D);
     B.forEach(b => { if (!b.fora) h += b.tab ? (b.usarAlt ? b.alt : b.h) : `<div class="${b.c}">${b.usarAlt ? b.alt : b.usarCurto ? b.curto : b.h}</div>`; });
@@ -2937,7 +2953,8 @@
   }
   // nome curto da unidade, no singular quando é 1 ("1 xícara", e não "1 xícaras")
   function pcNomeUn(v, u) { const um = Math.abs(v) === 1; return u.curto ? (um && u.curtoS ? u.curtoS : u.curto) : (um ? u.s : u.p); }
-  function pcUnCurta(v, u) { return u.dinheiro ? 'R$ ' + propN(v) : propN(v) + ' ' + pcNomeUn(v, u); }
+  // (8b4: em reais, sempre "R$ 19,40": antes a forma curta era "R$ 19,4", sem a 2ª casa)
+  function pcUnCurta(v, u) { return u.dinheiro ? propDin(v) : propN(v) + ' ' + pcNomeUn(v, u); }
   // valores "de agora" do contador: os da última linha completa (não mudam a cada quadro)
   function pcAgora(Dn) {
     if (Dn.p === null) return Dn.nem ? { x: 0, y: Dn.f(0) } : { x: Dn.x1, y: Dn.y1 };
@@ -2951,18 +2968,48 @@
     if (Dn.p !== null && Dn.revelado && Dn.p >= Dn.n - 1e-9) { const q = Dn.linhas.find(l => l.papel === 'q'); if (q) return q; }
     return pcAgora(Dn);
   }
-  function pcContTextos(Dn) {
+  // Fase 8b4 (teste da 8b3): o contador NUNCA perde as unidades nem o "R$ … ,00" ("12 → 19,4" e "10 → 150" ensinavam a
+  // notação errada). Formas, da preferida à última: numa linha; com a unidade abreviada ("10 func. → 150 bonés"); em duas
+  // linhas ("10 funcionários →" / "150 bonés"); em duas linhas abreviadas; e, por último, os números numa linha com as
+  // unidades na linha de baixo ("10 → 150" / "(func. → bonés)"). Cada forma é uma lista de linhas.
+  function pcNomeAbrev(v, u) { const n = pcNomeUn(v, u); return PC_ABREV[n] || n; }
+  function pcUnAbrev(v, u) { return u.dinheiro ? propDin(v) : propN(v) + ' ' + pcNomeAbrev(v, u); }
+  function pcContFormas(Dn) {
     const a = pcAgoraCont(Dn), X = Dn.x, Y = Dn.y;
-    return [`${pcUn(a.x, X)} → ${pcUn(a.y, Y)}`, `${pcUnCurta(a.x, X)} → ${pcUnCurta(a.y, Y)}`, `${propN(a.x)} → ${propN(a.y)}`];
+    const yN = Y.dinheiro ? propDin(a.y) : propN(a.y), uy = Y.dinheiro ? '' : ' → ' + pcNomeAbrev(a.y, Y);
+    return [[`${pcUn(a.x, X)} → ${pcUn(a.y, Y)}`], [`${pcUnAbrev(a.x, X)} → ${pcUnAbrev(a.y, Y)}`], [`${pcUn(a.x, X)} →`, pcUn(a.y, Y)],
+      [`${pcUnAbrev(a.x, X)} →`, pcUnAbrev(a.y, Y)], [`${propN(a.x)} → ${yN}`, `(${pcNomeAbrev(a.x, X)}${uy})`]];
   }
+  function pcContTextos(Dn) { return pcContFormas(Dn).map(l => l.join('\n')); }
   // Todos os estados que o contador pode mostrar (para reservar a largura do maior).
   function pcContTodos(D) {
     const est = [D].concat(D.linhas.map((l, i) => Object.assign({}, D, { p: i + 1, ultimaVista: i, revelado: true })));
-    return est.map(pcContTextos);
+    return est.map(pcContFormas);
+  }
+  // A forma (índice) e a letra do contador que cabem em w (px): { v, fl, w, h, nl, cls } ou null. Letras: a do contador, a
+  // menor e, por último, a dos rótulos (o mínimo). soUma: só as formas de uma linha.
+  function pcContEscolher(D, L, w, soUma, hMax, fMin, fMax) {
+    const todos = pcContTodos(D);
+    const tent = [[0, L.fc], [0, L.fc2], [1, L.fc], [1, L.fc2], [2, L.fc], [2, L.fc2], [3, L.fc], [3, L.fc2], [1, L.f], [3, L.f], [4, L.fc2], [4, L.f]];
+    for (const [v, fl] of tent) {
+      const nl = todos[0][v].length;
+      if ((soUma && nl > 1) || (fMin && fl < fMin) || (fMax && fl > fMax)) continue;
+      const larg = Math.max(...todos.map(t => Math.max(...t[v].map(l => pcLarg(l, fl))))) + 24;
+      if (larg > w) continue;
+      const h = nl > 1 ? Math.ceil(fl * 1.05) * nl + 2 : Math.ceil(fl * 1.35); // (duas linhas: line-height 1,05 — .pc-cont-2l — e a borda)
+      if (hMax !== undefined && h > hMax) continue;
+      const cls = 'pc-cont' + (fl < L.fc2 ? ' pc-cont-min' : fl < L.fc ? ' pc-cont-menor' : '') + (nl > 1 ? ' pc-cont-2l' : '');
+      return { v, fl, w: larg, h, nl, cls };
+    }
+    return null;
+  }
+  function pcContItem(D, C, x, y, w, h) {
+    return { tipo: 'cont', x, y, w, h, f: C.fl, cls: C.cls, t: pcContTextos(D)[C.v], papel: 'contador', variante: C.v, linhas: C.nl,
+      din: (it, Dn) => pcSetTxt(it, pcContTextos(Dn)[it.variante]) };
   }
   // O controle "− valor +": o dado da pergunta (o x, quando ? = y; o y, quando ? = x), passo de 1 x.
   function pcCtlPasso(D) { return D.perg === 'y' ? 1 : (D.nem ? D.a : D.k); }
-  function pcCtlTexto(D, q, semUn) { const u = D.perg === 'y' ? D.x : D.y; return u.dinheiro ? (semUn ? 'R$ ' + propN(q) : Lab.moeda(q)) : semUn ? propN(q) : pcUnCurta(q, u); }
+  function pcCtlTexto(D, q, semUn) { const u = D.perg === 'y' ? D.x : D.y; return u.dinheiro ? propDin(q) : semUn ? propN(q) : pcUnCurta(q, u); }
   function pcCtlPodeMenos(D) {
     const q = D.q - pcCtlPasso(D);
     return D.perg === 'y' ? q > 1e-9 : (D.nem ? q > D.b + 1e-9 : q > 1e-9);
@@ -2985,26 +3032,35 @@
   // A caneta fica dentro dela como obstáculo (os painéis desviam dela): assim, no notebook com os dois painéis abertos,
   // o gráfico usa o lado da caneta, e a cena não perde a faixa inteira de cima a baixo.
   function pcArea() {
-    const { w, h } = containerSize(), cel = window.innerWidth <= 900;
+    const { w, h } = containerSize(), cel = window.innerWidth <= 900, aula = document.body.classList.contains('modo-aula');
+    // Fase 8b4 (celular, modo aula com a gaveta aberta: cena de 14–43 px entre o cartão e a barra): na cena apertada a
+    // camada usa a faixa inteira (a figura + o contador, ou o aviso amarelo, nunca uma faixa vazia)
+    const apertada = cel && cenaApertada(), mg = apertada ? (h >= 30 ? 4 : 0) : 8; // (4 px do cartão e da barra; numa faixa de 14 px, a faixa toda)
     let f;
-    if (cel) f = { w, h, l: 8, r: 8, t: 8, b: 8 };
+    if (cel) f = { w, h, l: 8, r: 8, t: mg, b: mg };
     else {
       const l = (controlsPanel.classList.contains('panel-collapsed') ? 0 : controlsPanel.offsetWidth) + 30;
       const r = (statsPanel.classList.contains('panel-collapsed') ? 0 : statsPanel.offsetWidth + 22) + 12;
-      const t = (document.body.classList.contains('modo-aula') ? 0 : Math.max(lastHeaderH, 0)) + 12;
+      let t = (aula ? 0 : Math.max(lastHeaderH, 0)) + 12;
+      // Fase 8b4 (teste da 8b3, 1920×1080 no modo aula: o topo da tabela e das casas encostava no cartão "Pergunte à
+      // turma"): a camada começa 12 px abaixo do pé REAL do cartão (e não só do lugar reservado a ele)
+      const cart = aula ? document.getElementById('aulaCartao') : null;
+      if (cart && !cart.hidden && cart.getBoundingClientRect) { const kc = cart.getBoundingClientRect(), rc0 = container.getBoundingClientRect(); if (kc && kc.bottom > kc.top && kc.bottom - rc0.top < h / 2) t = Math.max(t, kc.bottom - rc0.top + 12); }
       f = { w, h, l, r, t, b: 16 };
     }
     const vb = cel ? seqRetanguloCel('viewBar', f) : retanguloBotoesVista(f);
     // (uma medida do tamanho da cena inteira não tem sentido: DOM sem layout, como nos testes antigos; não conta)
     const semSentido = o => o && o.r - o.l >= f.w - 1 && o.b - o.t >= f.h - 1;
     const ocup = [eqRetanguloQuadro(), vb, pcRetAba('controlsToggle', f), pcRetAba('statsToggle', f)].filter(o => o && !semSentido(o));
-    let can = cel ? seqRetanguloCel('annotateToolbar', f) : retanguloCaneta(f);
+    // (8b4: a caneta conta sempre; retanguloCaneta() a ignorava quando passava de 60% da altura da cena — no modo aula do
+    // notebook com a janela do navegador, 1366 × 657: ela cobria o canto das casas e o "−" do estacionamento)
+    let can = cel ? seqRetanguloCel('annotateToolbar', f) : pcRetCaneta();
     if (semSentido(can)) can = null;
     const cruza = a => ocup.some(o => o.r + 4 > a.l && o.l - 4 < a.w - a.r && o.b + 4 > a.t && o.t - 4 < a.h - a.b);
     let best = null, bs = -1;
     eqAreasLivres(f, ocup).forEach(a => {
       const aw = a.w - a.l - a.r, ah = a.h - a.t - a.b;
-      if (aw < 40 || ah < 20 || cruza(a)) return;
+      if (aw < 40 || ah < (apertada ? 10 : 20) || cruza(a)) return;
       const s2 = aw * ah * Math.min(1, aw / 300) * Math.min(1, ah / 240);
       if (s2 > bs) { bs = s2; best = a; }
     });
@@ -3020,6 +3076,13 @@
     }
     return { x: rc.left + cx, y: rc.top + y, w: cw, h: ah, obst,
       chave: JSON.stringify([w, h, rc.left, rc.top, best.l, best.t, best.r, best.b].concat(can ? [can.l, can.t, can.r, can.b] : []).map(v => Math.round(v))) };
+  }
+  function pcRetCaneta() {
+    const el = document.getElementById('annotateToolbar');
+    if (!el || !el.getBoundingClientRect || el.classList.contains('caneta-recolhida') || el.classList.contains('hidden') || cenaApertada()) return null;
+    const rb = el.getBoundingClientRect(), rc = container.getBoundingClientRect();
+    if (!(rb.width > 0 && rb.height > 0)) return null;
+    return { l: rb.left - rc.left, t: rb.top - rc.top, r: rb.right - rc.left, b: rb.bottom - rc.top };
   }
   // Fase 8b3: a aba ‹ › de um painel onde ela FICA (colada no painel aberto ou na borda, com ele recolhido), e não onde ela
   // está agora: recolher/abrir o painel anima a aba (transition de 0,2 s) e, medida no meio do caminho, ela virava um
@@ -3071,24 +3134,22 @@
   function pcCabe(textos, f, w) { for (const t of textos) if (t && pcLarg(t, f) <= w) return t; return null; }
 
   // Rodapé da cena: contador grande + "− valor +" (numa linha, ou em duas quando não cabem lado a lado).
-  function pcRodape(D, L, x, w, yBase, itens, semCtl) {
-    const g = L.cel ? 6 : 10, hb = Math.max(44, Math.ceil(L.fc * 1.35));
-    const todos = pcContTodos(D);
-    let variante = -1, contW = 0, fc = L.fc;
-    const prova = (v, fl) => { const larg = Math.max(...todos.map(t => pcLarg(t[v], fl))) + 24; return larg <= w ? larg : 0; };
-    for (const [v, fl] of [[0, L.fc], [1, L.fc], [0, L.fc2], [1, L.fc2], [2, L.fc], [2, L.fc2]]) { const lg = prova(v, fl); if (lg) { variante = v; contW = lg; fc = fl; break; } }
-    if (variante < 0) return null;
+  function pcRodape(D, L, x, w, yBase, itens, semCtl, hMax, fMin, fMax) {
+    const g = L.cel ? 6 : 10;
+    const C = pcContEscolher(D, L, w, false, hMax !== undefined ? hMax - 6 : undefined, fMin, fMax); // (8b4: hMax: só o contador, numa faixa baixa; fMax: a letra menor do contador)
+    if (!C) return null;
+    const contW = C.w, hb = Math.max(44, C.h);
     const q = D.q, passo = pcCtlPasso(D), bw = 44;
+    // o valor da pergunta com a unidade ("3 h"); só o número quando nem assim cabe (em reais, sempre "R$ 63,00")
     let valSem = false, valW = 0, ctlW = 0;
     for (const sem of [false, true]) {
       const vals = [q, q + passo, q + 10 * passo].map(v => pcCtlTexto(D, v, sem));
       valW = Math.max(52, ...vals.map(t => pcLarg(t, L.f) + 18)); ctlW = bw + 6 + valW + 6 + bw; valSem = sem;
-      if (ctlW <= w && (contW + g + ctlW <= w || sem)) break;
+      if (ctlW <= w) break;
     }
     if (semCtl) { // sem o "− valor +" (a cena ficou baixa e a mesma caixa está à vista no painel): só o contador
-      const hs = Math.ceil(fc * 1.35) + 6; // 8b3: sem os botões ao lado, o contador não precisa dos 44 px deles
-      itens.push({ tipo: 'cont', x: x + (w - contW) / 2, y: yBase - hs, w: contW, h: hs, f: fc, cls: fc < L.fc ? 'pc-cont pc-cont-menor' : 'pc-cont', t: pcContTextos(D)[variante], papel: 'contador', variante,
-        din: (it, Dn) => pcSetTxt(it, pcContTextos(Dn)[it.variante]) });
+      const hs = C.h + 6; // 8b3: sem os botões ao lado, o contador não precisa dos 44 px deles
+      itens.push(pcContItem(D, C, x + (w - contW) / 2, yBase - hs, contW, hs));
       return { h: hs, semCtl: true };
     }
     const umaLinha = contW + g + ctlW <= w;
@@ -3097,8 +3158,7 @@
     const y0 = yBase - h;
     const cy = y0, ctlY = umaLinha ? y0 + (hb - 44) / 2 : y0 + hb + g;
     const cx = umaLinha ? x : x + (w - contW) / 2, ctlX = umaLinha ? x + w - ctlW : x + (w - ctlW) / 2;
-    itens.push({ tipo: 'cont', x: cx, y: cy, w: contW, h: hb, f: fc, cls: fc < L.fc ? 'pc-cont pc-cont-menor' : 'pc-cont', t: pcContTextos(D)[variante], papel: 'contador', variante,
-      din: (it, Dn) => pcSetTxt(it, pcContTextos(Dn)[it.variante]) });
+    itens.push(pcContItem(D, C, cx, cy, contW, hb));
     const podeMenos = pcCtlPodeMenos(D);
     itens.push({ tipo: 'btn', x: ctlX, y: ctlY, w: bw, h: 44, t: '−', acao: -1, papel: 'menos', f: L.fc, desligado: !podeMenos, rot: `Diminuir ${D.perg === 'y' ? D.x.p : (D.y.dinheiro ? 'o preço' : D.y.p)} da pergunta` });
     itens.push({ tipo: 'val', x: ctlX + bw + 6, y: ctlY, w: valW, h: 44, t: pcCtlTexto(D, q, valSem), f: L.f, papel: 'valor' });
@@ -3144,9 +3204,16 @@
     const unidades = (cs, max) => (cs.length && cs.every(pcInteiro) ? PC_UNIDADES.filter(u => cs.every(c => pcInteiro(c / u)) && Math.max(...cs) / u <= max) : []).concat([null]);
     const uxs = X.contavel ? unidades(xs, 8) : [null], uys = comFy ? unidades(ys, 12) : [null];
     const nxNulo = uxs.length === 1, nyNulo = uys.length === 1; // não se conta em figuras (não inteiro): uma figura com o número
-    const labY = dinheiro ? 0 : hl, hy = dinheiro ? Math.ceil(f * 1.6) : 0;
+    const hy = dinheiro ? Math.ceil(f * 1.6) : 0;
+    // Fase 8b4: os rótulos da casa com a unidade ("4 ovos", "bolo 1", "1 bolo"); quando as figuras já contam a quantidade
+    // (cada figura = 1, ou agrupadas com a legenda), o rótulo que não cabe com a unidade sai e a casa não reserva lugar
+    // para ele (as figuras crescem: no celular as casas mostravam "1" e "4" com bolos e ovos de 8 px). Sem figuras que
+    // contem (uma figura só valendo o número), o rótulo fica, nem que seja só o número (a legenda diz o que ele é).
+    const rotYTextos = (c, opc) => [pcUn(c.dy, Y), pcUnAbrev(c.dy, Y)].concat(opc ? [] : [propN(c.dy)]);
+    const rotXTextos = (c, opc) => (c.fixo ? ['entrada', 'fixo'] : (X.contavel && Math.abs(c.dx - 1) < 1e-9 ? [`${X.s} ${propN(c.x1)}`] : []).concat([pcUn(c.dx, X), pcUnAbrev(c.dx, X)], opc ? [] : [propN(c.dx)]));
     let melhor = null, aceito = null;
-    for (const ux of uxs) { for (const uy of uys) {
+    // (8b4: cada par ux/uy também com a legenda "cada copo = 250 mL", que entra quando um rótulo da casa só caberia sem a unidade)
+    for (const ux of uxs) { for (const [uy, legExtra] of uys.flatMap(u => [[u, false], [u, true]])) {
       const leg = [];
       if (ux && ux > 1) leg.push(`cada figura de ${X.s} = ${propN(ux)} ${X.p}`);
       if (uy && uy > 1) leg.push(`cada figura de ${Y.s} = ${propN(uy)} ${Y.p}`);
@@ -3154,8 +3221,16 @@
       if (leg.length && !legTxt0) continue;
       // Fase 8b3: uma figura só por casa valendo mais que 1 (os números grandes: 47 bolos, 188 ovos) também tem legenda
       const umaVale = (X.contavel && ux === null && casas.some(c => !c.fixo && Math.abs(c.dx - 1) > 1e-9)) || (comFy && uy === null && casas.some(c => !c.fixo && Math.abs(c.dy - 1) > 1e-9));
-      const legTxt = legTxt0 || (umaVale ? pcCabe(['cada figura vale a quantidade escrita na casa', 'cada figura = a quantidade escrita', 'figura = o número escrito'], f, R.w - 2 * pad) : null);
-      const topo = R.y + pad + (legTxt ? hl + vao : 0), accW = cfg.acum ? Math.max(70, Math.min((R.w - 2 * pad) * 0.24, 150)) : 0;
+      // (8b4: a legenda diz o número e a unidade: "cada bolo = 4 ovos"; antes "figura = o número escrito", sem unidade)
+      const cadaK = !D.nem ? `cada ${X.s} = ${pcUn(D.k, Y)}` : null, cadaK2 = !D.nem ? `cada ${X.s} = ${pcUnAbrev(D.k, Y)}` : null;
+      const legTxt = legTxt0 || (umaVale && cadaK ? pcCabe([`cada figura = o número escrito na casa · ${cadaK}`, `figura = nº da casa · ${cadaK}`, cadaK, cadaK2], f, R.w - 2 * pad) : null);
+      if (umaVale && !legTxt) continue;
+      if (legExtra && (legTxt || !cadaK)) continue;
+      const legUse = legExtra ? pcCabe([cadaK, cadaK2], f, R.w - 2 * pad) : legTxt;
+      if (legExtra && !legUse) continue;
+      // (8b4: a jarra que junta tudo fica larga o bastante para o total com a unidade — "2.000 mL" —, até 40% da cena)
+      const accRot = cfg.acum ? Math.max(...D.linhas.map(l => pcLarg(pcUn(l.y, Y), f))) + 12 : 0;
+      const topo = R.y + pad + (legUse ? hl + vao : 0), accW = cfg.acum ? Math.max(70, Math.min((R.w - 2 * pad) * 0.24, 150), Math.min(accRot, (R.w - 2 * pad) * 0.4)) : 0;
       const area = { x: R.x + pad, y: topo, w: R.w - 2 * pad - (accW ? accW + vao : 0), h: R.y + R.h - topo, accW };
       const ny = c => (uy ? Math.round(c.dy / uy) : 1), nx = c => (c.fixo ? 1 : ux ? Math.round(c.dx / ux) : 1);
       const nImg = casas.reduce((s2, c) => s2 + nx(c) + (comFy && !c.fixo ? ny(c) : 0), 0) + (cfg.acum ? 1 : 0);
@@ -3164,7 +3239,13 @@
         const cols = Math.ceil(nC / rows), cw = (area.w - (cols - 1) * vao) / cols, ch = (area.h - (rows - 1) * vao) / rows;
         if (cw < 30 || ch < 40) continue;
         const iw = cw - 12, ih = ch - 12;
-        const figH = ih - hl - labY - hy - 4;
+        const yOpc = comFy && uy !== null, xOpc = !!X.contavel && ux !== null;
+        const labY = dinheiro ? 0 : (yOpc && !casas.every(c => c.fixo || pcCabe(rotYTextos(c, true), f, iw)) ? 0 : hl);
+        const labX = xOpc && !casas.every(c => pcCabe(rotXTextos(c, true), f, iw)) ? 0 : hl;
+        const figH = ih - labX - labY - hy - 4;
+        // um rótulo obrigatório que só cabe sem a unidade ("250" no suco) precisa da legenda que diz a unidade
+        const soNum = casas.some(c => !c.fixo && ((labY && !yOpc && !pcCabe(rotYTextos(c, true), f, iw)) || (labX && !xOpc && !pcCabe(rotXTextos(c, true), f, iw))));
+        if (soNum && !legUse) continue;
         if (figH < (comFy ? 2 : 1) * 10) continue;
         const yArea = comFy ? figH * 0.52 : 0, xArea = figH - yArea;
         let pior = Infinity;
@@ -3176,8 +3257,10 @@
         // Fase 8b3 (estacionamento, painéis abertos): o selo de preço de cada casa e a placa P ao lado do carro cabem
         const selosOk = !dinheiro || casas.every(c => pcCabe(pcTagTextos(c, Y), f, iw - 12));
         const placaOk = !(cfg.fixo === 'carro') || iw * 0.3 >= f * 1.3;
-        const cand = { nota: pior - rows * 0.5 + (selosOk ? 0 : -50) + (placaOk ? 0 : -20), pior, ux, uy, legTxt, area, rows, cols, cw, ch, iw, ih, hy, labY, figH, yArea, xArea, nx, ny };
-        if (pior >= 10 && selosOk && placaOk && (!melhor || cand.nota > melhor.nota)) melhor = cand; // (8b3: os selos e a placa P não saem)
+        const cand = { nota: pior - rows * 0.5 + (selosOk ? 0 : -50) + (placaOk ? 0 : -20) - (legExtra ? 0.5 : 0), pior, ux, uy, legTxt: legUse, area, rows, cols, cw, ch, iw, ih, hy, labY, labX, yOpc, xOpc, figH, yArea, xArea, nx, ny };
+        // (8b3: os selos e a placa P não saem; 8b4: nem na 2ª volta as figuras ficam menores que 12 px no celular e 16 px no
+        // computador — o pão de 10 px no modo aula —: sem isso, o plano tenta outra divisão, ou a cena mínima)
+        if (pior >= (L.cel ? 12 : 16) && selosOk && placaOk && (!melhor || cand.nota > melhor.nota)) melhor = cand;
         if (selosOk && placaOk && pior >= minFig * ((ux || 1) > 1 || (uy || 1) > 1 ? 0.8 : 1) && (ux !== null || !X.contavel || nxNulo) && (uy !== null || !comFy || nyNulo) && (!aceito || cand.nota > aceito.nota)) aceito = cand;
       }
       if (aceito) break;
@@ -3206,7 +3289,7 @@
         yTop += Math.max(0, M.yArea - (gy0.r * gy0.fh + (gy0.r - 1) * 2));
       }
       if (M.labY) {
-        const yl = c.fixo ? null : pcCabe([pcUn(c.dy, Y), pcUnCurta(c.dy, Y), propN(c.dy)], f, M.iw);
+        const yl = c.fixo ? null : pcCabe(rotYTextos(c, M.yOpc), f, M.iw);
         if (yl) itens.push(pcTxt(yl, ix, yTop, M.iw, f, { cor: G.cor, linha, papel: 'rotY', cls: 'pc-rot pc-forte',
           din: (it, Dn) => { const e = pcCasaEstado(Dn, c); pcSetVis(it, e.u >= 1 - 1e-9 && (semFy || Dn.p !== null || Dn.revelado) && !(c.q && !Dn.revelado)); } }));
         yTop += M.labY;
@@ -3246,8 +3329,7 @@
       }
       yTop += xH;
       // rótulo do x (embaixo): "bolo 3", "5 pessoas", "1 kg", "entrada"
-      const xl = c.fixo ? pcCabe(['entrada', 'fixo'], f, M.iw) :
-        pcCabe((X.contavel && Math.abs(c.dx - 1) < 1e-9 ? [`${X.s} ${propN(c.x1)}`] : []).concat([pcUn(c.dx, X), propN(c.dx)]), f, M.iw);
+      const xl = M.labX ? pcCabe(rotXTextos(c, M.xOpc), f, M.iw) : null;
       if (xl) itens.push(pcTxt(xl, ix, cy + M.ch - 6 - hl, M.iw, f, { cor: '#fdf9f1', linha, papel: 'rotX', cls: 'pc-rot',
         din: (it, Dn) => { const e = pcCasaEstado(Dn, c); pcSetVis(it, c.fixo || e.u > 0); } }));
     });
@@ -3255,7 +3337,7 @@
       const aw = M.area.accW, cx = M.area.x + M.area.w + vao, cy = M.area.y, ch = M.area.h, iw = aw - 12;
       itens.push({ tipo: 'casa', x: cx, y: cy, w: aw, h: ch, cor: '#d8dee9', papel: 'acum', din: (it) => { it.vis = true; } });
       const tot = D.linhas[D.linhas.length - 1].y;
-      const textos = v => [pcUn(v, Y) + propConv(v, Y).replace(/^ \(= (.*)\)$/, ' = $1'), pcUn(v, Y), propN(v)];
+      const textos = v => [pcUn(v, Y) + propConv(v, Y).replace(/^ \(= (.*)\)$/, ' = $1'), pcUn(v, Y), pcUnAbrev(v, Y)]; // (8b4: nunca o número sem a unidade)
       const estados = [D].concat(D.linhas.map((l, i) => Object.assign({}, D, { p: i + 1, ultimaVista: i, revelado: true })));
       let v = -1; for (let j = 0; j < 3; j++) if (estados.every(E => pcLarg(textos(pcAgora(E).y)[j], f) <= iw)) { v = j; break; }
       if (v >= 0) itens.push(pcTxt(textos(pcAgora(D).y)[v], cx + 6, cy + 6, iw, f, { papel: 'acumRot', cls: 'pc-rot pc-forte', cor: cfg.liq, v,
@@ -3266,7 +3348,7 @@
     }
     return true;
   }
-  // Os textos do selo de preço de uma casa, do mais longo ao mais curto ("R$ 8,00 fixo", "R$ 8,00", "R$ 8").
+  // Os textos do selo de preço de uma casa, do mais longo ao mais curto ("R$ 8,00 fixo", "R$ 8,00"; 8b4: nunca "R$ 8", sem os centavos).
   function pcTagTextos(c, Y) { return c.fixo ? [pcUn(c.dy, Y) + ' fixo', pcUn(c.dy, Y), pcUnCurta(c.dy, Y)] : [pcUn(c.dy, Y), pcUnCurta(c.dy, Y)]; }
   // Quanto da casa já foi preenchido (0 = vazia, 1 = cheia), pelo x de agora.
   function pcCasaEstado(Dn, c) {
@@ -3316,7 +3398,7 @@
     for (let r = 0; r < n; r++) {
       const E = rec[r], rx = A.x + fonteW + vao + r * (rw + vao), tw = rw - marcaW, cap = E.cap || capComum;
       // rótulo (o valor da última linha completa, como o contador): "1.250 mL", "40 L"
-      const textos = Dn => { const v = E.agora(pcAgora(Dn)); return [pcUn(v, E.u), pcUnCurta(v, E.u), propN(v)]; };
+      const textos = Dn => { const v = E.agora(pcAgora(Dn)); return [pcUn(v, E.u), pcUnCurta(v, E.u), pcUnAbrev(v, E.u)]; }; // (8b4: com a unidade)
       const todos = [D].concat(D.linhas.map((l, i) => Object.assign({}, D, { p: i + 1, ultimaVista: i, revelado: true }))).map(textos);
       let vr = -1; for (let v = 0; v < 3; v++) if (todos.every(t => pcLarg(t[v], f) <= tw)) { vr = v; break; }
       const nomeT = vidro && E.nome ? pcCabe([E.nome], f, tw) : null; // 8b3: o nome ("gasolina") só se couber inteiro
@@ -3383,7 +3465,8 @@
   function pcIndicador(D, cfg, L, B, itens) {
     const f = L.f, hl = pcHL(f), X = D.x, Y = D.y, k = cfg.ind;
     const val = k === 'taximetro' ? (Dn => pcAgora(Dn).y) : (Dn => pcAgora(Dn).x), un = k === 'taximetro' ? Y : X; // o valor da última linha completa
-    const textos = Dn => [(k === 'relogio' ? '⏱ ' : '') + pcUn(val(Dn), un), pcUn(val(Dn), un), un.dinheiro ? Lab.moeda(val(Dn)).replace(/^R\$\s*/, '') : propN(val(Dn))];
+    // (8b4: o taxímetro sempre "R$ 19,40"; o relógio e o galão sempre com a unidade)
+    const textos = Dn => [(k === 'relogio' ? '⏱ ' : '') + pcUn(val(Dn), un), pcUn(val(Dn), un), pcUnAbrev(val(Dn), un)];
     const todos = [D].concat(D.linhas.map((l, i) => Object.assign({}, D, { p: i + 1, ultimaVista: i, revelado: true }))).map(textos);
     if (k === 'taximetro') { // o valor no visor (se couber com letra ≥ f), senão embaixo
       const fig = pcFigCaixa(k, B.x, B.y, B.w, B.h - hl - 4);
@@ -3424,6 +3507,9 @@
     const pelaY = !D.nem, tot = Math.max(...D.linhas.map(l => pelaY ? l.y : l.x)), unP = pelaY ? Y : X;
     const trilhoH = Math.max(12, Math.min(A.h * 0.12, 30));
     let movH = Math.max(22, Math.min(A.h * 0.34, L.cel ? 70 : 120));
+    // (8b4: numa cena alta e estreita o táxi de 120 px ficava com 204 px de largura e as placas da estrada se espremiam em
+    // 70 px — "4" e "10" sumiam: a figura que anda tem no máximo 1/3 da largura da pista)
+    { const [m0, m1, n0] = PROP_FIG[cfg.movel].bb; movH = Math.max(22, Math.min(movH, A.w * 0.33 * (1 - n0) / (m1 - m0))); }
     // o indicador fica no alto à esquerda; as placas (rótulos) numa ou duas faixas acima da figura que anda
     let faixas = A.h - trilhoH - movH - 2 * vao >= 3 * hl + 60 ? 2 : 1;
     let indH = Math.max(0, A.h - trilhoH - movH - faixas * (hl + 6) - 2 * vao);
@@ -3445,9 +3531,10 @@
     const yFaixa0 = yTrilho - movH - vao - faixas * (hl + 6);
     const ordem = D.linhas.map((l, i) => i).sort((a, b) => { const pa = D.linhas[a].papel === 'q' ? 0 : D.linhas[a].ref ? 1 : 2, pb = D.linhas[b].papel === 'q' ? 0 : D.linhas[b].ref ? 1 : 2; return pa - pb || a - b; });
     // uma só forma para todas as placas ("80 m", ou "80" com a unidade no nome do gráfico): a que deixa mais placas à vista
-    const colocar = v => {
+    const colocar = (v, so) => {
       const postos = [], pos = {};
       ordem.forEach(i => {
+        if (so && !so.has(i)) return;
         const l = D.linhas[i], val = pelaY ? l.y : l.x, x = P(val), t = [pcUn(val, unP), pcUnCurta(val, unP), propN(val)][v];
         for (let fx = 0; fx < faixas; fx++) {
           const w = pcLarg(t, f) + 8, xa = THREE.MathUtils.clamp(x - w / 2, A.x, A.x + A.w - w), ya = yFaixa0 + fx * (hl + 6), r = { x: xa, y: ya, w, h: hl, t };
@@ -3456,8 +3543,12 @@
       });
       return pos;
     };
+    // Fase 8b4 (teste da 8b3: no táxi, "8" e "10" sumiam e ficavam buracos): todas as placas com o número; se não couberem,
+    // uma sim, uma não (contando da última, a da pergunta), sem outros buracos; só sem nem isso, as que couberem.
+    const nL = D.linhas.length, todas = new Set(D.linhas.map((l, i) => i)), alternadas = new Set(D.linhas.map((l, i) => i).filter(i => (nL - 1 - i) % 2 === 0 || D.linhas[i].papel === 'q'));
     let pos = null;
-    for (let v = 0; v < 3; v++) { const p2 = colocar(v); if (!pos || Object.keys(p2).length > Object.keys(pos).length) pos = p2; }
+    for (const so of [todas, alternadas]) { for (let v = 0; v < 3 && !pos; v++) { const p2 = colocar(v, so); if (Object.keys(p2).length === so.size) pos = p2; } if (pos) break; }
+    if (!pos) for (let v = 0; v < 3; v++) { const p2 = colocar(v); if (!pos || Object.keys(p2).length > Object.keys(pos).length) pos = p2; }
     D.linhas.forEach((l, i) => {
       const G = pcGrupo(D, i), x = P(pelaY ? l.y : l.x), q = l.papel === 'q', r = pos[i];
       itens.push({ tipo: 'poste', x: x - 1.5, y: r ? r.y + hl : yFaixa0 + hl, w: 3, h: yTrilho - (r ? r.y + hl : yFaixa0 + hl), cor: G.cor, linha: i, papel: 'poste',
@@ -3495,13 +3586,26 @@
     const titulo = R.h >= (L.cel ? 150 : 180) ? 'Gráfico' : null;
     const nomeX = propCol(D.x) + ' (x)', nomeY = propCol(D.y) + ' (y)';
     // caixas dos textos do SVG: de 0,95 da letra acima da linha de base a 0,3 abaixo; 4 px entre dois textos
-    const topo = R.y + pad + (titulo ? hl + 4 : 0) + Math.ceil(1.9 * f) + 6; // título + nome do eixo y, acima do número mais alto
+    // Fase 8b4: em reais, os números do eixo y vão com o "R$" e as duas casas ("R$ 20,00"); num gráfico estreito, em duas
+    // linhas ("R$" em cima de "20,00"), com os números mais espaçados — nunca "20" ou "20,00" sozinhos
+    const din = !!(D.y && D.y.dinheiro), numY = v => (din ? propDin(v) : propN(v));
     const baixo = R.y + R.h - pad - Math.ceil(2.6 * f) - 10; // números do x + nome do x
-    const ph = baixo - topo;
-    if (ph < (L.cel ? 48 : 60)) return false; // 8b3: no celular, um gráfico mais baixo ainda serve (2 números no eixo y)
-    const ey = pcPassoEixo(yMax, ph, () => Math.ceil(1.25 * f) - 2);
-    const larY = Math.max(...Array.from({ length: Math.round(ey.max / ey.t) + 1 }, (_, i) => pcLarg(propN(limpo(i * ey.t)), f)));
-    const esq = R.x + pad + larY + 8, dir = R.x + R.w - pad - Math.ceil(pcLarg(propN(xMax * 1.2), f) / 2) - 4;
+    const dir = R.x + R.w - pad - Math.ceil(pcLarg(propN(xMax * 1.2), f) / 2) - 4;
+    let duas = false, topo, ph, ey, larY, kLab = 1;
+    for (const d2 of din ? [false, true] : [false]) {
+      duas = d2;
+      topo = R.y + pad + (titulo ? hl + 4 : 0) + Math.ceil(1.9 * f) + 6; // título + nome do eixo y, acima do número mais alto (em 2 linhas, o nome do eixo vai à direita do eixo, fora do "R$" de cima)
+      ph = baixo - topo;
+      if (ph < (L.cel ? 48 : 60)) return false; // 8b3: no celular, um gráfico mais baixo ainda serve (2 números no eixo y)
+      ey = pcPassoEixo(yMax, ph, () => Math.ceil(1.25 * f) - 2);
+      // (em 2 linhas, o número vai numa marca sim e noutra não, se preciso, para não se encostarem)
+      kLab = d2 ? Math.max(1, Math.ceil((Math.ceil(1.15 * f) + 1.25 * f + 4.5) / (ph * ey.t / ey.max) - 1e-9)) : 1; // (a altura das 2 linhas + 4,5 px entre elas)
+      const nY = Math.round(ey.max / ey.t), vs = Array.from({ length: nY }, (_, i) => i + 1).filter(i => (nY - i) % kLab === 0).map(i => limpo(i * ey.t)); // (o 0 do eixo y não é escrito; com uma sim, uma não, a de cima tem número)
+      if (d2 && vs.length < 2) return false;
+      larY = Math.max(...vs.map(v => (d2 ? Math.max(pcLarg('R$', f), pcLarg(propDin(v).replace(/^R\$\s*/, ''), f)) : pcLarg(numY(v), f))));
+      if (dir - (R.x + pad + larY + 8) >= 80) break;
+    }
+    const esq = R.x + pad + larY + 8;
     const pw = dir - esq;
     if (pw < 80) return false;
     const ex = pcPassoEixo(xMax, pw, v => pcLarg(propN(v), f));
@@ -3515,9 +3619,9 @@
     s.filhos.push({ tag: 'line', x1: esq, y1: baixo, x2: dir + 2, y2: baixo, cls: 'pc-svg-eixo', papel: 'eixoX' });
     s.filhos.push({ tag: 'line', x1: esq, y1: baixo, x2: esq, y2: topo - 2, cls: 'pc-svg-eixo', papel: 'eixoY' });
     for (let i = 0; i <= Math.round(ex.max / ex.t); i++) { const v = limpo(i * ex.t); s.filhos.push({ tag: 'line', x1: X(v), y1: baixo, x2: X(v), y2: baixo + 5, cls: 'pc-svg-eixo' }); txt(propN(v), X(v), baixo + 5 + f, 'middle', { cls: 'pc-svg-num', papel: 'marcaX', valor: v }); }
-    for (let i = 0; i <= Math.round(ey.max / ey.t); i++) { const v = limpo(i * ey.t); if (i > 0) s.filhos.push({ tag: 'line', x1: esq - 5, y1: Y(v), x2: esq, y2: Y(v), cls: 'pc-svg-eixo' }); if (i > 0) txt(propN(v), esq - 8, Y(v) + f * 0.35, 'end', { cls: 'pc-svg-num', papel: 'marcaY', valor: v }); }
+    for (let i = 0; i <= Math.round(ey.max / ey.t); i++) { const v = limpo(i * ey.t); if (i > 0) s.filhos.push({ tag: 'line', x1: esq - 5, y1: Y(v), x2: esq, y2: Y(v), cls: 'pc-svg-eixo' }); if (i > 0 && (Math.round(ey.max / ey.t) - i) % kLab === 0) { if (duas) { const num = propDin(v).replace(/^R\$\s*/, ''), y = Y(v) + f * 0.35, w = Math.max(pcLarg('R$', f), pcLarg(num, f)); s.filhos.push({ tag: 'text', t: 'R$ ' + num, linhas: ['R$', num], dy: Math.ceil(1.15 * f), x: esq - 8, y, ancora: 'end', f, l: esq - 8 - w, r: esq - 8, topo: y - Math.ceil(1.15 * f) - f * 0.95, base: y + f * 0.3, cls: 'pc-svg-num', papel: 'marcaY', valor: v }); } else txt(numY(v), esq - 8, Y(v) + f * 0.35, 'end', { cls: 'pc-svg-num', papel: 'marcaY', valor: v }); } }
     const nx = txt(pcCabe([nomeX, propCol(D.x)], f, pw) || 'x', dir, R.y + R.h - pad - Math.ceil(0.3 * f) - 1, 'end', { cls: 'pc-svg-nome pc-svg-nx', papel: 'nomeX' });
-    const ny = txt(pcCabe([nomeY, propCol(D.y)], f, R.w - 2 * pad) || 'y', R.x + pad, topo - Math.ceil(0.9 * f) - 4, 'start', { cls: 'pc-svg-nome pc-svg-ny', papel: 'nomeY' });
+    const ny = txt(pcCabe([nomeY, propCol(D.y)], f, R.w - 2 * pad - (duas ? esq + 4 - R.x - pad : 0)) || 'y', duas ? esq + 4 : R.x + pad, topo - Math.ceil(0.9 * f) - 4, 'start', { cls: 'pc-svg-nome pc-svg-ny', papel: 'nomeY' });
     void nx; void ny;
     const r = Math.max(5, Math.round(f * 0.36));
     if (tipo) {
@@ -3533,7 +3637,7 @@
         if (alinhados) {
           const xb = Math.min(ex.max, m > 0 ? (ey.max - c) / m : ex.max);
           s.filhos.push({ tag: 'line', x1: X(0), y1: Y(c), x2: X(xb), y2: Y(c + m * xb), cls: D.tipo === 'direta' ? 'pc-svg-reta' : 'pc-svg-reta pc-svg-nem', papel: 'reta', valor: [m, c] });
-          if (D.tipo === 'nenhuma' && Math.abs(c) > 1e-9) { s.filhos.push({ tag: 'circle', cx: X(0), cy: Y(c), r, cor: '#ff8f87', papel: 'inicio', valor: [0, c] }); pcRotLivre(s, `começa em ${propN(c)}`, X(0) + r + 4, Y(c) - 6, f, 'rotInicio'); }
+          if (D.tipo === 'nenhuma' && Math.abs(c) > 1e-9) { s.filhos.push({ tag: 'circle', cx: X(0), cy: Y(c), r, cor: '#ff8f87', papel: 'inicio', valor: [0, c] }); pcRotLivre(s, `começa em ${numY(c)}`, X(0) + r + 4, Y(c) - 6, f, 'rotInicio'); }
         } else s.filhos.push({ tag: 'polyline', pts: ord.map(p => [X(p.x), Y(p.y)]), cls: 'pc-svg-poli', papel: 'poligonal' });
       }
       pts.forEach(p => { const o = s.filhos.find(q => q.papel === 'ponto' && q.linha === p.i); s.filhos.splice(s.filhos.indexOf(o), 1); s.filhos.push(o); }); // pontos por cima
@@ -3590,9 +3694,16 @@
   }
   function pcTabCols(D) { return D.modo === 'tipo' ? [propCol(D.x) + ' (x)', propCol(D.y) + ' (y)'].concat(D.revelado ? ['y ÷ x', 'x · y'] : []) : [propCol(D.x) + ' (x)', propCol(D.y) + ' (y)', 'y ÷ x']; }
   function pcTabLargura(D, L, inteiros) { // o cabeçalho pode quebrar nos espaços ("funcionários / (x)"); inteiros: sem quebrar
-    const vals = D.modo === 'tipo' ? D.xs.concat(D.ys).map(v => propNa(v)) : D.linhas.map(l => propNa(l.y)).concat(D.linhas.map(l => propN(l.x)));
-    const vMax = Math.max(...vals.map(v => pcLarg(v, L.f)));
-    return pcTabCols(D).reduce((s, c) => s + Math.max(vMax, ...(inteiros || /^[xy] [÷·] [xy]$/.test(c) ? [c] : c.split(' ')).map(p => pcLarg(p, L.f))) + 18, 0) + 2 * (L.cel ? 6 : 10) + 14; // (8b3: 18 px de recuo por coluna; 12 + 5 na 1ª)
+    // Fase 8b4: medida pelas células de verdade (a tabela inteira, revelada, com o × 2), coluna a coluna — em reais as
+    // células ganharam o "R$" ("R$ 23,00") e a estimativa pelos números sozinhos ficaria estreita.
+    const Dc = D.modo === 'tipo' ? D : Object.assign({}, D, { revelado: true, p: D.n, visiveis: D.linhas.map(() => true) });
+    const linhas = [...propTabelaHTML(Dc, true, false, true).matchAll(/<tr[^>]*>(.*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<(t[hd])([^>]*)>(.*?)<\/t[hd]>/g)]
+      .map(c => ({ th: c[1] === 'th', nq: /pq-nq/.test(c[2]), t: c[3].replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&[a-z]+;/g, '_') })));
+    const larg = c => (c.th && !c.nq && !inteiros ? Math.max(...c.t.split(' ').map(p => pcLarg(p, L.f))) : pcLarg(c.t, L.f));
+    const cols = Math.max(0, ...linhas.map(l => l.length));
+    let tot = 0;
+    for (let j = 0; j < cols; j++) tot += Math.max(0, ...linhas.map(l => (l[j] ? larg(l[j]) : 0))) + 18; // (8b3: 18 px de recuo por coluna; 12 + 5 na 1ª)
+    return tot + 2 * (L.cel ? 6 : 10) + 14;
   }
 
   // ---- Plano: que painéis entram e onde (em px da camada) ----
@@ -3626,8 +3737,9 @@
       if (casas0 && !casas) return null;
       if (graf && !pcGrafico(D, L, graf, itens)) return null;
       if (tab) { // com as 2 linhas do × 2, ou sem elas (o quadro e o gráfico mostram o dobro)
-        if (tab.w < pcTabLargura(D, L) || tab.h < pcTabAltura(D, L, D.modo === 'tipo' ? undefined : D.linhas.length)) return null;
-        itens.push({ tipo: 'tab', x: tab.x, y: tab.y, w: tab.w, h: tab.h, papel: 'tabela', f: L.f, semDobro: tab.h < pcTabAltura(D, L) });
+        const Lt = opc.tabF ? Object.assign({}, L, { f: opc.tabF }) : L; // (8b4: a tabela numa letra menor — o mínimo do notebook)
+        if (tab.w < pcTabLargura(D, Lt) || tab.h < pcTabAltura(D, Lt, D.modo === 'tipo' ? undefined : D.linhas.length)) return null;
+        itens.push({ tipo: 'tab', x: tab.x, y: tab.y, w: tab.w, h: tab.h, papel: 'tabela', f: Lt.f, cls: opc.tabF ? 'pc-tab pc-tab-min' : undefined, semDobro: tab.h < pcTabAltura(D, Lt) });
       }
       const paineis = [casas && Object.assign({ papel: 'painelCena', fundo: cfg && cfg.fundo && !opc.semFundo ? cfg.fundo : null }, casas), graf && Object.assign({ papel: 'painelGraf' }, graf), tab && Object.assign({ papel: 'painelTab' }, tab)].filter(Boolean);
       if (opc.nota) { // sem o gráfico na cena: a faixa de baixo diz onde ele está (celular) ou como trazê-lo (computador)
@@ -3666,6 +3778,14 @@
         return gw >= gMinW && H >= Math.max(tabH, 220) ? tenta({ x: 0, y: 0, w: cw, h: H }, { x: cw + tabW + 2 * g, y: 0, w: gw, h: H }, { x: cw + g, y: 0, w: tabW, h: Math.min(H, tabH) }) : null;
       });
       op.push(() => { const gw = gMinW, cw = W - tabW - gw - 2 * g; return cw >= 200 && H >= Math.max(tabH, 220) ? tenta({ x: 0, y: 0, w: cw, h: H }, { x: cw + tabW + 2 * g, y: 0, w: gw, h: H }, { x: cw + g, y: 0, w: tabW, h: Math.min(H, tabH) }) : null; });
+      // Fase 8b4: no modo aula do notebook (letra 17 px) a tabela em reais ("R$ 19,40", "≈ R$ 1,62") ficou mais larga e não
+      // cabia mais ao lado das casas e do gráfico (ia para o quadro, que então precisaria rolar): as mesmas duas divisões
+      // com a tabela na letra mínima do notebook (16 px)
+      if (exigeTab && L.f > 16) {
+        const Lt = Object.assign({}, L, { f: 16 }), tW = pcTabLargura(D, Lt), tH = pcTabAltura(D, Lt), o16 = { tabF: 16 };
+        op.push(() => { const cw = Math.max(260, W - tW - 2 * g - Math.min(W * 0.3, 460)), gw = W - tW - 2 * g - cw; return gw >= gMinW && H >= Math.max(tH, 220) ? tenta({ x: 0, y: 0, w: cw, h: H }, { x: cw + tW + 2 * g, y: 0, w: gw, h: H }, { x: cw + g, y: 0, w: tW, h: Math.min(H, tH) }, o16) : null; });
+        op.push(() => { const gw = gMinW, cw = W - tW - gw - 2 * g; return cw >= 200 && H >= Math.max(tH, 220) ? tenta({ x: 0, y: 0, w: cw, h: H }, { x: cw + tW + 2 * g, y: 0, w: gw, h: H }, { x: cw + g, y: 0, w: tW, h: Math.min(H, tH) }, o16) : null; });
+      }
       op.push(() => { const rw = Math.max(tabW, gMinW), cw = W - rw - g, gh = H - tabH - g; return cw >= 240 && gh >= gMinH ? tenta({ x: 0, y: 0, w: cw, h: H }, { x: cw + g, y: tabH + g, w: rw, h: gh }, { x: cw + g, y: 0, w: rw, h: tabH }) : null; });
       op.push(() => { const hb = Math.max(tabH, gMinH), ch = H - hb - g; return ch >= 200 && W >= tabW + gMinW + g ? tenta({ x: 0, y: 0, w: W, h: ch }, { x: tabW + g, y: ch + g, w: W - tabW - g, h: hb }, { x: 0, y: ch + g, w: tabW, h: hb }) : null; });
       op.push(() => { const gw2 = Math.max(gMinW, Math.min(W * 0.4, 520)), cw = W - gw2 - g; return cw >= 280 && W / H >= 1.3 ? tenta({ x: 0, y: 0, w: cw, h: H }, { x: cw + g, y: 0, w: gw2, h: H }, null) : null; });
@@ -3678,6 +3798,9 @@
         () => { const gw2 = Math.max(gMinW2, Math.min(W * 0.45, 520)), cw = W - gw2 - g; return cw >= 160 ? tenta({ x: 0, y: 0, w: cw, h: H }, { x: cw + g, y: 0, w: gw2, h: H }, null, opc) : null; },
         () => { const ch = H - gMinH2 - g; return ch >= 90 ? tenta({ x: 0, y: 0, w: W, h: ch }, { x: 0, y: ch + g, w: W, h: gMinH2 }, null, opc) : null; },
       ];
+      // Fase 8b4 (em reais os números do eixo y ficaram mais largos — "R$ 20,00"): com a caneta no canto de baixo, o
+      // gráfico na largura inteira, logo acima dela (a cena em cima), em vez de espremido ao lado dela
+      if (O && O.y > 110 + gMinH2 + 2 * g) [0.5, 0.42].forEach(fr => op.push(() => { const topo = O.y - 4, gh = Math.max(gMinH2, Math.min(topo * fr, 340)), ch = topo - gh - g; return ch >= 110 ? tenta({ x: 0, y: 0, w: W, h: ch }, { x: 0, y: ch + g, w: W, h: gh }, null, { ctlOpcional: true }) : null; }));
       lados({ ctlOpcional: true, semFundo: true }).forEach(o => opFim.push(o));
       lados({ ctlOpcional: true, semFundo: true, minima: true }).forEach(o => opFim.push(o));
       // sem lugar para o gráfico (modo aula com os dois painéis abertos no notebook): a cena e a nota que diz como trazê-lo
@@ -3688,6 +3811,11 @@
       });
       opFim.push(() => tenta({ x: 0, y: 0, w: W, h: H }, null, null, { ctlOpcional: true }));
       opFim.push(() => tenta({ x: 0, y: 0, w: W, h: H }, null, null, { ctlOpcional: true, minima: true }));
+    } else if (document.body.classList.contains('cena-apertada')) {
+      // Fase 8b4: cena apertada do celular (modo aula com a gaveta aberta): a figura e o contador lado a lado (a cena
+      // mínima deitada, o contador com as unidades, até a letra dos rótulos); sem lugar nem para isso, o aviso amarelo.
+      // O gráfico fica em "📊 Resultados" (o aviso da gaveta diz isso).
+      opFim.push(() => tenta({ x: 0, y: 0, w: W, h: H }, null, null, { ctlOpcional: true, semFundo: true, minima: true }));
     } else {
       // celular: a cena; embaixo o gráfico; embaixo a tabela (o que couber). Sem lugar para o gráfico: a cena e a nota
       // "📈 gráfico em Resultados"; sem lugar para as casas: a cena mínima (uma casa, o recipiente ou a pista) e o contador.
@@ -3711,37 +3839,56 @@
     pcEstrito = false;
     for (const o of opFim) { const r = o(); if (r) return r; }
     // nada coube (cena muito baixa): só o contador, se couber
-    const itens = [], hb = Math.ceil(L.fc * 1.35);
-    if (D.modo !== 'tipo' && H >= hb) {
-      const todos = pcContTodos(D); let v = -1, w = 0;
-      for (let j = 0; j < 3; j++) { w = Math.max(...todos.map(t => pcLarg(t[j], L.fc))) + 16; if (w <= W) { v = j; break; } }
+    const itens = [];
+    const Cs = D.modo !== 'tipo' ? pcContEscolher(D, L, W - 8) : null, hb = Cs ? Cs.h : 0, w = Cs ? Cs.w : 0;
+    if (Cs && H >= hb + 4 && !(L.cel && document.body.classList.contains('cena-apertada'))) { // (8b4: na cena apertada do celular, a figura + o contador ou o aviso)
       const pn = pcDesviar({ x: (W - w) / 2 - 4, y: (H - hb) / 2 - 2, w: w + 8, h: hb + 4 }, O, w + 8, hb + 4);
-      if (v >= 0 && pn && pn.x >= 0 && pn.y >= 0 && pn.x + pn.w <= W && pn.y + pn.h <= H) {
+      if (pn && pn.x >= 0 && pn.y >= 0 && pn.x + pn.w <= W && pn.y + pn.h <= H) {
         const p2 = { x: pn.x + (pn.w - w - 8) / 2, y: pn.y + (pn.h - hb - 4) / 2, w: w + 8, h: hb + 4 };
-        itens.push({ tipo: 'cont', x: p2.x + 4, y: p2.y + 2, w, h: hb, f: L.fc, cls: 'pc-cont', t: pcContTextos(D)[v], papel: 'contador', variante: v, din: (it, Dn) => pcSetTxt(it, pcContTextos(Dn)[it.variante]) });
+        itens.push(pcContItem(D, Cs, p2.x + 4, p2.y + 2, w, hb));
         return { paineis: [Object.assign({ papel: 'painelMini' }, p2)], itens, tabNaCamada: false, cfg, so: 'contador', semGraf: true };
       }
     }
     // Fase 8b3: nem o contador: a cena não fica vazia calada — um aviso curto (se couber)
-    const av = pcCabe(['🧊 Cena baixa: recolha a gaveta (▾) para ver a figura', '🧊 Recolha a gaveta (▾) para ver a cena', '🧊 Recolha a gaveta (▾)'], L.f, W - 12);
-    if (av && H >= hl + 6 && !document.body.classList.contains('cena-apertada')) {
-      const pn = pcDesviar({ x: 0, y: (H - hl - 6) / 2, w: W, h: hl + 6 }, O, 120, hl + 6);
-      if (pn && pcLarg(av, L.f) <= pn.w - 12) { itens.push(pcTxt(av, pn.x + 6, pn.y + 3, pn.w - 12, L.f, { papel: 'avisoCena', cls: 'pc-rot pc-nota' })); return { paineis: [Object.assign({ papel: 'painelAviso' }, pn)], itens, tabNaCamada: false, cfg, so: 'aviso', semGraf: true }; }
+    // (8b4: também na cena apertada: era ela que ficava vazia em 360 × 740; com menos de 25 px de altura — 375 × 667, a
+    // faixa tem 14 px —, o aviso vai numa letra menor, a única que cabe)
+    // (no computador — modo aula com os dois painéis abertos numa janela baixa, com a caneta ocupando a lateral —, o aviso
+    // diz como abrir espaço; em duas linhas, se preciso, no meio ou no alto da camada, fora da caneta)
+    const avisos = L.cel ? ['🧊 Cena baixa: recolha a gaveta (▾) para ver a figura', '🧊 Cena baixa: recolha a gaveta (▾)', '🧊 Recolha a gaveta (▾) para ver a cena', '🧊 Recolha a gaveta (▾)']
+      : ['🧊 Recolha um painel (‹ ›) para ver a cena', '🧊 Recolha um painel (‹ ›)'];
+    // (conferência da 8b4: nada de letra abaixo de 14 px no celular; na faixa de 14 px (375 × 667, aula, gaveta aberta) não
+    // cabe nenhum aviso legível: a faixa fica vazia e o aviso amarelo no alto da gaveta, ≥ 14 px, diz o que fazer, como nas
+    // outras 5 abas da Álgebra)
+    for (const fa of [L.f]) for (const duas of L.cel ? [false] : [false, true]) for (const topo of [false, true]) {
+      const lin = duas ? (avisos.map(t => pcQuebrar(t, fa, W - 12)).find(l => l.length <= 2 && l.every(t => pcLarg(t, fa) <= W - 12)) || [null]) : [pcCabe(avisos, fa, W - 12)];
+      if (!lin[0] || lin.length > 2) continue;
+      const ha = fa === L.f ? lin.length * hl + 6 : Math.min(H, Math.ceil(fa * 1.25));
+      if (H < ha) continue;
+      const pn = pcDesviar({ x: 0, y: topo ? 0 : (H - ha) / 2, w: W, h: ha }, O, 120, ha);
+      if (pn && lin.every(t => pcLarg(t, fa) <= pn.w - 12)) {
+        const hlA = Math.min(pcHL(fa), Math.floor(ha / lin.length)); // (a faixa de 14 px: a linha do aviso com a altura dela)
+        lin.forEach((t, j) => itens.push(pcTxt(t, pn.x + 6, pn.y + (ha - lin.length * hlA) / 2 + j * hlA, pn.w - 12, fa, { h: hlA, papel: j ? 'avisoCena2' : 'avisoCena', cls: 'pc-rot pc-nota' + (fa < L.f ? ' pc-nota-mini' : '') })));
+        return { paineis: [Object.assign({ papel: 'painelAviso' }, pn)], itens, tabNaCamada: false, cfg, so: 'aviso', semGraf: true };
+      }
     }
     return { paineis: [], itens, tabNaCamada: false, cfg, so: 'nada', semGraf: true };
   }
   // Fase 8b3 (celular, cena muito baixa, sem lugar para a figura e a nota): o contador e a nota do gráfico numa linha
   function pcContadorNota(D, L, W, H, O, notaTxt) {
     if (D.modo === 'tipo') return null;
-    const hb = Math.ceil(L.fc * 1.35) + 4, todos = pcContTodos(D);
-    for (const [v, fl] of [[1, L.fc], [2, L.fc], [2, L.fc2]]) {
-      const cw = Math.max(...todos.map(t => pcLarg(t[v], fl))) + 16;
+    // (8b4: o contador com as unidades — numa linha ou em duas, na letra do contador; só sem lugar, na dos rótulos —, a
+    // nota no resto da faixa)
+    for (const [larg, fMin] of [[W * 0.62, L.fc2], [W * 0.5, L.fc2], [W * 0.62, L.f], [W * 0.5, L.f], [W * 0.4, L.f]]) {
+      const C = pcContEscolher(D, L, larg, false, H - 2, fMin);
+      if (!C) continue;
+      const hb = C.h + 2, cw = C.w - 8;
       const nt = pcCabe(notaTxt.concat(['📈 em Resultados']), L.f, W - cw - 12 - 18);
-      if (!nt || H < hb + 4) continue;
-      const pn = pcDesviar({ x: 0, y: (H - hb - 4) / 2, w: W, h: hb + 4 }, O, cw + pcLarg(nt, L.f) + 30, hb + 4);
+      if (!nt || H < hb) continue;
+      const m = Math.min(2, (H - hb) / 2), hp = hb + 2 * m; // a faixa: o contador e 2 px em cima e embaixo (o que couber)
+      const pn = pcDesviar({ x: 0, y: (H - hp) / 2, w: W, h: hp }, O, cw + pcLarg(nt, L.f) + 30, hp);
       if (!pn) continue;
       const itens = [];
-      itens.push({ tipo: 'cont', x: pn.x + 4, y: pn.y + 2, w: cw, h: hb, f: fl, cls: fl < L.fc ? 'pc-cont pc-cont-menor' : 'pc-cont', t: pcContTextos(D)[v], papel: 'contador', variante: v, din: (it, Dn) => pcSetTxt(it, pcContTextos(Dn)[it.variante]) });
+      itens.push(pcContItem(D, C, pn.x + 4, pn.y + m, cw, hb));
       itens.push(pcTxt(nt, pn.x + cw + 18, pn.y + (pn.h - pcHL(L.f)) / 2, pn.w - cw - 24, L.f, { papel: 'notaGraf', cls: 'pc-rot pc-nota' }));
       return { paineis: [Object.assign({ papel: 'painelNota' }, pn)], itens, tabNaCamada: false, cfg: PROP_CENA[D.ex.id] || null, so: 'contador', semGraf: true, nota: true };
     }
@@ -3758,28 +3905,40 @@
   function pcCenaMontar(D, cfg, L, R, itens, opc) {
     opc = opc || {};
     const pad = L.cel ? 6 : 10, g = L.cel ? 6 : 10, n0 = itens.length;
-    for (const semCtl of (pcCaixaAVista() || opc.ctlOpcional) ? [false, true] : [false]) {
+    // deitada: a figura à esquerda, o contador à direita (cena larga e baixa: 412 × 915, aula, gaveta aberta)
+    // (8b4: o contador com as unidades na letra dele — a figura um pouco mais estreita, se preciso —; só sem lugar, na letra
+    // dos rótulos; na cena apertada do celular, com 3 px de recuo)
+    const deitada = fMins => {
+      const pd = L.cel && document.body.classList.contains('cena-apertada') ? 3 : pad;
+      for (const fMin of fMins) for (const fr of [0.42, 0.36, 0.3]) {
+        itens.splice(n0);
+        const fw = Math.min(R.w * fr, Math.max(90, (R.h - 2 * pd) * 2.2));
+        const rod = pcRodape(D, L, R.x + fw + pd, R.w - fw - 2 * pd, R.y + R.h - pd, itens, true, R.h - 2 * pd, fMin);
+        if (rod && rod.h <= R.h - 2 * pd && pcCenaMinima(D, cfg, L, { x: R.x, y: R.y, w: fw, h: R.h }, itens, pd)) return true;
+      }
+      return false;
+    };
+    // (8b4: numa faixa larga e baixa — 375 × 667, gaveta aberta —, a figura ao lado do contador fica maior que em cima dele)
+    if (opc.minima && R.w >= 2.2 * R.h && deitada([L.fc2])) return true; // (só com o contador na letra dele)
+    // (8b4: com as unidades o contador pode ir em duas linhas na letra grande e tirar a altura da cena: antes de tirar o
+    // "− valor +", tenta o contador na letra menor — ex.: táxi em 1920 × 969, modo aula com os painéis abertos)
+    for (const semCtl of (pcCaixaAVista() || opc.ctlOpcional) ? [false, true] : [false]) for (const fMax of opc.minima || L.fc2 >= L.fc ? [undefined] : [undefined, L.fc2]) {
       itens.splice(n0);
-      const rod = pcRodape(D, L, R.x + pad, R.w - 2 * pad, R.y + R.h - pad, itens, semCtl);
+      const rod = pcRodape(D, L, R.x + pad, R.w - 2 * pad, R.y + R.h - pad, itens, semCtl, undefined, undefined, fMax);
       if (!rod) continue;
       const C = { x: R.x, y: R.y, w: R.w, h: R.h - pad - rod.h - g + pad };
       if (C.h < (opc.minima ? 34 : 56)) continue;
       const ok = opc.minima ? pcCenaMinima(D, cfg, L, C, itens) : cfg.cena === 'enche' ? pcEncheCena(D, cfg, L, C, itens) : cfg.cena === 'anda' ? pcAndaCena(D, cfg, L, C, itens) : pcCasasCena(D, cfg, L, C, itens);
       if (ok) return true;
     }
-    if (opc.minima) { // deitada: a figura à esquerda, o contador à direita (cena larga e baixa: 412 × 915, aula, gaveta aberta)
-      itens.splice(n0);
-      const fw = Math.min(R.w * 0.42, Math.max(90, (R.h - 2 * pad) * 2.2));
-      const rod = pcRodape(D, L, R.x + fw + pad, R.w - fw - 2 * pad, R.y + R.h - pad, itens, true);
-      if (rod && rod.h <= R.h - 2 * pad && pcCenaMinima(D, cfg, L, { x: R.x, y: R.y, w: fw, h: R.h }, itens)) return true;
-    }
+    if (opc.minima && deitada([L.fc2, L.f])) return true;
     itens.splice(n0);
     return false;
   }
   // Fase 8b3: a cena mínima (quando as casas, o recipiente com a fonte ou a pista com as placas não cabem): a figura da
   // situação — uma casa com as figuras de x e de y, o recipiente enchendo, ou a figura andando na pista.
-  function pcCenaMinima(D, cfg, L, R, itens) {
-    const pad = L.cel ? 6 : 10, A = { x: R.x + pad, y: R.y + pad, w: R.w - 2 * pad, h: R.h - 2 * pad };
+  function pcCenaMinima(D, cfg, L, R, itens, padF) {
+    const pad = padF !== undefined ? padF : L.cel ? 6 : 10, A = { x: R.x + pad, y: R.y + pad, w: R.w - 2 * pad, h: R.h - 2 * pad };
     if (A.h < 22 || A.w < 44) return false;
     const yMax = Math.max(...D.linhas.map(l => l.y)), xMax = Math.max(...D.linhas.map(l => l.x));
     if (cfg.cena === 'anda') {
@@ -3794,13 +3953,17 @@
     }
     if (cfg.cena === 'enche') {
       if (cfg.recip.length === 2) { // mistura: os dois vidros (x e y), lado a lado
-        const vw = Math.min((A.w - 8) / 2, A.h * 0.75), cap = Math.max(xMax, yMax);
+        // (8b4: com lugar, o galão de cada líquido em cima do vidro, para saber qual é qual; o vidro tem contorno — .pc-vidro)
+        const icH = A.h >= 80 ? Math.min(30, A.h * 0.28) : 0, vh = A.h - (icH ? icH + 4 : 0), vy = A.y + (icH ? icH + 4 : 0);
+        const vw = Math.min((A.w - 8) / 2, vh * 0.75), cap = Math.max(xMax, yMax);
+        if (vw < 16 || vh < 20) return false;
         [[Dn => Dn.xc, cfg.liq[0]], [Dn => Dn.yc, cfg.liq[1]]].forEach(([v, cor], r) => {
           const vx = A.x + (A.w - 2 * vw - 8) / 2 + r * (vw + 8);
-          itens.push({ tipo: 'vidro', x: vx, y: A.y, w: vw, h: A.h, papel: 'vidro' + r });
-          pcLiquidoCaixa(itens, { x: vx + 3, y: A.y + 3, w: vw - 6, h: A.h - 6 }, cor, Dn => v(Dn) / cap, 'liq' + r);
+          if (icH) itens.push(pcImg(cfg.recip[r], pcFigCaixa(cfg.recip[r], vx, A.y, vw, icH), { papel: 'icone' + r }));
+          itens.push({ tipo: 'vidro', x: vx, y: vy, w: vw, h: vh, papel: 'vidro' + r });
+          pcLiquidoCaixa(itens, { x: vx + 4, y: vy + 4, w: vw - 8, h: vh - 8 }, cor, Dn => v(Dn) / cap, 'liq' + r);
         });
-        return vw >= 16;
+        return true;
       }
       const k = cfg.camadas ? 'jarra' : cfg.recip[0], fig = pcFigCaixa(k, A.x, A.y, A.w, A.h);
       if (fig.oh < 20) return false;
@@ -3924,7 +4087,11 @@
     s.setAttribute('role', 'img'); s.setAttribute('aria-label', 'Gráfico de y em função de x');
     it.filhos.forEach(o => {
       const e = pcSvgEl(o.tag);
-      if (o.tag === 'text') { e.setAttribute('x', String(o.x)); e.setAttribute('y', String(o.y)); e.setAttribute('text-anchor', o.ancora || 'start'); e.textContent = o.t; e.setAttribute('class', o.cls || 'pc-svg-num'); if (o.f && o.f !== RF) e.setAttribute('font-size', String(o.f)); }
+      if (o.tag === 'text') {
+        e.setAttribute('x', String(o.x)); e.setAttribute('y', String(o.y)); e.setAttribute('text-anchor', o.ancora || 'start'); e.setAttribute('class', o.cls || 'pc-svg-num'); if (o.f && o.f !== RF) e.setAttribute('font-size', String(o.f));
+        if (o.linhas) o.linhas.forEach((t, j) => { const ts = pcSvgEl('tspan'); ts.setAttribute('x', String(o.x)); ts.setAttribute('y', String(o.y - (o.linhas.length - 1 - j) * o.dy)); ts.textContent = t; e.appendChild(ts); }); // (8b4: "R$" em cima de "20,00")
+        else e.textContent = o.t;
+      }
       else if (o.tag === 'line') ['x1', 'y1', 'x2', 'y2'].forEach(k => e.setAttribute(k, String(o[k])));
       else if (o.tag === 'circle') { e.setAttribute('cx', String(o.cx)); e.setAttribute('cy', String(o.cy)); e.setAttribute('r', String(o.r)); e.setAttribute('fill', o.cor); }
       else if (o.tag === 'polyline') e.setAttribute('points', o.pts.map(p => p.map(v => Math.round(v * 10) / 10).join(',')).join(' '));
@@ -3965,7 +4132,7 @@
     const nl = D.modo === 'tipo' ? (D.revelado ? 1 : 0) : (D.ultimaVista + (D.revelado ? 100 : 0) + (D.comDobro ? 1000 : 0));
     if (forca || nl !== pcCena.nLinhas) {
       pcCena.nLinhas = nl;
-      pcCena.itens.forEach(it => { if (it.tipo === 'tab' && it.el) it.el.innerHTML = propTabelaHTML(D, false, it.semDobro); });
+      pcCena.itens.forEach(it => { if (it.tipo === 'tab' && it.el) it.el.innerHTML = propTabelaHTML(D, false, it.semDobro, true); });
       pcCena.itens.forEach(it => { if (it.tipo === 'btn' && it.el && it.acao < 0) { const des = D.modo !== 'tipo' && !pcCtlPodeMenos(D); it.el.disabled = des; if (des) it.el.setAttribute('disabled', ''); else if (it.el.removeAttribute) it.el.removeAttribute('disabled'); } });
     }
   }
@@ -4007,7 +4174,7 @@
     pcCena.itens.forEach(it => {
       if (it.tipo === 'svg') {
         it.filhos.forEach(f2 => {
-          if (f2.tag === 'text') itens.push({ tipo: 'svgtxt', papel: f2.papel, texto: f2.t, f: f2.f, cls: f2.cls, vis: f2.vis !== false, valor: f2.valor, l: o.x + f2.l, r: o.x + f2.r, t: o.y + f2.topo, b: o.y + f2.base });
+          if (f2.tag === 'text') itens.push({ tipo: 'svgtxt', papel: f2.papel, texto: f2.t, linhas: f2.linhas, f: f2.f, cls: f2.cls, vis: f2.vis !== false, valor: f2.valor, l: o.x + f2.l, r: o.x + f2.r, t: o.y + f2.topo, b: o.y + f2.base });
           else if (f2.tag === 'circle') itens.push({ tipo: 'svgponto', papel: f2.papel, valor: f2.valor, linha: f2.linha, cor: f2.cor, vis: f2.vis !== false, cx: o.x + f2.cx, cy: o.y + f2.cy, r: f2.r });
           else if (f2.tag === 'line' && f2.papel) itens.push({ tipo: 'svglinha', papel: f2.papel, vis: f2.vis !== false, x1: o.x + f2.x1, y1: o.y + f2.y1, x2: o.x + (f2.x2Agora !== undefined ? f2.x2Agora : f2.x2), y2: o.y + (f2.y2Agora !== undefined ? f2.y2Agora : f2.y2), seg: f2.seg });
         });
